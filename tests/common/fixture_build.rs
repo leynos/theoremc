@@ -51,7 +51,7 @@ pub(super) fn build_log(identity: &FixtureIdentity<'_>) -> Result<BuildLog, Stri
     let mut command = hermetic_cargo(identity.root, identity.target_dir)?;
     command.args(["build", "-vv", "--color", "never"]);
     let output = command_run::run(&mut command)
-        .map_err(|error| format!("{error}; {} could not be built", identity.describe(),))?;
+        .map_err(|error| format!("{error}; {} could not be built", identity.describe()))?;
     if !output.status.success() {
         return Err(format!(
             "{}\n{}",
