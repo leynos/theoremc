@@ -75,12 +75,14 @@ Every fixture command runs under a deadline exported as
 `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS` for a slower host. The deadline sits
 below the nextest group's own allowance so this code reports an overrun with
 the command and its output before nextest terminates the test with nothing but
-a timeout notice. The group's allowance was raised from 600 to 1200 seconds on
-measurement: a cold fixture build was still running at 540 seconds while every
-compiler slot on the host was held by other work, and the default deadline
-correctly failed it. The default stays below 600 seconds so an ordinary host
-reports the overrun itself; the larger allowance exists so a saturated host can
-raise the deadline without nextest killing the test first.
+a timeout notice. The group's allowance is 7200 seconds. This work raised it
+from 600 to 1200 seconds on measurement — a cold fixture build was still
+running at 540 seconds while every compiler slot on the host was held by other
+work, and the default deadline correctly failed it — and the integration onto
+main keeps main's larger 7200-second figure, which was raised there for the
+same contended-host reason. The default stays below 600 seconds so an ordinary
+host reports the overrun itself; the larger allowance exists so a saturated
+host can raise the deadline without nextest killing the test first.
 
 On Unix the child runs in its own process group, and a timeout kills the group
 before reaping the direct child. Killing only `cargo` would leave the `rustc`
@@ -139,10 +141,19 @@ persistence, not a guarantee this record makes.
 
 ### The nextest group stays
 
-The `nested-cargo-builds` group keeps `max-threads = 1` and covers the three
-fixture binaries. `tests/nextest_config_contract.rs` reads
-`.config/nextest.toml` and fails if the group loses its limit, loses one of the
-three exact binary filters, or allows less than the exported deadline.
+The `nested-cargo-builds` group keeps `max-threads = 1` and covers the fixture
+binaries. `tests/nextest_config_contract.rs` reads `.config/nextest.toml` and
+fails if the group loses its limit, loses one of the exact binary filters,
+allows less than the exported deadline, or if the run-level `global-timeout`
+does not exceed the group allowance.
+
+Serialising the suites has a consequence for the run budget: a suite whose
+tests used to overlap now takes the sum of its tests' allowances. A contended
+run of `theorem_file_macro_bdd` reached 2700 s with sixteen tests passed and
+none failed, and the then-committed 45-minute `global-timeout` cancelled it.
+The run allowance is 270 minutes on main, above the group's 7200 seconds, and
+this record treats it as the same kind of bound as the per-test one: it
+terminates a hang, it does not decide whether slow work is allowed to finish.
 
 ## Consequences
 
