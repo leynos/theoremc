@@ -685,7 +685,7 @@ suite.
   candidate member of the repository workspace, and they name
   `crates/theoremc-build-support` by path rather than copying it, so the shared
   target compiles that crate once. See
-  [ADR-0020](adrs/adr-0020-serialise-and-bound-fixture-cargo-commands.md).
+  [ADR-0020](adrs/adr-0020-serialize-and-bound-fixture-cargo-commands.md).
 - Every fixture `cargo` and `cargo kani` command goes through
   `test_helpers::run_fixture_command`. It holds
   `<shared-target>/fixture-cargo.lock` — a cross-process advisory lock — for

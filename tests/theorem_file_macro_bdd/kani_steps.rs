@@ -155,6 +155,7 @@ fn announce_kani_skip(reason: &str, check: &str) -> Result<(), String> {
     Ok(())
 }
 
+
 /// Checks that the listing names exactly the expected harness.
 fn is_expected_single_harness_listing(output: &str, expected_harness_identifier: &str) -> bool {
     output.contains("Standard Harnesses (#[kani::proof]):")
