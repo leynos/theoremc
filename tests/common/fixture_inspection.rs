@@ -49,10 +49,8 @@ pub fn find_suite_in_build_root(
     build_root: &Utf8Path,
     package_name: &str,
 ) -> Result<Option<String>, String> {
-    let build_dir = match Dir::open_ambient_dir(build_root, ambient_authority()) {
-        Ok(dir) => dir,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot inspect {build_root}: {error}")),
+    let Some(build_dir) = open_build_root(build_root)? else {
+        return Ok(None);
     };
     for name in package_directories(&build_dir, package_name)? {
         if let Some(contents) = read_suite(&build_dir, &name)? {
@@ -60,6 +58,33 @@ pub fn find_suite_in_build_root(
         }
     }
     Ok(None)
+}
+
+/// Lists the candidate build directories inspected for `package_name`.
+///
+/// A caller uses this to report what it looked at when no suite was found. An
+/// absent build root has no candidates.
+///
+/// # Errors
+///
+/// Returns an error when the build root or its entries cannot be inspected.
+pub fn suite_candidates(
+    build_root: &Utf8Path,
+    package_name: &str,
+) -> Result<Vec<String>, String> {
+    let Some(build_dir) = open_build_root(build_root)? else {
+        return Ok(Vec::new());
+    };
+    package_directories(&build_dir, package_name)
+}
+
+/// Opens a fixture's build root, reporting absence separately from failure.
+fn open_build_root(build_root: &Utf8Path) -> Result<Option<Dir>, String> {
+    match Dir::open_ambient_dir(build_root, ambient_authority()) {
+        Ok(dir) => Ok(Some(dir)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("cannot inspect {build_root}: {error}")),
+    }
 }
 
 #[cfg(test)]
