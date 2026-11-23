@@ -151,6 +151,11 @@
   - Decision record for claiming a fixture's package suffix with an atomic
     directory creation, complementing ADR-0020's command lock, and the
     amendment to ADR-0012.
+- [Architectural decision record (ADR) 0022: environment seam
+  boundaries](adrs/adr-0022-environment-seam-boundaries.md)
+  - Decision record for capturing process-environment values once at named
+    composition roots, injecting them into pure logic, and forbidding
+    in-process mutation and ambient reads through Clippy.
 
 ## Requests for comments
 

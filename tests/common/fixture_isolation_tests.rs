@@ -5,8 +5,9 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use proptest::prelude::*;
 
 use super::{
-    FixtureLockTemplate, LockText, PackageName, first_unused_suffix, seeded_lock, suffix_is_taken,
-    unique_suffix, with_unique_package_name,
+    FixtureLockTemplate, LockText, PackageName, ensure_fixture_target_dir, first_unused_suffix,
+    fixture_target_path, repository_root, seeded_lock, suffix_is_taken, unique_suffix,
+    with_unique_package_name,
 };
 
 /// Checks that only the `[package]` name is rewritten.
@@ -228,6 +229,88 @@ fn a_seeded_lock_renames_only_the_template_root() {
     assert_eq!(
         registry, template,
         "a rename must not add or remove a registry entry",
+    );
+}
+
+proptest! {
+    /// Whatever stale names exist and however the clock and process ids
+    /// repeat, the suffix chosen is never a stale one.
+    #[test]
+    fn a_stale_suffix_is_never_chosen_across_pid_reuse_and_clock_wrap(
+        offered in proptest::collection::vec(0u16..40, 1..60),
+        stale in proptest::collection::hash_set(0u16..40, 0..39),
+    ) {
+        let free = (0u16..40)
+            .find(|candidate| !stale.contains(candidate))
+            .expect("a free name");
+        let mut sequence = offered
+            .into_iter()
+            .map(u32::from)
+            .chain(std::iter::repeat(u32::from(free)));
+        let taken: std::collections::HashSet<String> =
+            stale.iter().map(|value| format!("s{value}")).collect();
+
+        let chosen = first_unused_suffix(
+            || format!("s{}", sequence.next().expect("an endless sequence")),
+            |candidate| Ok(taken.contains(candidate)),
+        )
+        .expect("the model scan cannot fail");
+
+        prop_assert!(!taken.contains(&chosen), "{chosen} is stale");
+    }
+}
+
+/// The shared fixture directory inside an absolute injected base.
+#[test]
+fn an_absolute_base_selects_a_canonical_shared_directory() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let base = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
+
+    let target = ensure_fixture_target_dir(Some(base)).expect("an absolute base is usable");
+
+    assert_eq!(
+        target,
+        base.canonicalize_utf8()
+            .expect("the temporary directory canonicalises")
+            .join("theoremc-fixture-builds"),
+        "the shared directory must sit inside the injected base and be canonical"
+    );
+    assert!(target.is_dir(), "{target} must be created");
+}
+
+/// A base spelled with `.` and `..` segments is canonicalised before it is
+/// returned, so child Cargo invocations receive one absolute path however the
+/// caller spelled it. A relative base travels the same canonicalisation step.
+#[test]
+fn a_non_canonical_base_is_canonicalised_before_it_is_returned() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let base = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
+    let spelled = base.join("nested").join("..");
+
+    let target = ensure_fixture_target_dir(Some(&spelled)).expect("a non-canonical base is usable");
+
+    assert_eq!(
+        target,
+        base.canonicalize_utf8()
+            .expect("the temporary directory canonicalises")
+            .join("theoremc-fixture-builds"),
+        "canonicalisation must remove the `..` segment before the path is returned"
+    );
+}
+
+/// With no injected base, the fixture target falls inside the repository's
+/// `target`, which is what keeps it warm and removable by `cargo clean`.
+#[test]
+fn an_absent_base_falls_back_to_the_repository_target() {
+    let target = ensure_fixture_target_dir(None).expect("the repository target is usable");
+
+    assert!(
+        target.ends_with("theoremc-fixture-builds"),
+        "{target} must end with the shared directory name"
+    );
+    assert!(
+        target.is_absolute(),
+        "{target} must be absolute so child commands agree on one location"
     );
 }
 

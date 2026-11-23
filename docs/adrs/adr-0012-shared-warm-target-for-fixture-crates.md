@@ -16,7 +16,7 @@ Amended by [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md)
 it with a deadline, moves fixture sources under the shared target and stops
 copying the build-support crate into each fixture.
 
-Amended by [ADR-0021](adr-0021-reserve-fixture-package-suffixes-atomically.md)
+Amended by [ADR-0022](adr-0021-reserve-fixture-package-suffixes-atomically.md)
 (2026-12-13), which makes the suffix a fixture claims an atomic reservation
 rather than the result of a scan alone.
 
@@ -50,6 +50,10 @@ builds that serial group could not finish inside the job.
 - All fixture crates build into `theoremc-fixture-builds`, a directory inside
   the caller's `CARGO_TARGET_DIR` or the repository's `target`. Third-party
   dependencies compile once per run, and once per `cargo clean`.
+  [ADR-0022](adr-0022-environment-seam-boundaries.md) names the read of
+  `CARGO_TARGET_DIR` as an approved composition root: `ambient_target_base`
+  captures it once, and the pure `fixture_target_dir` selector owns the
+  directory choice, creation, and canonicalisation.
 - Each fixture's package is renamed to a short unique name,
   `fx_<pid>_<sequence>_<clock>`: the process id separates concurrent processes,
   the sequence number separates fixtures within one, and the clock separates
@@ -103,14 +107,14 @@ decision. They are historical context only and do not name a current record.
   nextest group is not by itself a serialization guarantee, because under
   nextest every test is a process and an in-process mutex serializes nothing.
   Each fixture command now holds a cross-process advisory lock for its whole
-  lifetime and runs under a deadline, so the frozen builds added by ADR-0019
+  lifetime and runs under a deadline, so the frozen builds added by ADR-0022
   still run one at a time across processes. Fixture sources move under
   `theoremc-fixture-builds/sources` so `cargo clean` removes them, and each
   generated manifest is its own `[workspace]` root. Where this record says
   third-party dependencies "compile once per run", read: once per warm target,
   and a `cargo clean` or a different `CARGO_TARGET_DIR` starts a new one.
 - **2026-12-13, atomic suffix reservation.** Amended by
-  [ADR-0021](adr-0021-reserve-fixture-package-suffixes-atomically.md). ADR-0020
+  [ADR-0022](adr-0021-reserve-fixture-package-suffixes-atomically.md). ADR-0020
   serializes fixture *commands*, but a fixture's suffix is allocated in
   `FixtureCrate::new`, before any command runs and while no lock is held. Two
   processes could therefore scan the shared target at the same instant, both
