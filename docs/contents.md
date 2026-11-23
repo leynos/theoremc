@@ -132,6 +132,11 @@
   - Decision record for the provider traits and descriptor capabilities,
     bookend capture, protected-input binding and request validation, the two
     Verus kernels, and the approved roadmap 4.4.2 supersessions.
+- [Architectural decision record (ADR) 0014: Netsuke lint baseline
+  alignment](adrs/adr-0014-netsuke-lint-baseline-alignment.md)
+  - Decision record for treating the `leynos/netsuke` tables as a minimum,
+    recording each divergence, and scoping the generated Kani gate to an
+    `allow`.
 
 ## Requests for comments
 
@@ -244,3 +249,6 @@
       tests, documentation, and dependency policy.
   - [Include provenance in action-signature conflict diagnostics](execplans/issue-51-include-provenance-in-macro-action-signature-conflict-diagnostics.md)
     - ExecPlan for adding theorem provenance to signature-conflict errors.
+  - [Align the workspace lint baseline with `leynos/netsuke`](execplans/issue-98-align-the-workspace-lint-baseline-with-leynos-netsuke.md)
+    - ExecPlan for the baseline comparison, divergences, generated Kani gate,
+      and policy contract.
