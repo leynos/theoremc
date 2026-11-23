@@ -275,3 +275,7 @@
     suites](execplans/issue-197-theorem-file-macro-bdd-runs-nine-cold-fixture-builds-in-parallel-under-nextest-and-blocks-the-host.md)
     - ExecPlan for the fixture lock, the command deadline, source placement and
       the nextest contract for issue #197.
+  - [Replace ambient process-environment access and mutation with injected
+    seams](execplans/issue-101-replace-ambient-process-environment-access-and-mutation-with-injected-seams.md)
+    - ExecPlan for the environment composition roots, the injected seams, and
+      the Clippy prohibition.
