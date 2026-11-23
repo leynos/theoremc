@@ -678,21 +678,71 @@ suite.
   `is_err()`: an unreadable fixture must not pass as an unbuilt one. The suite
   lookup also fails when a matching `build/` entry is a file rather than a
   directory, because that is a malformed build layout, not an absent suite.
-- The Kani scenarios probe `cargo kani --version` and treat any probe failure —
-  a missing `cargo kani`, a launch failure such as an SDK shared-library error,
-  or any non-zero exit — as a skip signal, not a claim that Kani is absent. The
-  skip is permitted only when `THEOREMC_REQUIRE_KANI` is not exactly `1`:
+- Fixture *sources* are created under `theoremc-fixture-builds/sources`, not in
+  `$TMPDIR`, so `cargo clean` removes them and an interrupted run leaves
+  nothing behind. Generated manifests carry an empty `[workspace]` table,
+  because a fixture created inside the repository tree would otherwise be a
+  candidate member of the repository workspace, and they name
+  `crates/theoremc-build-support` by path rather than copying it, so the shared
+  target compiles that crate once. See
+  [ADR-0020](adrs/adr-0020-serialise-and-bound-fixture-cargo-commands.md).
+- Every fixture `cargo` and `cargo kani` command goes through
+  `test_helpers::run_fixture_command`. It holds
+  `<shared-target>/fixture-cargo.lock` — a cross-process advisory lock — for
+  the command's whole lifetime and applies a deadline. The lock is a file
+  rather than a mutex because nextest runs every test in its own process, so an
+  in-process mutex would serialize nothing. A lock timeout names the lock path
+  and the elapsed wait; a command timeout fails the test with the command and
+  the output it produced. On Unix the child runs in its own process group and a
+  timeout kills the group before reaping the child; on other hosts only the
+  direct child is killed.
+- The fixture deadline is `DEFAULT_FIXTURE_COMMAND_TIMEOUT` (540 seconds).
+  Override it for a slower host without editing code:
+
+  ```sh
+  THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS=900 cargo nextest run -E 'binary(theorem_file_macro_bdd)'
+  ```
+
+  The `nested-cargo-builds` group allows 7200 seconds, so an override up to
+  that is still reported by the fixture code rather than killed by nextest.
+  The contract test in `tests/nextest_config_contract.rs` fails if the group
+  allows less than the exported default. A cold fixture build — the dependency
+  graph compiled once into a target that was just removed — was measured at
+  more than the 540-second default while other processes held every compiler
+  slot, so raise the deadline on a saturated host rather than treating the
+  failure as a fixture defect.
+- The Kani scenarios run the availability probe under its own 60-second
+  deadline and treat its failure as a skip signal, not a claim that Kani is
+  absent: a missing `cargo kani`, a launch failure such as an SDK
+  shared-library error, or any non-zero exit. A probe that outlives its
+  deadline is instead a failure, because a hung probe is a broken environment.
+  The skip is permitted only when `THEOREMC_REQUIRE_KANI` is not exactly `1`:
   `make kani` and the proofs workflow set it to `1`, and then the same
   condition fails the test. Once the probe succeeds, every later failure is an
   error, including a loader error or a fixture build failure, so a broken
   installation cannot pass as an optional skip.
-  `cargo_runner::classify_kani_run` holds that policy and is unit tested with
-  injected probe and run results.
+  `cargo_runner::classify_kani_run` and `run_kani_check` hold that policy and
+  are unit tested with injected probe and run results.
 - Tests that start a child `cargo` or `rustc` (the fixture suites, the macros
   crate's trybuild suite and the `rustc` compile-fail unit test) run in the
   `nested-cargo-builds` nextest group (`.config/nextest.toml`), one at a time,
   with an explicit `slow-timeout` and a `global-timeout` for the run. Add a new
-  test of that kind to the group's filter.
+  test of that kind to the group's filter. The group is defence in depth beside
+  the lock, not a substitute for it: it does not cover a direct
+  `cargo test --test theorem_file_macro_bdd` run, which `make kani` uses.
+- To inspect the resolved group membership by hand, run
+  `cargo nextest show-config test-groups`. It rebuilds the workspace metadata,
+  so it is not run from a test.
+- A host that ran the suites before this change may still hold fixture crates in
+  `/tmp` from runs that were killed before the `TempDir` destructor ran. They
+  are identifiable by their `theorems/` directory and are safe to remove:
+
+  ```sh
+  find /tmp -maxdepth 1 -type d -name '.tmp*' -exec test -d '{}/theorems' ';' -print
+  ```
+
+  Review the list, then remove those paths. Nothing the current suites create
+  lives there.
 - Integration tests under `tests/` are separate crates and inherit
   package lint policy. Note that `expect_used = "deny"` fires in integration
   tests but not in `#[cfg(test)]` modules.
