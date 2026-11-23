@@ -73,6 +73,7 @@ core schema or macro expansion logic owned by the workspace crates.
 | `docs/adrs/adr-0009-orthoconfig-cli-configuration.md`                          | Application-only OrthoConfig configuration boundary                      |
 | `docs/adrs/adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md`             | Workspace-wide Rust 1.89 MSRV decision for serde-saphyr 2.0              |
 | `docs/adrs/adr-0016-adopt-orthoconfig-v0-12-0.md`                              | OrthoConfig v0.12.0 migration decision                                   |
+| `docs/adrs/adr-0014-environment-seam-boundaries.md`                            | Environment composition roots, injected seams, and the Clippy ban        |
 | `docs/ortho-config/`                                                           | Imported OrthoConfig guides and local redirects to pinned upstream docs  |
 | `docs/ortho-config/users-guide.md`                                             | Imported OrthoConfig v0.12.0 users' guide                                |
 | `docs/ortho-config/v0-12-0-migration-guide.md`                                 | Imported v0.12.0 migration reference                                     |
