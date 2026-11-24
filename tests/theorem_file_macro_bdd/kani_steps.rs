@@ -54,6 +54,7 @@ pub(super) fn then_kani_lists_the_generated_proof_harness() -> Result<(), String
             path: "theorems/single.theorem",
             content: VALID_SINGLE_THEOREM,
         })
+        .map_err(|error| error.to_string())
     })? {
         KaniOutcome::Ran(output) => output,
         KaniOutcome::Skipped(reason) => return announce_kani_skip(&reason, "listing"),
@@ -77,6 +78,7 @@ pub(super) fn then_kani_verifies_every_generated_proof_harness() -> Result<(), S
             path: "theorems/verify.theorem",
             content: KANI_VERIFY_THEOREM,
         })
+        .map_err(|error| error.to_string())
     })? {
         KaniOutcome::Ran(output) => output,
         KaniOutcome::Skipped(reason) => return announce_kani_skip(&reason, "verification"),
@@ -154,7 +156,6 @@ fn announce_kani_skip(reason: &str, check: &str) -> Result<(), String> {
     eprintln!("{reason}; skipping Kani harness {check} check");
     Ok(())
 }
-
 
 /// Checks that the listing names exactly the expected harness.
 fn is_expected_single_harness_listing(output: &str, expected_harness_identifier: &str) -> bool {

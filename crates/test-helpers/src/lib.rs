@@ -5,8 +5,8 @@ mod integration;
 
 pub use integration::{
     BUILD_SCRIPT_SOURCE, BuildLog, CommandFailure, CommandOutput, DEFAULT_FIXTURE_COMMAND_TIMEOUT,
-    DEFAULT_LOCK_WAIT, ExpectedFragment, FIXTURE_TIMEOUT_ENV, FIXTURES_DIR, FixtureCrate,
-    FixtureLock, FixtureName, FixtureOutcome, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
+    DEFAULT_LOCK_WAIT, ExpectedFragment, FIXTURE_TIMEOUT_ENV, FIXTURES_DIR, FixtureCommandError,
+    FixtureCrate, FixtureLock, FixtureName, FixtureOutcome, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
     assert_diagnostic_failure, assert_fixture_error_contains, assert_fixture_fails,
     assert_fixture_loads, build_support_dependency, build_support_dependency_for,
     build_support_fixture_manifest, checkout_root, fixture_command_timeout, fixture_error_message,
