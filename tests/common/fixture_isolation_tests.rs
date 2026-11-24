@@ -278,7 +278,6 @@ fn an_absolute_base_selects_a_canonical_shared_directory() {
     assert!(target.is_dir(), "{target} must be created");
 }
 
-<<<<<<< ours — function `a_non_canonical_base_is_canonicalised_before_it_is_returned` (S+F, confidence: low)
 /// A base spelled with `.` and `..` segments is canonicalised before it is
 /// returned, so child Cargo invocations receive one absolute path however the
 /// caller spelled it. A relative base travels the same canonicalisation step.
@@ -296,25 +295,6 @@ fn a_non_canonical_base_is_canonicalised_before_it_is_returned() {
             .expect("the temporary directory canonicalises")
             .join("theoremc-fixture-builds"),
         "canonicalisation must remove the `..` segment before the path is returned"
-=======
-/// A base spelled with `.` and `..` segments is canonicalized before it is
-/// returned, so child Cargo invocations receive one absolute path however the
-/// caller spelled it. A relative base travels the same canonicalization step.
-#[test]
-fn a_non_canonical_base_is_canonicalized_before_it_is_returned() {
-    let temp = tempfile::tempdir().expect("temp dir");
-    let base = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
-    let spelled = base.join("nested").join("..");
-
-    let target = fixture_target_dir(Some(&spelled)).expect("a non-canonical base is usable");
-
-    assert_eq!(
-        target,
-        base.canonicalize_utf8()
-            .expect("the temporary directory canonicalizes")
-            .join("theoremc-fixture-builds"),
-        "canonicalization must remove the `..` segment before the path is returned"
->>>>>>> theirs — function `a_non_canonical_base_is_canonicalised_before_it_is_returned` (S+F, confidence: low) · weave: run 'weave explain tests/common/fixture_isolation_tests.rs' for per-hunk detail, 'weave check' to verify your resolution
     );
 }
 

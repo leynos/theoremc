@@ -404,7 +404,6 @@ pub(super) fn resolved_cargo_home(configured: Option<Utf8PathBuf>) -> Utf8PathBu
     configured.unwrap_or_else(|| repository_root().join("target/theoremc-fixture-cargo-home"))
 }
 <<<<<<< ours — function `fixture_target_dir` (S+F, confidence: low)
-// refused_by: modify_delete_guard · collision: none (no common ancestor text)
 =======
 /// Returns the shared fixture target inside `base`, or inside the repository
 /// `target` when no base was supplied.
