@@ -22,7 +22,6 @@ pub use fixture_barrier::{
     BARRIER_BUILD_SCRIPT, BARRIER_READY_FILE, BARRIER_RELEASE_FILE, await_path, install_barrier,
     precompile_barrier,
 };
-};
 pub use fixture_build::RunningBuild;
 pub use fixture_crate::{
     BUILD_DISCOVERY_SOURCE, BUILD_SCRIPT_SOURCE, BUILD_SUITE_SOURCE, FixtureCrate, TRIVIAL_THEOREM,
