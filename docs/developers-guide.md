@@ -691,13 +691,21 @@ suite.
 - A suffix is claimed by creating
   `<shared-target>/fixture-reservations/fx_<suffix>` with `create_dir`, so two
   processes racing for the same name cannot both win; the markers persist after
-  a fixture is dropped and are removed by `cargo clean`. An exported
-  `CARGO_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` are pinned to the shared
-  target, so neither an exported value nor a configured `build.build-dir` can
-  move the artefacts; `CARGO_BUILD_TARGET` and `CARGO_BUILD_TARGET_DIR` are
-  removed so an exported target cannot retarget the build. Inherited
-  `RUSTFLAGS` are left in place so a fixture compiles with the gate's flags. A
-  fixture that needs a private target must say so here and in its helper.
+  a fixture is dropped and are removed by `cargo clean`. The workspace
+  `Cargo.lock` is copied into each fixture so every fixture resolves the
+  versions the workspace already built, and the fixture's `cargo` runs with
+  `CARGO_NET_OFFLINE=true`, with `CARGO_BUILD_TARGET_DIR` and
+  `CARGO_BUILD_TARGET` removed and `CARGO_TARGET_DIR` and
+  `CARGO_BUILD_BUILD_DIR` both pinned to the shared target, so an exported
+  value or a configured `build.build-dir` cannot move the artefacts, and an
+  exported build target cannot retarget the build. A `build.target` set in a
+  Cargo configuration file is *not* cleared by removing the environment
+  variable, and it moves build-script output to
+  `<shared-target>/<triple>/debug/build`, which the lookup does not read. That
+  is a known limitation recorded in ADR 0012: a host with such a configuration
+  cannot run the fixture suites. Inherited `RUSTFLAGS` are left in place so a
+  fixture compiles with the gate's flags. A fixture that needs a private target
+  must say so here and in its helper.
 - Fixture failures have three shapes and must say which one happened.
   `tests/common/io_context.rs` formats filesystem failures as
   `<operation> <path>: <io error>` and appends the fixture package, root and
