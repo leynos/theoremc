@@ -68,10 +68,7 @@ pub fn find_suite_in_build_root(
 /// # Errors
 ///
 /// Returns an error when the build root or its entries cannot be inspected.
-pub fn suite_candidates(
-    build_root: &Utf8Path,
-    package_name: &str,
-) -> Result<Vec<String>, String> {
+pub fn suite_candidates(build_root: &Utf8Path, package_name: &str) -> Result<Vec<String>, String> {
     let Some(build_dir) = open_build_root(build_root)? else {
         return Ok(Vec::new());
     };
