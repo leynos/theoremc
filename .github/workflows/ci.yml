@@ -80,8 +80,9 @@ jobs:
       - name: Check agent-native command policy
         run: make check-agent-native
       - name: Fetch dependencies
-        # Tests start their own cargo offline; fetch once so none resolves cold.
-        run: cargo fetch --locked
+        # `make fetch` covers the fixture crates' dedicated Cargo home as well
+        # as the workspace, and `make test` repeats it as a prerequisite.
+        run: make fetch
       - name: Install cargo-nextest
         # The coverage job installs its own copy, but this job runs `make test`
         # independently and needs the same pinned runner.
@@ -107,7 +108,10 @@ jobs:
         with:
           install-mold: 'true'
       - name: Fetch dependencies
-        # Tests start their own cargo offline; fetch once so none resolves cold.
+        # `make fetch` covers the fixture crates' dedicated Cargo home as well
+        # as the workspace, and `make test` repeats it as a prerequisite.
+        run: make fetch
+||||||| parent of fdd9ac3 (Run fixture cargo builds frozen in a dedicated Cargo home)
         run: cargo fetch --locked
       - name: Test and Measure Coverage
         env:

@@ -11,6 +11,9 @@
 //! macro, so this does not validate theorem documents; a fixture that only
 //! reads the suite back may pass a minimal library instead.
 
+use super::fixture_crate::FixtureCrate;
+use super::fixture_isolation::FixtureLock;
+
 /// Fixture library source that compiles the generated theorem suite.
 ///
 /// A build-script-enabled fixture must include `OUT_DIR/theorem_suite.rs` for
@@ -59,5 +62,22 @@ pub fn build_support_fixture_manifest(package_name: &str) -> String {
             "theoremc-build-support = {{ path = \"build-support\" }}\n",
         ),
         package_name = package_name,
+    )
+}
+
+/// Creates a build-support fixture crate with the supplied library source.
+///
+/// The manifest and the lock it resolves against are chosen together, so a
+/// caller cannot pair this manifest with another dependency graph's template.
+/// The lock must match, because every fixture build runs `--frozen`.
+///
+/// # Errors
+///
+/// Returns the error [`FixtureCrate::new`] reports.
+pub fn build_support_fixture(package_name: &str, lib_rs: &str) -> Result<FixtureCrate, String> {
+    FixtureCrate::new(
+        &build_support_fixture_manifest(package_name),
+        lib_rs,
+        FixtureLock::BuildSupport,
     )
 }

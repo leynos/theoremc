@@ -12,7 +12,7 @@ use theoremc_core::path_format::{normalize_path_separators, toml_basic_string_va
 use super::cargo_runner::{
     CargoGuard, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
 };
-use test_helpers::FixtureCrate as CommonFixtureCrate;
+use test_helpers::{FixtureCrate as CommonFixtureCrate, FixtureLock};
 
 const ROOT_MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 pub(crate) struct TheoremFixtureSpec<'a> {
@@ -58,7 +58,7 @@ impl FixtureCrate {
     ) -> Result<Self, String> {
         let cargo_toml = fixture_cargo_toml_for_consumer(ROOT_MANIFEST_DIR, registration);
         Ok(Self {
-            inner: CommonFixtureCrate::new(&cargo_toml, lib_rs)?,
+            inner: CommonFixtureCrate::new(&cargo_toml, lib_rs, FixtureLock::TheoremFileMacro)?,
         })
     }
 

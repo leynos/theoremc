@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use camino::Utf8Path;
-use test_helpers::hermetic_cargo;
+use test_helpers::{fixture_cargo_home, hermetic_cargo};
 
 #[derive(Clone, Copy)]
 pub(crate) enum CargoSubcommand {
@@ -23,7 +23,7 @@ pub(crate) enum CargoSubcommand {
 impl CargoSubcommand {
     const fn args(self) -> &'static [&'static str] {
         match self {
-            Self::Build => &["build", "--color", "never"],
+            Self::Build => &["build", "--color", "never", "--frozen"],
             Self::KaniList => &["kani", "list"],
             Self::Kani => &["kani"],
         }
@@ -58,20 +58,38 @@ impl CargoGuard<'_> {
 ///
 /// `cargo` writes lock files, registry caches, and incremental artefacts to
 /// paths derived from the manifest directory. When multiple fixture crates run
-/// `cargo build` concurrently they race on the shared `~/.cargo` registry
-/// cache and on any workspace-level `Cargo.lock`, producing spurious build
-/// failures even though every fixture builds into the shared warm target.
-/// Nextest's `nested-cargo-builds` group serializes these tests across
-/// processes; this mutex covers the libtest threads inside one process.
+/// `cargo build` concurrently they race on the shared registry cache and on
+/// any workspace-level `Cargo.lock`, producing spurious build failures even
+/// though every fixture builds into the shared warm target. Nextest's
+/// `nested-cargo-builds` group serializes these tests across processes; this
+/// mutex covers the libtest threads inside one process.
+///
+/// Every fixture build resolves from the dedicated fixture Cargo home, so it
+/// takes that home's package-cache lock rather than the caller's, and it runs
+/// `--frozen`, so it never needs the lock for an index update. Two fixture
+/// builds still share one warm target directory and one Cargo home, so running
+/// them at once would have them contend for the same lock and interleave their
+/// artefacts. A single global mutex keeps them apart; the alternative, a
+/// private home and target per fixture, would lose the warm cache that keeps
+/// these builds to seconds.
 pub(crate) static FIXTURE_CARGO_LOCK: Mutex<()> = Mutex::new(());
 
+/// Runs a Cargo subcommand in the fixture crate directory.
+///
+/// `CARGO_TARGET_DIR` is set to the target directory every fixture shares, so
+/// third-party dependencies compile once per run; fixtures keep their own
+/// artefacts apart through unique package names. `CARGO_HOME` is the dedicated
+/// fixture home, so a build never waits on the caller's package-cache lock. The
+/// caller must supply a [`CargoGuard`] proving that `FIXTURE_CARGO_LOCK` is
+/// held, because the target, the home, and workspace-level lock files are
+/// still shared across invocations.
 pub(crate) fn cargo_run_output(
     manifest_dir: &Utf8Path,
     target_dir: &Utf8Path,
     subcommand: CargoSubcommand,
     _guard: &CargoGuard<'_>,
 ) -> Result<String, String> {
-    let output = hermetic_cargo(manifest_dir, target_dir)
+    let output = hermetic_cargo(manifest_dir, target_dir, &fixture_cargo_home()?)
         .args(subcommand.args())
         .output()
         .map_err(|error| error.to_string())?;
@@ -103,7 +121,7 @@ pub(crate) fn cargo_run_denying_warnings(
     let inherited = inherited_rustflags()?;
     reject_unfilterable_flags(&inherited)?;
     let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
-    let output = hermetic_cargo(manifest_dir, target_dir)
+    let output = hermetic_cargo(manifest_dir, target_dir, &fixture_cargo_home()?)
         .args(subcommand.args())
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", encoded)
@@ -248,11 +266,19 @@ pub(crate) fn recover_mutex_guard(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {
 /// `error: no such command: 'kani'`; `Command::output()` itself still succeeds
 /// because the `cargo` binary was found. The boolean is derived from the exit
 /// status alone, so no stderr parsing is required.
+///
+/// The probe resolves from the fixture Cargo home, so it takes the same lock
+/// the fixture builds do rather than the caller's. Cargo finds an external
+/// subcommand on `PATH`, not in `CARGO_HOME/bin`, so `cargo-kani` resolves as
+/// it would for the caller.
 pub(crate) fn kani_is_installed() -> bool {
-    Command::new("cargo")
-        .args(["kani", "--version"])
-        .output()
-        .is_ok_and(|o| o.status.success())
+    fixture_cargo_home().is_ok_and(|home| {
+        Command::new("cargo")
+            .args(["kani", "--version"])
+            .env("CARGO_HOME", home.as_str())
+            .output()
+            .is_ok_and(|output| output.status.success())
+    })
 }
 
 /// The name of the variable that makes a missing Kani a failure.
