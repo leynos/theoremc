@@ -75,6 +75,12 @@ fn run_command(
     spec: &CommandSpec,
     started: Instant,
 ) -> Result<(ProcessExit, CapturedStream, CapturedStream), CommandError> {
+    let deadline =
+        started
+            .checked_add(spec.deadline)
+            .ok_or(CommandError::DeadlineUnrepresentable {
+                deadline: spec.deadline,
+            })?;
     let overflow = Arc::new(AtomicBool::new(false));
     let mut child = spawn(spec)?;
     let Some(stdout) = child.stdout.take() else {
@@ -97,7 +103,6 @@ fn run_command(
         Ok(reader) => reader,
         Err(source) => return Err(abort(&mut child, source)),
     };
-    let deadline = started + spec.deadline;
     let (status, timed_out) = wait_for_exit(&mut child, deadline, &overflow)?;
     let grace_deadline = Instant::now() + PIPE_GRACE;
     let (stdout_captured, stderr_captured) = (

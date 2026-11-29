@@ -29,6 +29,12 @@ pub enum CommandError {
         /// The deadline that expired.
         deadline: Duration,
     },
+    /// The deadline cannot be represented relative to the current instant.
+    #[error("the {deadline:?} deadline is too large for this platform")]
+    DeadlineUnrepresentable {
+        /// The rejected deadline.
+        deadline: Duration,
+    },
     /// Stdout crossed a `Fail` limit, so the run was killed.
     #[error("stdout exceeded its {limit_bytes}-byte limit")]
     StdoutLimitExceeded {
@@ -83,6 +89,7 @@ impl CommandError {
         match self {
             Self::Spawn { .. } => "spawn",
             Self::TimedOut { .. } => "timed_out",
+            Self::DeadlineUnrepresentable { .. } => "deadline_unrepresentable",
             Self::StdoutLimitExceeded { .. } => "stdout_limit",
             Self::StderrLimitExceeded { .. } => "stderr_limit",
             Self::StreamsHeldOpen { .. } => "streams_held_open",

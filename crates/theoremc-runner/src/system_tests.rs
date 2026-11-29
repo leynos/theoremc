@@ -255,3 +255,21 @@ fn stderr_over_a_fail_limit_is_reported_as_a_stderr_limit() {
         "unexpected error: {error:?}"
     );
 }
+
+#[test]
+fn an_unrepresentable_deadline_is_rejected_before_spawning() {
+    let spec = CommandSpec::new("/nonexistent/theoremc-never-started", ["--help"], "/tmp")
+        .with_deadline(Duration::MAX);
+
+    let error = SystemCommandRunner
+        .run(&spec)
+        .expect_err("the deadline cannot be represented");
+
+    assert!(
+        matches!(
+            error,
+            CommandError::DeadlineUnrepresentable { deadline } if deadline == Duration::MAX
+        ),
+        "the deadline must be rejected before the child starts: {error:?}"
+    );
+}

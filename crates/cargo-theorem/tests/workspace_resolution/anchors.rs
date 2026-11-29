@@ -28,7 +28,11 @@ fn an_explicit_member_manifest_anchors_the_default_selection() -> Result<()> {
     )
     .map_err(|error| anyhow::anyhow!("{error}"))?;
 
-    assert_eq!(selected_names(&resolved), ["foo_bar"]);
+    assert_eq!(
+        selected_names(&resolved),
+        ["foo_bar"],
+        "unexpected selected packages"
+    );
     assert_eq!(
         resolved.workspace_root(),
         fixture.root(),
@@ -44,8 +48,16 @@ fn resolution_from_inside_a_member_selects_that_member() -> Result<()> {
     let resolved = discover_from(&fixture.root().join("foo_bar"))
         .map_err(|error| anyhow::anyhow!("{error}"))?;
 
-    assert_eq!(selected_names(&resolved), ["foo_bar"]);
-    assert_eq!(resolved.workspace_root(), fixture.root());
+    assert_eq!(
+        selected_names(&resolved),
+        ["foo_bar"],
+        "unexpected selected packages"
+    );
+    assert_eq!(
+        resolved.workspace_root(),
+        fixture.root(),
+        "unexpected workspace root"
+    );
     Ok(())
 }
 
@@ -55,11 +67,19 @@ fn a_name_with_a_combining_mark_round_trips_through_specs() -> Result<()> {
     let name = "cafe\u{0301}";
 
     let by_name = select(&fixture, SelectionRequest::Packages(specs(&[name])?))?;
-    assert_eq!(selected_names(&by_name), [name]);
+    assert_eq!(
+        selected_names(&by_name),
+        [name],
+        "unexpected selected packages"
+    );
 
     let versioned = format!("{name}@0.1.0");
     let by_version = select(&fixture, SelectionRequest::Packages(specs(&[&versioned])?))?;
-    assert_eq!(selected_names(&by_version), [name]);
+    assert_eq!(
+        selected_names(&by_version),
+        [name],
+        "unexpected selected packages"
+    );
 
     let id = by_name
         .selection()
@@ -75,7 +95,11 @@ fn a_name_with_a_combining_mark_round_trips_through_specs() -> Result<()> {
             PackageSpec::parse(&id).context("the Cargo identifier must parse")?,
         ]),
     )?;
-    assert_eq!(selected_names(&by_id), [name]);
+    assert_eq!(
+        selected_names(&by_id),
+        [name],
+        "unexpected selected packages"
+    );
     Ok(())
 }
 
@@ -100,7 +124,15 @@ fn a_relative_start_directory_resolves_an_explicit_manifest() -> Result<()> {
     )
     .map_err(|error| anyhow::anyhow!("{error}"))?;
 
-    assert_eq!(selected_names(&resolved), ["foo_bar"]);
-    assert_eq!(resolved.workspace_root(), fixture.root());
+    assert_eq!(
+        selected_names(&resolved),
+        ["foo_bar"],
+        "unexpected selected packages"
+    );
+    assert_eq!(
+        resolved.workspace_root(),
+        fixture.root(),
+        "unexpected workspace root"
+    );
     Ok(())
 }

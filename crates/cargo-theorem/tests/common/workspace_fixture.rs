@@ -49,11 +49,8 @@ const ROOT_PACKAGE_MANIFEST: &str = concat!(
     "edition = \"2024\"\n",
 );
 
-/// A rustup toolchain file pinning a channel that cannot exist.
-const UNINSTALLED_TOOLCHAIN: &str = concat!(
-    "[toolchain]\n",
-    "channel = \"theoremc-test-nonexistent-toolchain\"\n",
-);
+/// A rustup toolchain file pinning a distributable channel that cannot exist.
+const UNINSTALLED_TOOLCHAIN: &str = concat!("[toolchain]\n", "channel = \"nightly-2099-01-01\"\n",);
 
 /// One fixture workspace in a temporary directory.
 pub struct WorkspaceFixture {

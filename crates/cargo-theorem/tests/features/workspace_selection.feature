@@ -45,5 +45,6 @@ Feature: Workspace and package selection
   Scenario: Resolution leaves the project unchanged
     Given the virtual workspace fixture
     When packages are resolved with "--workspace"
-    Then the fixture file tree is unchanged
+    Then the selected packages are "app, foo, foo-bar, foo_bar"
+    And the fixture file tree is unchanged
     And no "Cargo.lock" file exists in the fixture

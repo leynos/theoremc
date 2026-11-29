@@ -151,14 +151,20 @@ fn truncated_diagnostic_json_is_stable() -> Result<()> {
 fn truncated_diagnostic_keeps_the_documented_bounds() -> Result<()> {
     let diagnostic = truncated_diagnostic()?;
 
-    assert_eq!(diagnostic.valid_values.len(), 50);
+    assert_eq!(
+        diagnostic.valid_values.len(),
+        50,
+        "the enumerated values must be bounded"
+    );
     assert_eq!(
         diagnostic.arguments.get("valid_values_total"),
-        Some(&serde_json::json!(120))
+        Some(&serde_json::json!(120)),
+        "unexpected valid values"
     );
     assert_eq!(
         diagnostic.arguments.get("valid_values_truncated"),
-        Some(&serde_json::json!(true))
+        Some(&serde_json::json!(true)),
+        "unexpected valid values"
     );
     Ok(())
 }
