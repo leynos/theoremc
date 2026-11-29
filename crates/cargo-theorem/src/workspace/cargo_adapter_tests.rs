@@ -301,9 +301,12 @@ fn an_unreadable_manifest_preserves_the_filesystem_error() {
     );
     let error = result.expect_err("a regular file cannot be a manifest directory");
 
+    let MetadataError::ManifestUnreadable { source, .. } = &error else {
+        panic!("unexpected error: {error:?}");
+    };
     assert!(
-        matches!(error, MetadataError::ManifestUnreadable { .. }),
-        "unexpected error: {error:?}"
+        !source.to_string().is_empty(),
+        "the filesystem error must be retained"
     );
     assert_eq!(
         error.diagnostic().code,
