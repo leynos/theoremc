@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (expert design review applied; awaiting user approval)
+Status: APPROVED (user approval recorded 2026-11-29; implementation in progress)
 
 Branch: `4-2-1-workspace-and-package-resolution`
 
@@ -307,7 +307,8 @@ offsets another.
   covered structure and alternatives, contracts and scaling, and failure modes
   and rigour. Their findings are applied in this revision; see the revision
   note.
-- [ ] Plan approved by the user.
+- [x] (2026-11-29) Plan approved by the user; PR #257 retitled from its
+  `Plan:` draft title and the Lody session renamed to match.
 - [ ] `EP-M1` Decision records, diagnostics, and the pure selection kernel.
 - [ ] `EP-M2` `theoremc-runner` and the `cargo metadata` adapter.
 - [ ] `EP-M3` Resolution service, selector arguments, spans, and real-Cargo
@@ -631,6 +632,14 @@ offsets another.
   code with the wrong class.
 
   Date/Author: 2026-11-16, planning agent, added after review.
+- D15. Decision: the ADR file is named
+  `docs/adrs/adr-0014-workspace-and-package-selection.md`, not the
+  `adr-0014-workspace-package-selection.md` name sketched in `EP-M1`.
+  - `make check-adr-rfc-names` derives the filename slug from the ADR title,
+    and the title is "Workspace and package selection".
+  - The difference is cosmetic and changes no contract.
+
+  Date/Author: 2026-11-29, implementation agent.
 
 ## Outcomes & retrospective
 
@@ -1384,7 +1393,7 @@ This milestone is assigned:
 
 Record the decisions before writing any code that depends on them:
 
-1. Write `docs/adrs/adr-0014-workspace-package-selection.md`. Its status is
+1. Write `docs/adrs/adr-0014-workspace-and-package-selection.md`. Its status is
    Accepted, dated when this plan is approved. Its sections are:
    - Context.
    - Decision. Summarize D1 to D9 and D11 to D14:

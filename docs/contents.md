@@ -104,6 +104,11 @@
   gate](adrs/adr-0013-workspace-complete-lint-gate.md)
   - Decision record for workspace-scoped rustdoc, Clippy, and Whitaker stages,
     the sequential `make lint` aggregate, and the exclusion-free `dylint.toml`.
+- [Architectural decision record (ADR) 0014: workspace and package
+  selection](adrs/adr-0014-workspace-and-package-selection.md)
+  - Decision record for exact package-spec matching, fail-closed exclusions,
+    bounded selection diagnostics, and the `theoremc-runner` command-runner
+    crate.
 
 ## Requests for comments
 
@@ -199,6 +204,10 @@
     - ExecPlan for generated struct-literal synthesis type probes.
   - [Task 4.1.2: Adopt OrthoConfig v0.10.0](execplans/4-1-2-adopt-ortho-config-v0-10-0-for-the-cargo-theorem-cli.md)
     - Living plan for the CLI configuration foundation, validation, and draft PR.
+  - [Task 4.2.1: Workspace and package
+    resolution](execplans/4-2-1-workspace-and-package-resolution.md)
+    - Living plan for `cargo metadata`-backed selection, the bounded command
+      runner, and their diagnostics.
   - [Resolve the 2026-06-14 codebase
     audit](execplans/codebase-audit-2026-06-14.md)
     - ExecPlan for resolving audit findings across diagnostics, validation,
