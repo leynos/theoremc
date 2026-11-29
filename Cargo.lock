@@ -2231,6 +2231,7 @@ version = "0.1.0"
 dependencies = [
  "cap-std",
  "pretty_assertions",
+ "proptest",
  "rstest",
  "tempfile",
  "thiserror 2.0.21",

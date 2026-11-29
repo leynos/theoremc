@@ -159,3 +159,7 @@ fn retain_tail(bytes: &mut VecDeque<u8>, chunk: &[u8], limit: usize) {
         bytes.drain(..excess);
     }
 }
+
+#[cfg(test)]
+#[path = "stream_property_tests.rs"]
+mod property_tests;

@@ -191,3 +191,7 @@ impl CommandOutput {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "output_property_tests.rs"]
+mod property_tests;

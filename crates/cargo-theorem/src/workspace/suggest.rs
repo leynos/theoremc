@@ -83,3 +83,7 @@ fn edit_distance(left: &str, right: &str) -> usize {
     }
     previous.last().copied().unwrap_or_default()
 }
+
+#[cfg(test)]
+#[path = "suggest_property_tests.rs"]
+mod property_tests;
