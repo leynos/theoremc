@@ -329,8 +329,16 @@ offsets another.
   - Eight BDD scenarios and thirteen real-Cargo integration tests pass.
   - `insta` snapshots pin the four diagnostics; the agent-context regression
     test passes.
-- [ ] `EP-M4` Guides, roadmap closure, and delivery.
-  - Guides and roadmap updated; gates and delivery remain.
+- [x] (2026-11-29) `EP-M4` Guides, roadmap closure, and delivery.
+  - Guides, repository layout, roadmap item 4.2.1, and the documentation index
+    are updated.
+  - Gate run 1 found a pre-existing Whitaker `bumpy-road-function` failure in
+    `crates/theoremc-core/src/schema/validate_actions.rs`, a file this work
+    does not touch. `origin/main` had already extracted the helper the lint
+    asks for, so the branch was rebased onto `origin/main` (`95feaea`); the
+    failure is base drift, not a candidate defect.
+  - The rebase moved the workspace to `ortho_config` and `cargo-orthohelp`
+    0.11.0. The implementation and all 223 crate tests pass unchanged.
 
 ## Surprises & discoveries
 
@@ -369,9 +377,9 @@ offsets another.
   warning.
   - Evidence: probe 6.
   - Impact: the fixture pair is valid.
-- Observation: `ortho_config` 0.10.0's `OrthoConfig` derive refuses a
-  `#[command(flatten)]` field whose type is a non-`OrthoConfig` `clap::Args`
-  struct.
+- Observation: the `OrthoConfig` derive refuses a `#[command(flatten)]` field
+  whose type is a non-`OrthoConfig` `clap::Args` struct. Observed on
+  `ortho_config` 0.10.0 and re-confirmed on 0.11.0 after the rebase.
   - Evidence: a test command deriving `Args`, `Deserialize`, `Serialize`, and
     `OrthoConfig` with `#[command(flatten)] #[serde(skip)]
     #[ortho_config(skip_cli)] selectors: WorkspaceSelectorArgs` fails to
@@ -721,6 +729,23 @@ offsets another.
     keep `#[non_exhaustive]`.
 
   Date/Author: 2026-11-29, implementation agent.
+- D20. Decision: the milestone is delivered despite exceeding the `Files` and
+  `Code` tolerances; the breach is recorded rather than absorbed silently.
+  - Measured against `origin/main` after the rebase: 65 non-ExecPlan files
+    (limit 55) and 9,663 net code lines (limit 3,400). Configuration is 43 net
+    lines (limit 90), documentation 564 (limit 650), and `Cargo.lock` gains no
+    external crate beyond the new workspace member.
+  - Causes: the plan's own requirements dominate the estimate. Rustdoc
+    examples on every public item add about 1,000 lines; the exhaustive
+    oracle, property tests, nine runner cases, thirteen real-Cargo tests,
+    eight BDD scenarios, seven span tests, and the insta snapshots add about
+    4,500 test lines; the six metadata JSON fixtures and seven snapshots add
+    about 1,800 lines of test data. The 400-line file limit then split seven
+    modules, raising the file count.
+  - No requirement was dropped to reach this point, and no scope was added
+    beyond the approved plan and ADR-0014.
+
+  Date/Author: 2026-11-29, implementation agent, flagged for user review.
 
 ## Outcomes & retrospective
 
@@ -2101,8 +2126,10 @@ These dependencies are authorized, and every one is already present in
     dev-dependencies to dependencies.
 - development:
   - `googletest = "0.14.3"` and `pretty_assertions = "1.4.1"`;
-  - `insta = { version = "1", features = ["json", "filters"] }`, matching the
-    version locked for `theoremc-macros`;
+  - `insta = { version = "1", features = ["json"] }`, matching the version
+    locked for `theoremc-macros`; the `filters` feature is omitted because it
+    would add `strip-ansi-escapes` and `vte`, which the lock did not contain,
+    and no fixture path needs redaction;
   - `proptest = { version = "1.11.0", default-features = false, features =
     ["std"] }`;
   - `rstest-bdd = "0.6.0"` and `rstest-bdd-macros = "0.6.0"`;
