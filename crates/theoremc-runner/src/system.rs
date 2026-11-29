@@ -29,7 +29,7 @@ const WAIT_SLICE: Duration = Duration::from_millis(25);
 /// Shared grace for both readers after the child exits.
 const PIPE_GRACE: Duration = Duration::from_secs(2);
 /// Grace for a signalled child to exit before cleanup reports failure.
-const CLEANUP_GRACE: Duration = Duration::from_secs(2);
+const CLEANUP_GRACE: Duration = Duration::from_millis(500);
 
 /// The production implementation of [`CommandRunner`].
 ///
@@ -259,10 +259,10 @@ fn reap(child: &mut Child) -> Result<ExitStatus, CommandError> {
 fn wait_after_signal(child: &mut Child) -> Result<ExitStatus, CommandError> {
     match child.wait_timeout(CLEANUP_GRACE) {
         Ok(Some(status)) => Ok(status),
-        Ok(None) => Err(CommandError::Io {
+        Ok(None) => Err(CommandError::Cleanup {
             source: io::Error::other("the signalled child did not exit within the cleanup grace"),
         }),
-        Err(source) => Err(CommandError::Io { source }),
+        Err(source) => Err(CommandError::Cleanup { source }),
     }
 }
 

@@ -7,8 +7,8 @@ use std::{path::PathBuf, time::Duration};
 /// Why a run could not produce a [`CommandOutput`](crate::CommandOutput).
 ///
 /// Every variant either proves that the child, if one was created, has been
-/// reaped, or reports that terminating or reaping it failed rather than hiding
-/// that failure.
+/// reaped, or is [`CommandError::Cleanup`], which reports that terminating or
+/// reaping it failed. See ADR-0015.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CommandError {
@@ -40,10 +40,17 @@ pub enum CommandError {
         /// The pipe grace that elapsed.
         grace: Duration,
     },
-    /// The operating system failed while waiting for or reaping the child.
+    /// The operating system failed while waiting for the child.
     #[error("could not manage the child process: {source}")]
     Io {
         /// The operating-system error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The child could not be terminated or reaped, so it may still be running.
+    #[error("could not terminate or reap the child process: {source}")]
+    Cleanup {
+        /// The operating-system error that prevented cleanup.
         #[source]
         source: std::io::Error,
     },
@@ -71,6 +78,7 @@ impl CommandError {
             Self::StdoutLimitExceeded { .. } => "stdout_limit",
             Self::StreamsHeldOpen { .. } => "streams_held_open",
             Self::Io { .. } => "io",
+            Self::Cleanup { .. } => "cleanup",
         }
     }
 }

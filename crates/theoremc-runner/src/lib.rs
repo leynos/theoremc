@@ -3,7 +3,10 @@
 //! Every child process in theoremc is created through a [`CommandRunner`] with
 //! an argument vector: no shell, no string interpolation. The production
 //! adapter, [`SystemCommandRunner`], gives each run one deadline, bounded
-//! stdout and stderr retention, and guaranteed reaping. Tests supply a fake
+//! stdout and stderr retention, and reaping: every child is reaped, or killed
+//! and then reaped, and a refusal to signal or reap is reported as
+//! [`CommandError::Cleanup`]. ADR-0015 records the guarantee and its
+//! qualification. Tests supply a fake
 //! runner that records the [`CommandSpec`] and returns scripted outcomes.
 //!
 //! `OrthoConfig`, Clap, and `cargo_metadata` must never appear here: backend

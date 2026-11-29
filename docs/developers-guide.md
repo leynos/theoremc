@@ -974,14 +974,18 @@ or `ortho_l10n` to the facade or reusable theorem crates.
 `crates/theoremc-runner/` owns the command-execution abstraction that design
 §12.1 describes. It is the only production process-creation path in the
 workspace: every child is built from an argument vector, with one deadline,
-bounded stdout and stderr retention, and guaranteed reaping. Pipe readers that
-remain blocked after the shared two-second grace are detached and hold at most
-their stream limit until the holder exits; that is acceptable only for the
-one-shot commands this slice runs. Roadmap 4.4.1 extends the same
-`CommandRunner` trait with protected inputs, cancellation, file-streamed sinks,
-and process-tree ownership, and updates every caller in the same change; do not
-add a second runner or a compatibility layer. Clap, OrthoConfig, and
-`cargo_metadata` must never appear in this crate.
+bounded stdout and stderr retention, and reaping. A child that cannot be
+signalled or reaped within the cleanup grace produces `CommandError::Cleanup`,
+distinct from other process-management failures;
+[ADR-0015](adrs/adr-0015-command-runner-cleanup-guarantee.md) records the
+guarantee and its qualification. Pipe readers that remain blocked after the
+shared two-second grace are detached and hold at most their stream limit until
+the holder exits; that is acceptable only for the one-shot commands this slice
+runs. Roadmap 4.4.1 extends the same `CommandRunner` trait with protected
+inputs, cancellation, file-streamed sinks, and process-tree ownership, and
+updates every caller in the same change; do not add a second runner or a
+compatibility layer. Clap, OrthoConfig, and `cargo_metadata` must never appear
+in this crate.
 
 The application's `workspace` module turns the common project-command selectors
 into one ordered, bounded selection. It runs exactly one

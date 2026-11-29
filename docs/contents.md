@@ -109,6 +109,10 @@
   - Decision record for exact package-spec matching, fail-closed exclusions,
     bounded selection diagnostics, and the `theoremc-runner` command-runner
     crate.
+- [Architectural decision record (ADR) 0015: command-runner cleanup
+  guarantee](adrs/adr-0015-command-runner-cleanup-guarantee.md)
+  - Decision record for the bounded cleanup grace and the distinct cleanup
+    failure reported when a child cannot be signalled or reaped.
 
 ## Requests for comments
 

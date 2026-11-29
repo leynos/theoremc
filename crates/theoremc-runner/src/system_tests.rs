@@ -185,17 +185,38 @@ fn reaping_an_already_reaped_child_returns_its_status() {
 #[test]
 fn a_cleanup_failure_is_reported_instead_of_the_original_error() {
     let original = std::io::Error::other("wait failed");
-    let cleanup = CommandError::Io {
+    let cleanup = CommandError::Cleanup {
         source: std::io::Error::other("kill failed"),
     };
 
     let reported = super::report_cleanup_failure(&original, cleanup);
 
-    let CommandError::Io { source } = reported else {
-        panic!("cleanup failures are reported as Io");
+    let CommandError::Cleanup { source } = reported else {
+        panic!("cleanup failures are reported as Cleanup");
     };
     assert!(
         source.to_string().contains("kill failed"),
         "the caller must see the cleanup failure, got {source}"
+    );
+}
+
+#[test]
+fn a_killed_child_with_a_grandchild_keeps_the_combined_bound() {
+    let started = Instant::now();
+    let deadline = Duration::from_millis(200);
+    let spec = shell("sleep 30 & sleep 30", deadline);
+
+    let error = SystemCommandRunner
+        .run(&spec)
+        .expect_err("the deadline expires while the grandchild holds the pipes");
+
+    assert!(
+        matches!(error, CommandError::TimedOut { .. }),
+        "unexpected error: {error:?}"
+    );
+    assert!(
+        started.elapsed() < deadline + BOUND,
+        "cleanup and pipe grace must share the bound, took {:?}",
+        started.elapsed()
     );
 }

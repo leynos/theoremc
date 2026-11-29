@@ -6,6 +6,9 @@ Accepted. Resolve Cargo workspaces and package selectors through one
 `cargo metadata` invocation behind the shared command runner, with exact
 package-spec matching, fail-closed exclusions, and bounded usage diagnostics.
 
+Amended by ADR-0015 (2026-11-29): the runner's reaping guarantee is qualified
+by a bounded cleanup grace and a distinct cleanup failure.
+
 ## Date
 
 2026-11-29.
@@ -340,6 +343,13 @@ These upstream behaviours are trusted rather than verified locally:
 - On Unix, a pipe's read end reaches end-of-file once every holder of the write
   end exits; killing the direct child does not close pipes that a grandchild
   holds.
+
+## Amendments
+
+- 2026-11-29: [ADR-0015](adr-0015-command-runner-cleanup-guarantee.md) qualifies
+  the "guaranteed reaping" consequence and the runner contract. A child that
+  cannot be signalled or reaped within the cleanup grace is reported as
+  `CommandError::Cleanup`; the runner never waits without a bound.
 
 ## References
 
