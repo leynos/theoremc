@@ -38,6 +38,15 @@ pub enum MetadataError {
         /// The rejected manifest path.
         manifest_path: Utf8PathBuf,
     },
+    /// An explicit manifest exists but could not be inspected.
+    #[error("manifest path '{manifest_path}' could not be inspected: {source}")]
+    ManifestUnreadable {
+        /// The manifest path that could not be inspected.
+        manifest_path: Utf8PathBuf,
+        /// The filesystem error that prevented inspection.
+        #[source]
+        source: std::io::Error,
+    },
     /// Cargo completed with a non-zero exit status.
     #[error("cargo metadata failed with exit code {code}", code = .0.exit_code)]
     WorkspaceMetadataFailed(Box<MetadataFailure>),
@@ -108,6 +117,7 @@ impl MetadataError {
         let code = match self {
             Self::ManifestNotFound { .. } => DiagnosticCode::ManifestNotFound,
             Self::ManifestInvalidName { .. } => DiagnosticCode::ManifestInvalidName,
+            Self::ManifestUnreadable { .. } => DiagnosticCode::ManifestUnreadable,
             Self::WorkspaceMetadataFailed(_) => DiagnosticCode::WorkspaceMetadataFailed,
             Self::CargoUnavailable { .. } | Self::CargoCleanupFailed { .. } => {
                 DiagnosticCode::CargoUnavailable
@@ -126,7 +136,8 @@ impl MetadataError {
         let mut arguments = Map::new();
         match self {
             Self::ManifestNotFound { manifest_path }
-            | Self::ManifestInvalidName { manifest_path } => {
+            | Self::ManifestInvalidName { manifest_path }
+            | Self::ManifestUnreadable { manifest_path, .. } => {
                 arguments.insert("manifest_path".into(), json!(manifest_path));
             }
             Self::WorkspaceMetadataFailed(failure) => {

@@ -217,9 +217,12 @@ is the single mapping table:
 | Class                 | Exit code | Diagnostic codes                                                                                                                                               |
 | --------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Usage                 | 2         | `package.unknown`, `package.glob_unsupported`, `package.invalid_spec`, `selection.empty`, `selection.ambiguous`, `manifest.not_found`, `manifest.invalid_name` |
-| Project state         | 4         | `workspace.metadata_failed`                                                                                                                                    |
+| Project state         | 4         | `manifest.unreadable`, `workspace.metadata_failed`                                                                                                             |
 | External tool failure | 8         | `cargo.unavailable`, `cargo.terminated`, `cargo.timed_out`, `cargo.output_limit`, `cargo.metadata_invalid`, `cargo.unsupported_version`                        |
 
+`manifest.unreadable` covers an explicit manifest that exists but cannot be
+inspected, for example because a path component is not a directory or the
+process lacks permission; the underlying filesystem error is preserved.
 `workspace.metadata_failed` covers a Cargo run that completed with a non-zero
 exit code, for example an invalid manifest, duplicate member names, no
 `Cargo.toml` above the start directory, or an uninstalled pinned toolchain under

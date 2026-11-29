@@ -240,3 +240,18 @@ fn a_failed_signal_on_a_running_child_is_a_cleanup_failure() {
     child.kill().expect("the probe child must be killed");
     child.wait().expect("the probe child must be reaped");
 }
+
+#[test]
+fn stderr_over_a_fail_limit_is_reported_as_a_stderr_limit() {
+    let spec =
+        shell("printf 0123456789 >&2", Duration::from_secs(5)).with_stderr(StreamLimit::fail(4));
+
+    let error = SystemCommandRunner
+        .run(&spec)
+        .expect_err("stderr must exceed the limit");
+
+    assert!(
+        matches!(error, CommandError::StderrLimitExceeded { limit_bytes: 4 }),
+        "unexpected error: {error:?}"
+    );
+}

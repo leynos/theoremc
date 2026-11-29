@@ -4,6 +4,12 @@
 //! `cargo metadata --format-version=1 --no-deps --offline` run, checks the
 //! explicit manifest before spawning anything, and translates the retained
 //! output into a [`WorkspaceSnapshot`]. It never parses `Cargo.toml`.
+//!
+//! The explicit-manifest check opens the manifest's parent directory with
+//! ambient authority. That is deliberate: this module is the Cargo boundary,
+//! and an explicit selector names a path the caller supplied rather than a
+//! path discovered from project configuration. A missing path stays a usage
+//! error; any other filesystem failure is preserved as an unreadable manifest.
 
 use std::{
     ffi::{OsStr, OsString},
@@ -228,7 +234,8 @@ impl<R: CommandRunner> CargoMetadataSource<R> {
                     deadline_ms: duration_ms(METADATA_DEADLINE),
                 }
             }
-            CommandError::StdoutLimitExceeded { limit_bytes } => {
+            CommandError::StdoutLimitExceeded { limit_bytes }
+            | CommandError::StderrLimitExceeded { limit_bytes } => {
                 MetadataError::CargoOutputLimit { limit_bytes }
             }
             CommandError::Cleanup { source } => MetadataError::CargoCleanupFailed {
@@ -269,12 +276,14 @@ fn validate_manifest(anchor: &ManifestAnchor) -> Result<Option<Utf8PathBuf>, Met
         manifest_path.clone()
     } else {
         let absolute_start =
-            std::path::absolute(start_dir).map_err(|_| MetadataError::ManifestNotFound {
+            std::path::absolute(start_dir).map_err(|source| MetadataError::ManifestUnreadable {
                 manifest_path: start_dir.join(manifest_path),
+                source,
             })?;
         Utf8PathBuf::from_path_buf(absolute_start.join(manifest_path)).map_err(|path| {
-            MetadataError::ManifestNotFound {
+            MetadataError::ManifestUnreadable {
                 manifest_path: Utf8PathBuf::from(path.to_string_lossy().into_owned()),
+                source: std::io::Error::other("the manifest path is not UTF-8"),
             }
         })?
     };
@@ -283,20 +292,33 @@ fn validate_manifest(anchor: &ManifestAnchor) -> Result<Option<Utf8PathBuf>, Met
             manifest_path: resolved,
         });
     };
-    let directory = Dir::open_ambient_dir(parent, ambient_authority()).map_err(|_| {
-        MetadataError::ManifestNotFound {
-            manifest_path: resolved.clone(),
-        }
-    })?;
-    let is_file = directory
+    let directory = Dir::open_ambient_dir(parent, ambient_authority())
+        .map_err(|source| manifest_io_error(&resolved, source))?;
+    let metadata = directory
         .metadata("Cargo.toml")
-        .is_ok_and(|metadata| metadata.is_file());
-    if !is_file {
+        .map_err(|source| manifest_io_error(&resolved, source))?;
+    if !metadata.is_file() {
         return Err(MetadataError::ManifestNotFound {
             manifest_path: resolved,
         });
     }
     Ok(Some(resolved))
+}
+
+/// Classify a filesystem failure while inspecting an explicit manifest.
+///
+/// A missing path is a usage error; any other failure is an operational
+/// problem that must not be reported as a bad selector.
+fn manifest_io_error(manifest_path: &Utf8Path, source: std::io::Error) -> MetadataError {
+    if source.kind() == std::io::ErrorKind::NotFound {
+        return MetadataError::ManifestNotFound {
+            manifest_path: manifest_path.to_path_buf(),
+        };
+    }
+    MetadataError::ManifestUnreadable {
+        manifest_path: manifest_path.to_path_buf(),
+        source,
+    }
 }
 
 /// Build the bounded `cargo metadata` invocation.

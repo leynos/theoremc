@@ -146,7 +146,7 @@ fn finish(
         .as_ref()
         .filter(|stream| is_over_limit(stream, spec.stderr))
     {
-        return Err(CommandError::StdoutLimitExceeded {
+        return Err(CommandError::StderrLimitExceeded {
             limit_bytes: stream.limit_bytes,
         });
     }

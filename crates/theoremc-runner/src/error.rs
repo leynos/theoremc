@@ -35,6 +35,12 @@ pub enum CommandError {
         /// The stdout limit that was crossed.
         limit_bytes: u64,
     },
+    /// Stderr crossed a `Fail` limit, so the run was killed.
+    #[error("stderr exceeded its {limit_bytes}-byte limit")]
+    StderrLimitExceeded {
+        /// The stderr limit that was crossed.
+        limit_bytes: u64,
+    },
     /// A pipe stayed open after the child exited, so retained output is
     /// incomplete.
     #[error("the child exited but its output pipes stayed open for {grace:?}")]
@@ -78,6 +84,7 @@ impl CommandError {
             Self::Spawn { .. } => "spawn",
             Self::TimedOut { .. } => "timed_out",
             Self::StdoutLimitExceeded { .. } => "stdout_limit",
+            Self::StderrLimitExceeded { .. } => "stderr_limit",
             Self::StreamsHeldOpen { .. } => "streams_held_open",
             Self::Io { .. } => "io",
             Self::Cleanup { .. } => "cleanup",

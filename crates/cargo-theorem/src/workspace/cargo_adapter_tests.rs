@@ -278,3 +278,40 @@ fn a_manifest_with_the_wrong_name_is_rejected() {
 #[cfg(test)]
 #[path = "cargo_adapter_error_tests.rs"]
 mod error_tests;
+
+#[test]
+fn an_unreadable_manifest_preserves_the_filesystem_error() {
+    let directory = tempfile::tempdir().expect("a temporary directory must be created");
+    let start_dir = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path is UTF-8");
+    let capability =
+        Dir::open_ambient_dir(&start_dir, ambient_authority()).expect("the directory opens");
+    capability
+        .write("blocker", b"not a directory")
+        .expect("the blocker file must be written");
+    let anchor = ManifestAnchor::Explicit {
+        start_dir,
+        manifest_path: Utf8PathBuf::from("blocker/Cargo.toml"),
+    };
+
+    let (result, spec) = load_with(
+        Script::Output(metadata_output(VIRTUAL)),
+        &anchor,
+        &MapEnv::new(),
+    );
+    let error = result.expect_err("a regular file cannot be a manifest directory");
+
+    assert!(
+        matches!(error, MetadataError::ManifestUnreadable { .. }),
+        "unexpected error: {error:?}"
+    );
+    assert_eq!(
+        error.diagnostic().code,
+        crate::diagnostic::DiagnosticCode::ManifestUnreadable
+    );
+    assert_eq!(
+        error.diagnostic().code.class(),
+        crate::diagnostic::ExitClass::ProjectState
+    );
+    assert!(spec.is_none(), "the manifest check must run before Cargo");
+}

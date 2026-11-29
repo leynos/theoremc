@@ -139,6 +139,8 @@ pub enum DiagnosticCode {
     ManifestNotFound,
     /// An explicit manifest path does not end in `Cargo.toml`.
     ManifestInvalidName,
+    /// An explicit manifest exists but cannot be inspected.
+    ManifestUnreadable,
     /// Cargo completed with a non-zero exit status.
     WorkspaceMetadataFailed,
     /// Cargo could not be started or its process could not be managed.
@@ -179,6 +181,7 @@ impl DiagnosticCode {
             Self::SelectionAmbiguous => "selection.ambiguous",
             Self::ManifestNotFound => "manifest.not_found",
             Self::ManifestInvalidName => "manifest.invalid_name",
+            Self::ManifestUnreadable => "manifest.unreadable",
             Self::WorkspaceMetadataFailed => "workspace.metadata_failed",
             Self::CargoUnavailable => "cargo.unavailable",
             Self::CargoTerminated => "cargo.terminated",
@@ -215,7 +218,7 @@ impl DiagnosticCode {
             | Self::SelectionAmbiguous
             | Self::ManifestNotFound
             | Self::ManifestInvalidName => ExitClass::Usage,
-            Self::WorkspaceMetadataFailed => ExitClass::ProjectState,
+            Self::ManifestUnreadable | Self::WorkspaceMetadataFailed => ExitClass::ProjectState,
             Self::CargoUnavailable
             | Self::CargoTerminated
             | Self::CargoTimedOut
