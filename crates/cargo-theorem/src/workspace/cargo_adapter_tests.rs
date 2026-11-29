@@ -241,14 +241,18 @@ fn an_explicit_manifest_is_validated_and_passed() {
     );
 }
 
-#[test]
-fn a_missing_manifest_is_reported_before_cargo_runs() {
+/// Assert that an explicit manifest is rejected before Cargo starts.
+fn expect_manifest_rejection(
+    manifest_path: &str,
+    expected: impl Fn(&MetadataError) -> bool,
+    label: &str,
+) {
     let directory = tempfile::tempdir().expect("a temporary directory must be created");
     let start_dir = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
         .expect("the temporary path is UTF-8");
     let anchor = ManifestAnchor::Explicit {
         start_dir,
-        manifest_path: Utf8PathBuf::from("missing/Cargo.toml"),
+        manifest_path: Utf8PathBuf::from(manifest_path),
     };
 
     let (result, spec) = load_with(
@@ -256,37 +260,28 @@ fn a_missing_manifest_is_reported_before_cargo_runs() {
         &anchor,
         &MapEnv::new(),
     );
-    let error = result.expect_err("the manifest does not exist");
+    let error = result.expect_err(label);
 
-    assert!(
-        matches!(error, MetadataError::ManifestNotFound { .. }),
-        "unexpected error: {error:?}"
-    );
+    assert!(expected(&error), "{label}: unexpected error {error:?}");
     assert!(spec.is_none(), "a rejected manifest must not start Cargo");
 }
 
 #[test]
+fn a_missing_manifest_is_reported_before_cargo_runs() {
+    expect_manifest_rejection(
+        "missing/Cargo.toml",
+        |error| matches!(error, MetadataError::ManifestNotFound { .. }),
+        "the manifest does not exist",
+    );
+}
+
+#[test]
 fn a_manifest_with_the_wrong_name_is_rejected() {
-    let directory = tempfile::tempdir().expect("a temporary directory must be created");
-    let start_dir = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
-        .expect("the temporary path is UTF-8");
-    let anchor = ManifestAnchor::Explicit {
-        start_dir,
-        manifest_path: Utf8PathBuf::from("Other.toml"),
-    };
-
-    let (result, spec) = load_with(
-        Script::Output(metadata_output(VIRTUAL)),
-        &anchor,
-        &MapEnv::new(),
+    expect_manifest_rejection(
+        "Other.toml",
+        |error| matches!(error, MetadataError::ManifestInvalidName { .. }),
+        "the file name is wrong",
     );
-    let error = result.expect_err("the file name is wrong");
-
-    assert!(
-        matches!(error, MetadataError::ManifestInvalidName { .. }),
-        "unexpected error: {error:?}"
-    );
-    assert!(spec.is_none(), "the manifest check must run first");
 }
 
 #[test]

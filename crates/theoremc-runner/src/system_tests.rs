@@ -25,6 +25,23 @@ fn shell(script: &str, deadline: Duration) -> CommandSpec {
     CommandSpec::new("/bin/sh", ["-c", script], "/tmp").with_deadline(deadline)
 }
 
+/// Run a spec that must fail, asserting the error kind and the wall-clock bound.
+fn expect_bounded_failure(
+    spec: &CommandSpec,
+    expected: impl Fn(&CommandError) -> bool,
+    label: &str,
+) -> CommandError {
+    let started = Instant::now();
+    let error = SystemCommandRunner.run(spec).expect_err(label);
+    assert!(expected(&error), "{label}: unexpected error {error:?}");
+    assert!(
+        started.elapsed() < BOUND,
+        "{label}: the run must return within its bound, took {:?}",
+        started.elapsed()
+    );
+    error
+}
+
 #[test]
 fn a_normal_exit_returns_captured_output_and_elapsed() {
     let output = SystemCommandRunner
@@ -85,21 +102,10 @@ fn stderr_over_a_truncate_limit_is_counted_and_bounded() {
 
 #[test]
 fn a_deadline_kills_and_reaps_the_child() {
-    let started = Instant::now();
-    let spec = shell("sleep 30", Duration::from_millis(200));
-
-    let error = SystemCommandRunner
-        .run(&spec)
-        .expect_err("the deadline must expire");
-
-    assert!(
-        matches!(error, CommandError::TimedOut { .. }),
-        "unexpected error: {error:?}"
-    );
-    assert!(
-        started.elapsed() < BOUND,
-        "the run must return within its bound: {:?}",
-        started.elapsed()
+    expect_bounded_failure(
+        &shell("sleep 30", Duration::from_millis(200)),
+        |error| matches!(error, CommandError::TimedOut { .. }),
+        "the deadline must expire",
     );
 }
 
@@ -129,41 +135,19 @@ fn a_non_zero_exit_is_returned_as_data() {
 
 #[test]
 fn closed_pipes_with_a_running_child_still_hit_the_deadline() {
-    let started = Instant::now();
-    let spec = shell("exec >&- 2>&-; sleep 30", Duration::from_millis(200));
-
-    let error = SystemCommandRunner
-        .run(&spec)
-        .expect_err("the deadline must expire");
-
-    assert!(
-        matches!(error, CommandError::TimedOut { .. }),
-        "unexpected error: {error:?}"
-    );
-    assert!(
-        started.elapsed() < BOUND,
-        "closed pipes must not defeat the deadline: {:?}",
-        started.elapsed()
+    expect_bounded_failure(
+        &shell("exec >&- 2>&-; sleep 30", Duration::from_millis(200)),
+        |error| matches!(error, CommandError::TimedOut { .. }),
+        "closed pipes must not defeat the deadline",
     );
 }
 
 #[test]
 fn a_grandchild_holding_the_pipes_is_reported_as_held_open() {
-    let started = Instant::now();
-    let spec = shell("sleep 30 & echo ok", Duration::from_secs(10));
-
-    let error = SystemCommandRunner
-        .run(&spec)
-        .expect_err("the grandchild holds the pipes");
-
-    assert!(
-        matches!(error, CommandError::StreamsHeldOpen { .. }),
-        "unexpected error: {error:?}"
-    );
-    assert!(
-        started.elapsed() < BOUND,
-        "the pipe grace must bound the run: {:?}",
-        started.elapsed()
+    expect_bounded_failure(
+        &shell("sleep 30 & echo ok", Duration::from_secs(10)),
+        |error| matches!(error, CommandError::StreamsHeldOpen { .. }),
+        "the grandchild holds the pipes",
     );
 }
 

@@ -80,7 +80,10 @@ impl PackageSpec {
             });
         }
         if let Some((name, version)) = split_qualified(text) {
-            let parsed_name = parse_name(name, text)?;
+            let parsed_name = parse_name(name).map_err(|reason| SpecError::Invalid {
+                spec: String::from(text),
+                reason,
+            })?;
             let parsed_version =
                 PartialVersion::parse(version).map_err(|reason| SpecError::Invalid {
                     spec: String::from(text),
@@ -88,7 +91,12 @@ impl PackageSpec {
                 })?;
             return Ok(Self::NameVersion(parsed_name, parsed_version));
         }
-        Ok(Self::Name(parse_name(text, text)?))
+        parse_name(text)
+            .map(Self::Name)
+            .map_err(|reason| SpecError::Invalid {
+                spec: String::from(text),
+                reason,
+            })
     }
 
     /// Return whether this specification denotes the given member.
@@ -286,7 +294,7 @@ fn split_qualified(text: &str) -> Option<(&str, &str)> {
 }
 
 /// Validate a package name and wrap it.
-fn parse_name(name: &str, spec: &str) -> Result<PackageName, SpecError> {
+fn parse_name(name: &str) -> Result<PackageName, &'static str> {
     let is_valid = !name.is_empty()
         && name.chars().all(|character| {
             character.is_ascii_alphanumeric() || character == '-' || character == '_'
@@ -294,10 +302,7 @@ fn parse_name(name: &str, spec: &str) -> Result<PackageName, SpecError> {
     if is_valid {
         return Ok(PackageName::new(name));
     }
-    Err(SpecError::Invalid {
-        spec: String::from(spec),
-        reason: "a package name contains only letters, digits, '-' and '_'",
-    })
+    Err("a package name contains only letters, digits, '-' and '_'")
 }
 
 /// Parse one numeric version component.
