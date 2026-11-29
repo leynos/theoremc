@@ -1,0 +1,5 @@
+---
+source: crates/cargo-theorem/tests/workspace_resolution/diagnostics.rs
+expression: ambiguous_diagnostic().to_string()
+---
+several packages match; pass --package to select exactly one; valid values: app, foo

@@ -1,0 +1,11 @@
+---
+source: crates/cargo-theorem/tests/workspace_resolution/diagnostics.rs
+expression: empty_diagnostic()
+---
+{
+  "code": "selection.empty",
+  "class": "usage",
+  "message_fallback": "the package selection is empty",
+  "arguments": {},
+  "valid_values": []
+}

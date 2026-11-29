@@ -1,0 +1,5 @@
+---
+source: crates/cargo-theorem/tests/workspace_resolution/diagnostics.rs
+expression: empty_diagnostic().to_string()
+---
+the package selection is empty

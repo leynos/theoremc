@@ -6,6 +6,8 @@
 mod agent_context;
 mod cli;
 mod config;
+pub mod diagnostic;
 mod error;
+pub mod workspace;
 
 pub use cli::run;

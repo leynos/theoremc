@@ -1,0 +1,27 @@
+---
+source: crates/cargo-theorem/tests/workspace_resolution/diagnostics.rs
+expression: unknown_diagnostic()
+---
+{
+  "code": "package.unknown",
+  "class": "usage",
+  "message_fallback": "package specification 'fop' did not match any workspace member",
+  "arguments": {
+    "flag": "package",
+    "specs": [
+      "fop"
+    ],
+    "specs_total": 1,
+    "suggestions": [
+      "foo"
+    ],
+    "valid_values_total": 4,
+    "valid_values_truncated": false
+  },
+  "valid_values": [
+    "app",
+    "foo",
+    "foo-bar",
+    "foo_bar"
+  ]
+}

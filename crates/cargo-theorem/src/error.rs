@@ -4,6 +4,8 @@ use std::{io, process::ExitCode, sync::Arc};
 
 use thiserror::Error;
 
+use crate::diagnostic::ExitClass;
+
 /// Failure while resolving configuration or emitting application output.
 #[derive(Debug, Error)]
 pub enum ApplicationError {
@@ -52,9 +54,14 @@ impl From<ortho_config::LoadGlobalsAndSelectedSubcommandError<std::convert::Infa
 impl ApplicationError {
     /// Return the stable application exit class for this failure.
     pub fn exit_code(&self) -> ExitCode {
+        ExitCode::from(self.exit_class().code())
+    }
+
+    /// Map this failure to the taxonomy's exit class.
+    const fn exit_class(&self) -> ExitClass {
         match self {
-            Self::Configuration(_) => ExitCode::from(3),
-            Self::Serialization(_) | Self::Output(_) => ExitCode::from(10),
+            Self::Configuration(_) => ExitClass::Configuration,
+            Self::Serialization(_) | Self::Output(_) => ExitClass::Internal,
         }
     }
 }

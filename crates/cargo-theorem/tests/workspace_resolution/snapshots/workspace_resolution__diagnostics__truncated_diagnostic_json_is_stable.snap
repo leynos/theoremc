@@ -1,0 +1,70 @@
+---
+source: crates/cargo-theorem/tests/workspace_resolution/diagnostics.rs
+expression: truncated_diagnostic()
+---
+{
+  "code": "package.unknown",
+  "class": "usage",
+  "message_fallback": "package specification 'nope' did not match any workspace member",
+  "arguments": {
+    "flag": "package",
+    "specs": [
+      "nope"
+    ],
+    "specs_total": 1,
+    "valid_values_total": 120,
+    "valid_values_truncated": true
+  },
+  "valid_values": [
+    "pkg000",
+    "pkg001",
+    "pkg002",
+    "pkg003",
+    "pkg004",
+    "pkg005",
+    "pkg006",
+    "pkg007",
+    "pkg008",
+    "pkg009",
+    "pkg010",
+    "pkg011",
+    "pkg012",
+    "pkg013",
+    "pkg014",
+    "pkg015",
+    "pkg016",
+    "pkg017",
+    "pkg018",
+    "pkg019",
+    "pkg020",
+    "pkg021",
+    "pkg022",
+    "pkg023",
+    "pkg024",
+    "pkg025",
+    "pkg026",
+    "pkg027",
+    "pkg028",
+    "pkg029",
+    "pkg030",
+    "pkg031",
+    "pkg032",
+    "pkg033",
+    "pkg034",
+    "pkg035",
+    "pkg036",
+    "pkg037",
+    "pkg038",
+    "pkg039",
+    "pkg040",
+    "pkg041",
+    "pkg042",
+    "pkg043",
+    "pkg044",
+    "pkg045",
+    "pkg046",
+    "pkg047",
+    "pkg048",
+    "pkg049"
+  ]
+}

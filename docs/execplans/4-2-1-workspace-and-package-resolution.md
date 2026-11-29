@@ -309,11 +309,28 @@ offsets another.
   note.
 - [x] (2026-11-29) Plan approved by the user; PR #257 retitled from its
   `Plan:` draft title and the Lody session renamed to match.
-- [ ] `EP-M1` Decision records, diagnostics, and the pure selection kernel.
-- [ ] `EP-M2` `theoremc-runner` and the `cargo metadata` adapter.
-- [ ] `EP-M3` Resolution service, selector arguments, spans, and real-Cargo
-  fixtures.
+- [x] (2026-11-29) `EP-M1` Decision records, diagnostics, and the pure
+  selection kernel.
+  - ADR-0014 accepted; design §§5, 6.4, and 12.1 amended.
+  - `cargo_theorem::diagnostic` and `cargo_theorem::workspace` implemented.
+  - Spec, kernel, exhaustive-oracle, property, translation, adapter, selector,
+    and span tests pass.
+  - The four kernel seeded faults and the read-only fault were observed and
+    reverted; transcripts are in `Artefacts and notes`.
+- [x] (2026-11-29) `EP-M2` `theoremc-runner` and the `cargo metadata` adapter.
+  - `crates/theoremc-runner` added with `CommandRunner`,
+    `SystemCommandRunner`, stream limits, and process outcomes.
+  - Runner cases 1 to 9 and both span tests pass; the two runner seeded faults
+    were observed and reverted.
+- [x] (2026-11-29) `EP-M3` Resolution service, selector arguments, spans, and
+  real-Cargo fixtures.
+  - `resolve_selection`, `ResolvedWorkspace` inputs, both selector structs, and
+    the `cargo metadata` adapter are complete.
+  - Eight BDD scenarios and thirteen real-Cargo integration tests pass.
+  - `insta` snapshots pin the four diagnostics; the agent-context regression
+    test passes.
 - [ ] `EP-M4` Guides, roadmap closure, and delivery.
+  - Guides and roadmap updated; gates and delivery remain.
 
 ## Surprises & discoveries
 
@@ -352,6 +369,34 @@ offsets another.
   warning.
   - Evidence: probe 6.
   - Impact: the fixture pair is valid.
+- Observation: `ortho_config` 0.10.0's `OrthoConfig` derive refuses a
+  `#[command(flatten)]` field whose type is a non-`OrthoConfig` `clap::Args`
+  struct.
+  - Evidence: a test command deriving `Args`, `Deserialize`, `Serialize`, and
+    `OrthoConfig` with `#[command(flatten)] #[serde(skip)]
+    #[ortho_config(skip_cli)] selectors: WorkspaceSelectorArgs` fails to
+    compile with ``the trait bound `WorkspaceSelectorArgs: serde::Serialize`
+    is not satisfied``. Removing `skip_cli` changes nothing.
+  - Impact: the `Risks` mitigation applies. Later commands will merge the
+    selectors with `Args::augment_args` beside an `OrthoConfig` command rather
+    than flattening them inside it. `selectors_tests.rs` proves that shape
+    compiles, parses both the command's own flags and the selectors, and reads
+    both from one `ArgMatches`.
+- Observation: `rstest-bdd` 0.6.0 step patterns use `{placeholder}` or
+  `{placeholder:type}`, not regular-expression groups.
+  - Evidence: the crate README's `(.*)` example is stale; the pattern builder
+    in `rstest-bdd-patterns` 0.2.0 compiles placeholders only, so a step
+    written with `(.*)` is never found ("Step not found at index N").
+  - Impact: the bindings use `"{expected}"`, `"{code}"`, `"{class}"`, and
+    similar placeholders. Scenario state travels through an `rstest` fixture
+    named `state`.
+- Observation: `cargo nextest` exports `RUSTUP_TOOLCHAIN`, which takes
+  precedence over a fixture's `rust-toolchain.toml`.
+  - Evidence: the first real-proxy test resolved successfully because the
+    inherited `RUSTUP_TOOLCHAIN` overrode the pinned channel.
+  - Impact: the proxy test forces the channel in the child's environment
+    through a small runner decorator, so the no-download check is independent
+    of the test runner.
 
 ## Decision log
 
@@ -638,6 +683,42 @@ offsets another.
   - `make check-adr-rfc-names` derives the filename slug from the ADR title,
     and the title is "Workspace and package selection".
   - The difference is cosmetic and changes no contract.
+
+  Date/Author: 2026-11-29, implementation agent.
+- D16. Decision: suggestions keep only the best tier of candidates.
+  - Candidates equal after normalizing case and `-`/`_` rank first; otherwise
+    only names at the shortest edit distance are kept, still bounded to five.
+  - Rationale: the literal reading of D6 (every name within two edits) made
+    `fop` suggest both `foo` and `app`. The approved BDD scenario expects only
+    `foo`, and two suggestions for one typo is noise. Ranking, bounding, and
+    determinism are unchanged.
+
+  Date/Author: 2026-11-29, implementation agent.
+- D17. Decision: every public type, constructor, fallible function, and
+  non-trivial accessor carries a Rustdoc example; trivial accessors on
+  `ResolvedSelection` and `CommandSpec::current_dir` carry doc comments only.
+  - Rationale: a meaningful `ResolvedSelection` example needs a successful
+    Cargo run or an inline `cargo metadata` document of several hundred lines,
+    neither of which belongs in a doc comment. The type and its behaviour are
+    exercised by the BDD and integration suites and by the `resolve_selection`
+    doctest.
+
+  Date/Author: 2026-11-29, implementation agent.
+- D18. Decision: the plan's focused-test filters are corrected to match the
+  actual nextest identifiers.
+  - `test(/selection_exhaustive/)` becomes `test(/exhaustive/)`; the runner
+    cases are addressed as `test(/a_deadline_kills/)` and so on.
+  - Rationale: nextest derives test names from the Rust module path
+    (`workspace::selection::exhaustive_tests`), not from the `#[path]` file
+    name, so the written filters matched no test and reported a vacuous pass.
+
+  Date/Author: 2026-11-29, implementation agent.
+- D19. Decision: `UnknownPackageParts` is a plain defaulted data bag, not
+  `#[non_exhaustive]`.
+  - Every field has a `Default`, so a future field addition keeps
+    `..Default::default()` construction source-compatible for callers and
+    doctests. The outer `UnknownPackage` and every other public struct and enum
+    keep `#[non_exhaustive]`.
 
   Date/Author: 2026-11-29, implementation agent.
 
@@ -1905,6 +1986,39 @@ members = ["foo-bar", "foo_bar"]: metadata ids ['path+file:///tmp/ws-probe6.Zsx0
 Measurement from the review: `cargo metadata --no-deps` on this repository
 emits 33,363 bytes for six members, at 2.2 to 14.4 KB per package, and runs in
 0.15 s.
+
+### Seeded faults
+
+Each fault was applied by hand, observed, and reverted. `git diff` was checked
+for fault text afterwards. The transcripts below are abridged to the failing
+assertion.
+
+1. Kernel: exclusions ignored in `workspace_selection`.
+   - Command: `cargo nextest run -p cargo-theorem -E 'test(/exhaustive/)'`.
+   - Observed: `unexpected outcome: Ok(PackageSelection { ... })` where the
+     oracle expected no members. `INV-exclusion` caught it.
+2. Kernel: `PackageSelection::from_members` kept input order.
+   - Observed: `assertion failed: unexpected selection names`. `INV-order`
+     caught it, because package specs arrive in descending name order.
+3. Kernel: `PackageSpec::matches` normalized `-` to `_`.
+   - Observed: `hyphen_and_underscore_names_are_distinct` failed, and the
+     exhaustive oracle failed with mismatched selection names. `INV-exact`
+     caught it.
+4. Kernel: unmatched `--exclude` specs silently dropped.
+   - Observed: `unknown_exclusions_are_errors` failed and the exhaustive
+     oracle reported an unexpected `Ok`. `INV-diagnostic` caught it.
+5. Runner: `reap` no longer signalled the child.
+   - Command:
+     `cargo nextest run -p theoremc-runner -E 'test(/a_deadline_kills/)'`.
+   - Observed: the deadline case failed after 30.011 s with `the run must
+     return within its bound: 30.004463613s`.
+6. Runner: the sliced `wait_timeout` was replaced by `wait()`.
+   - Observed: the closed-pipes case failed after 30.018 s instead of
+     returning inside its bound.
+7. Read-only: `--no-deps` removed from the `cargo metadata` argument vector.
+   - Observed: `resolution_leaves_the_project_unchanged` failed at the file
+     tree comparison, because Cargo wrote `Cargo.lock` for the path
+     dependency.
 
 External references, consulted with Firecrawl:
 

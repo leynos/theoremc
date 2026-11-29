@@ -22,13 +22,14 @@ in the [developer's guide](developers-guide.md).
 
 **Table:** Workspace crate responsibilities
 
-| Path                             | Responsibility                                                                                |
-| -------------------------------- | --------------------------------------------------------------------------------------------- |
-| `crates/cargo-theorem/`          | Cargo CLI entry point, application configuration, command metadata, and process boundary      |
-| `crates/theoremc-build-support/` | Workspace-internal theorem discovery, generated-suite writing, and build-script preparation   |
-| `crates/theoremc-core/`          | Schema loading, validation, diagnostics, name mangling, collision checks, and theorem-file IO |
-| `crates/theoremc-macros/`        | `theorem_file!` proc-macro expansion, generated Kani harnesses, and typed action probes       |
-| `crates/test-helpers/`           | Shared test support crate for integration tests that need reusable helpers                    |
+| Path                             | Responsibility                                                                                                                   |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/cargo-theorem/`          | Cargo CLI entry point, application configuration, command metadata, workspace and package selection, and application diagnostics |
+| `crates/theoremc-runner/`        | Bounded command execution: the `CommandRunner` trait, `SystemCommandRunner`, stream limits, and process outcomes                 |
+| `crates/theoremc-build-support/` | Workspace-internal theorem discovery, generated-suite writing, and build-script preparation                                      |
+| `crates/theoremc-core/`          | Schema loading, validation, diagnostics, name mangling, collision checks, and theorem-file IO                                    |
+| `crates/theoremc-macros/`        | `theorem_file!` proc-macro expansion, generated Kani harnesses, and typed action probes                                          |
+| `crates/test-helpers/`           | Shared test support crate for integration tests that need reusable helpers                                                       |
 
 The root `theoremc` package remains the consumer-facing library facade and owns
 the Cargo build-script adapter. The `cargo-theorem` package owns the separate

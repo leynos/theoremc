@@ -595,8 +595,12 @@ suite.
 
 - Use `rstest` fixtures for shared setup.
 - Replace duplicated tests with `#[rstest(...)]` parameterized cases.
-- Behavioural tests use `rstest-bdd` v0.5.0 with `.feature` files under
-  `tests/features/`.
+- Behavioural tests use `rstest-bdd` 0.6.0. The root package keeps `.feature`
+  files under `tests/features/`; the `cargo-theorem` application package keeps
+  them under `crates/cargo-theorem/tests/features/` beside its bindings. Step
+  patterns use `{placeholder}` or `{placeholder:type}` syntax rather than
+  regular-expression groups, and step functions take scenario state through an
+  `rstest` fixture named in the signature.
 - Add `insta` snapshot tests when requirements depend on output-format
   consistency across multiple variants.
 - Use `googletest` assertions when matcher-style checks make intent clearer,
@@ -616,6 +620,19 @@ suite.
   assertions, and error-fragment assertions. BDD step functions should return
   `Result` and delegate those reusable concerns to `tests/common` instead of
   panicking locally.
+- The `cargo-theorem` package uses a crate-local variant of that layout:
+  `crates/cargo-theorem/tests/common/<concern>.rs` files are included with
+  `#[path = "common/<concern>.rs"] mod <concern>;` from each test binary that
+  needs them. A file shared by two binaries must compile cleanly in both; when
+  one binary legitimately uses only part of it, scope an
+  `#[expect(dead_code, reason = "...")]` to that `mod` item rather than
+  allowing the lint for the file.
+- Every fixture workspace declares `[workspace]` in its root manifest, and the
+  root is a fresh temporary directory, so Cargo never walks up into the
+  theoremc checkout. The real-Cargo resolution fixtures live in
+  `crates/cargo-theorem/tests/common/workspace_fixture.rs`; their binaries are
+  in the `nested-cargo-builds` group with
+  `slow-timeout = { period = "10s", terminate-after = 3 }`.
 - Test files use `#[cfg(test)] #[path = "..._tests.rs"] mod tests;` to
   keep implementation files under 400 lines.
 - Cargo build-script rerun tests must use explicit fixture mtime helpers such
@@ -916,7 +933,12 @@ command is `context --json`; later roadmap slices add operational commands. The
 package owns the Cargo external-subcommand entry point, OrthoConfig command and
 configuration types, dispatch, application rendering, and exit-code mapping.
 Reusable theorem, project, execution, and report services remain in library
-packages rather than moving into the CLI.
+packages rather than moving into the CLI, with one recorded exception:
+workspace and package selection lives in `cargo-theorem` because every consumer
+is a CLI command and build scripts obtain their package from
+`CARGO_MANIFEST_DIR`
+([ADR-0014](adrs/adr-0014-workspace-and-package-selection.md)). Move that
+module into a library if a package other than `cargo-theorem` needs it.
 
 The `cargo-theorem` package uses `ortho_config` and `cargo-orthohelp` 0.10.0.
 The CLI's `agent_context.rs` calls cargo-orthohelp at runtime to convert
@@ -948,6 +970,31 @@ rather than changing the test process environment. The `cargo-theorem` entry
 point uses a single `theorem` subcommand wrapper so Cargo dispatch and direct
 `cargo-theorem theorem ...` invocation share one parser. Do not add OrthoConfig
 or `ortho_l10n` to the facade or reusable theorem crates.
+
+`crates/theoremc-runner/` owns the command-execution abstraction that design
+§12.1 describes. It is the only production process-creation path in the
+workspace: every child is built from an argument vector, with one deadline,
+bounded stdout and stderr retention, and guaranteed reaping. Pipe readers that
+remain blocked after the shared two-second grace are detached and hold at most
+their stream limit until the holder exits; that is acceptable only for the
+one-shot commands this slice runs. Roadmap 4.4.1 extends the same
+`CommandRunner` trait with protected inputs, cancellation, file-streamed sinks,
+and process-tree ownership, and updates every caller in the same change; do not
+add a second runner or a compatibility layer. Clap, OrthoConfig, and
+`cargo_metadata` must never appear in this crate.
+
+The application's `workspace` module turns the common project-command selectors
+into one ordered, bounded selection. It runs exactly one
+`cargo metadata --format-version=1 --no-deps --offline` per command invocation
+through the injected runner, never parses `Cargo.toml` for membership, and
+never runs `cargo pkgid`. Resolution depends only on the selectors, the injected
+`CARGO` value, and the caller's start directory, so it runs before
+project-scope configuration discovery; the resulting workspace root is what
+locates `theoremc.toml`. Later commands reuse the module only through
+`resolve_selection`, `PackageSelection::require_single`, and the two selector
+argument structs, and call `resolve_selection` once per invocation. The
+`diagnostic` module is application-level, not workspace-specific, so future
+`backend.*` and `run.*` codes share one code-to-exit-class table.
 
 Backend integration uses narrow ports. Backend lifecycle concerns (discovery,
 resolution, installation, and health checks) must remain separate from backend

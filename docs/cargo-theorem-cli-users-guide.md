@@ -66,17 +66,73 @@ when following that path. Project inspection, mutation, backend, proof,
 reporting, profile-management, and feedback commands remain planned and are not
 accepted by this foundation.
 
-Commands that inspect or mutate a Cargo project accept these global selectors:
+Project commands that inspect or mutate a Cargo project accept package
+selectors after the subcommand. They arrive with the commands that use them,
+starting with `list`, `get`, and `check`; the `context` command does not accept
+them. The selectors are:
 
-- `--manifest-path <path>` selects a Cargo manifest;
-- `--package <package-id>` selects one workspace member;
-- `--workspace` selects all eligible members; and
-- `--exclude <package-id>` excludes members from workspace selection.
+- `--manifest-path <path>` selects the Cargo manifest that anchors resolution;
+- `--package <spec>` selects a workspace member and may be repeated;
+- `--workspace` selects every workspace member; and
+- `--exclude <spec>` removes members from a workspace selection and may be
+  repeated. It requires `--workspace`, and `--package` conflicts with
+  `--workspace`.
 
-Selection uses the stable `cargo metadata` JSON protocol. Ambiguous package
-names fail with an error that lists the valid package identifiers. Mutation
-commands require one unambiguous target unless their contract explicitly
-supports workspace-wide changes.
+A package specification is one of:
+
+- a name, such as `foo`;
+- a name with a version, such as `foo@1.4` or `foo:1.4`;
+- a name with a partial or complete version, such as `foo@0.1.0`; or
+- a complete package ID exactly as `cargo metadata` prints it, such as
+  `path+file:///work/app#0.1.0`.
+
+Matching is exact. There is no case folding, no treating `-` and `_` as the
+same character, no prefix matching, and no matching of packages outside the
+workspace. A non-ID specification containing `*`, `?`, or `[` is rejected
+rather than expanded. `name@version` is the stable way to name one version;
+package IDs are opaque and their format changed in Cargo 1.77.
+
+With no selector, the selection is Cargo's default members for the anchored
+manifest, so running from inside a member selects that member and running at a
+virtual-workspace root follows `default-members`. Explicit `--package` results
+are combined, deduplicated, and sorted by name. A command that needs exactly
+one package rejects a selection of several and prints the candidates.
+
+Selection uses the stable `cargo metadata` JSON protocol with `--no-deps` and
+`--offline`, so it writes no `Cargo.lock`, creates no `target/`, and needs no
+network. The child has a 30-second deadline and bounded output. Resolution runs
+before project configuration discovery because its workspace root locates
+`theoremc.toml`.
+
+Unknown and ambiguous selections are usage errors. For example:
+
+```console
+$ cargo theorem list --package fop
+error: package specification 'fop' did not match any workspace member; valid
+values: app, foo, foo-bar, foo_bar; did you mean foo?
+```
+
+The structured form carries the same information: code `package.unknown`, class
+`usage`, the rejected specification, the valid values (at most 50, with a
+total), and up to five suggestions. A single-target command that faces several
+packages reports `selection.ambiguous` with the selected names. Note one
+deliberate difference from Cargo: an `--exclude` that matches nothing is an
+error, not a warning, so a typo cannot silently widen a later mutation.
+
+Workspace and package selection failures use these exit classes:
+
+- `2` (`usage`) for an unknown, malformed, globbed, empty, or ambiguous
+  selection, and for an invalid explicit manifest path;
+- `4` (`project_state`) when Cargo reports that the project cannot be
+  resolved, such as an invalid manifest or no `Cargo.toml` above the start
+  directory; and
+- `8` (`external_tool_failure`) when Cargo cannot be started, is killed by a
+  signal, exceeds its deadline or output bounds, or emits an unusable document.
+
+The no-download guarantee for resolution requires rustup 1.28.1 or later, which
+honours `RUSTUP_AUTO_INSTALL=0`. When Cargo dispatches the subcommand it sets
+`CARGO` to the toolchain's real Cargo, which bypasses the rustup proxy; direct
+invocation uses the proxy on `PATH`.
 
 ## Initializing a project
 

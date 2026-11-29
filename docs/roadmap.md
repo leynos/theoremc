@@ -411,7 +411,7 @@ Cargo metadata with stable ordering and bounded responses. Its outcome provides
 the package selection that scaffolding, generation, and execution reuse. See
 cargo-theorem-cli-design.md §§6.4, 8.5, 9.3, 10.3.
 
-- [ ] 4.2.1. Implement workspace and package resolution through the stable
+- [x] 4.2.1. Implement workspace and package resolution through the stable
   `cargo metadata` JSON protocol with `--manifest-path`, `--package`,
   `--workspace`, and `--exclude`.
   - Requires 4.1.2.

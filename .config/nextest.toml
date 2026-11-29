@@ -48,3 +48,12 @@ max-threads = 1
 filter = 'binary(=build_discovery_bdd) | binary(=build_suite_bdd) | binary(=fixture_cache_contract) | binary(=theorem_file_macro_bdd) | binary(=lint_workspace_execution) | binary_id(=theoremc-macros::expand) | (package(=theoremc) & test(/^arg_lowering::compile_fail_tests::/))'
 test-group = "nested-cargo-builds"
 slow-timeout = { period = "60s", terminate-after = 10 }
+
+[[profile.default.overrides]]
+# The real-Cargo resolution suites create fixture workspaces and invoke the
+# real `cargo metadata`. They pay for Cargo's package-cache lock and for
+# discovery inside their own allowance, so they join the same serial group.
+# Their own work is short: a fixture call completes in well under two seconds.
+filter = 'binary(=workspace_resolution) | binary(=workspace_resolution_bdd)'
+test-group = "nested-cargo-builds"
+slow-timeout = { period = "10s", terminate-after = 3 }

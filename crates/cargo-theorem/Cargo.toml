@@ -15,17 +15,29 @@ path = "src/main.rs"
 
 [dependencies]
 cargo-orthohelp = "0.11.0"
+cargo_metadata = "0.23.1"
+camino = "1.2.2"
+cap-std = { version = "4.0.2", features = ["fs_utf8"] }
 clap.workspace = true
 ortho_config.workspace = true
+semver = "1.0.26"
 serde.workspace = true
 serde_json.workspace = true
+theoremc-runner = { path = "../theoremc-runner", version = "0.1.0" }
 thiserror.workspace = true
+tracing = "0.1.44"
 
 [dev-dependencies]
 anyhow = "1.0.100"
-cap-std = { version = "4.0.2", features = ["fs_utf8"] }
+googletest = "0.14.3"
+insta = { version = "1", features = ["json"] }
+pretty_assertions = "1.4.1"
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
 rstest = "0.28.0"
+rstest-bdd = "0.6.0"
+rstest-bdd-macros = "0.6.0"
 tempfile = "3.15.0"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 
 [lints]
 workspace = true

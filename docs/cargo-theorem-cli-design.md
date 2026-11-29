@@ -1171,8 +1171,8 @@ overflow policy, `CapturedStream` with seen and retained byte counts,
 inputs, cancellation tokens, file-streamed sinks, and process-tree ownership
 are deliberately absent. Roadmap task 4.4.1 extends the same trait and updates
 every caller in one change; no compatibility layer is introduced.
-[ADR-0014](adrs/adr-0014-workspace-and-package-selection.md) records the initial
-surface.
+[ADR-0014](adrs/adr-0014-workspace-and-package-selection.md) records the
+initial surface.
 
 Descriptors declare capabilities such as installation, theorem-suite execution,
 raw proof-file execution, replay, supported hosts, and required Rust toolchains.

@@ -1,0 +1,74 @@
+//! Command-runner failures.
+//!
+//! Every variant proves that the child, if one was created, has been reaped.
+
+use std::{path::PathBuf, time::Duration};
+
+/// Why a run could not produce a [`CommandOutput`](crate::CommandOutput).
+///
+/// Every variant proves that the child, if one was created, has been reaped.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CommandError {
+    /// The program could not be started.
+    #[error("could not start '{program}': {source}")]
+    Spawn {
+        /// The program that failed to start.
+        program: PathBuf,
+        /// The operating-system error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The child exceeded its deadline and was killed.
+    #[error("the command exceeded its {deadline:?} deadline")]
+    TimedOut {
+        /// The deadline that expired.
+        deadline: Duration,
+    },
+    /// Stdout crossed a `Fail` limit, so the run was killed.
+    #[error("stdout exceeded its {limit_bytes}-byte limit")]
+    StdoutLimitExceeded {
+        /// The stdout limit that was crossed.
+        limit_bytes: u64,
+    },
+    /// A pipe stayed open after the child exited, so retained output is
+    /// incomplete.
+    #[error("the child exited but its output pipes stayed open for {grace:?}")]
+    StreamsHeldOpen {
+        /// The pipe grace that elapsed.
+        grace: Duration,
+    },
+    /// The operating system failed while waiting for or reaping the child.
+    #[error("could not manage the child process: {source}")]
+    Io {
+        /// The operating-system error.
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+impl CommandError {
+    /// Return a stable outcome name for telemetry.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use theoremc_runner::CommandError;
+    ///
+    /// assert_eq!(
+    ///     CommandError::TimedOut { deadline: Duration::from_secs(1) }.outcome(),
+    ///     "timed_out"
+    /// );
+    /// ```
+    #[must_use]
+    pub const fn outcome(&self) -> &'static str {
+        match self {
+            Self::Spawn { .. } => "spawn",
+            Self::TimedOut { .. } => "timed_out",
+            Self::StdoutLimitExceeded { .. } => "stdout_limit",
+            Self::StreamsHeldOpen { .. } => "streams_held_open",
+            Self::Io { .. } => "io",
+        }
+    }
+}

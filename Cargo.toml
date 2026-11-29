@@ -5,6 +5,7 @@ members = [
     "crates/cargo-theorem",
     "crates/theoremc-core",
     "crates/theoremc-macros",
+    "crates/theoremc-runner",
 ]
 resolver = "3"
 
