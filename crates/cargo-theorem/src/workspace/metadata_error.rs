@@ -50,6 +50,15 @@ pub enum MetadataError {
         #[source]
         source: std::io::Error,
     },
+    /// Cargo was started but the child could not be terminated or reaped.
+    #[error("could not clean up 'cargo metadata': {source}")]
+    CargoCleanupFailed {
+        /// The program whose child could not be cleaned up.
+        program: String,
+        /// The operating-system error that prevented cleanup.
+        #[source]
+        source: std::io::Error,
+    },
     /// Cargo was killed by a signal.
     #[error("cargo metadata was terminated by signal {signal}")]
     CargoTerminated {
@@ -100,7 +109,9 @@ impl MetadataError {
             Self::ManifestNotFound { .. } => DiagnosticCode::ManifestNotFound,
             Self::ManifestInvalidName { .. } => DiagnosticCode::ManifestInvalidName,
             Self::WorkspaceMetadataFailed(_) => DiagnosticCode::WorkspaceMetadataFailed,
-            Self::CargoUnavailable { .. } => DiagnosticCode::CargoUnavailable,
+            Self::CargoUnavailable { .. } | Self::CargoCleanupFailed { .. } => {
+                DiagnosticCode::CargoUnavailable
+            }
             Self::CargoTerminated { .. } => DiagnosticCode::CargoTerminated,
             Self::CargoTimedOut { .. } => DiagnosticCode::CargoTimedOut,
             Self::CargoOutputLimit { .. } => DiagnosticCode::CargoOutputLimit,
@@ -132,7 +143,7 @@ impl MetadataError {
             Self::CargoOutputLimit { limit_bytes } => {
                 arguments.insert("limit_bytes".into(), json!(limit_bytes));
             }
-            Self::CargoUnavailable { program, .. } => {
+            Self::CargoUnavailable { program, .. } | Self::CargoCleanupFailed { program, .. } => {
                 arguments.insert("program".into(), json!(program));
             }
             Self::CargoTerminated { signal } => {

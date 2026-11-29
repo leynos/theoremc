@@ -73,9 +73,9 @@ already-exited child with `try_wait`, and report a distinct
 4. The guarantee is: every child is reaped, or killed and then reaped, or a
    cleanup failure is reported. The runner never returns a result while hiding
    that a child may still be running.
-5. The combined bound is the deadline, the pipe grace, the cleanup grace, and
-   at most one second of scheduling margin. The cleanup grace is shorter than
-   the margin, so the bound holds.
+5. The combined bound is the deadline plus the pipe grace plus one second.
+   The 500-millisecond cleanup grace is taken from that one-second allowance,
+   leaving at least 500 milliseconds for scheduling and reaping.
 6. `theoremc-runner` is the only place that implements this policy; the
    `cargo metadata` adapter maps `Cleanup` to `cargo.unavailable`.
 

@@ -192,9 +192,9 @@ fn spawn(spec: &CommandSpec) -> Result<Child, CommandError> {
 
 /// Terminate and reap the child after an internal failure.
 ///
-/// Cleanup is always attempted. A cleanup failure is logged and the original
-/// failure is returned, so a stuck child cannot replace the real cause or make
-/// the caller wait past its deadline.
+/// Cleanup is always attempted. A cleanup failure is reported in place of the
+/// original failure, with both logged, so a child that may still be running is
+/// never hidden.
 fn abort(child: &mut Child, source: io::Error) -> CommandError {
     match reap(child) {
         Ok(_) => CommandError::Io { source },
@@ -247,11 +247,25 @@ fn wait_for_exit(
 fn reap(child: &mut Child) -> Result<ExitStatus, CommandError> {
     match terminate(child) {
         Ok(()) => wait_after_signal(child),
-        Err(kill_error) => match child.try_wait() {
-            Ok(Some(status)) => Ok(status),
-            Ok(None) => Err(CommandError::Io { source: kill_error }),
-            Err(wait_error) => Err(CommandError::Io { source: wait_error }),
-        },
+        Err(kill_error) => observe_after_failed_signal(child, &kill_error),
+    }
+}
+
+/// Observe an unsignalled child without waiting for it.
+///
+/// A child that already exited is still reaped. A child that is still running
+/// cannot be reaped without a successful signal, so the signal failure is
+/// reported as a cleanup failure.
+fn observe_after_failed_signal(
+    child: &mut Child,
+    kill_error: &io::Error,
+) -> Result<ExitStatus, CommandError> {
+    match child.try_wait() {
+        Ok(Some(status)) => Ok(status),
+        Ok(None) => Err(CommandError::Cleanup {
+            source: io::Error::new(kill_error.kind(), kill_error.to_string()),
+        }),
+        Err(wait_error) => Err(CommandError::Cleanup { source: wait_error }),
     }
 }
 

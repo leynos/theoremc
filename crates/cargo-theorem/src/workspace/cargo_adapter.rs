@@ -231,12 +231,14 @@ impl<R: CommandRunner> CargoMetadataSource<R> {
             CommandError::StdoutLimitExceeded { limit_bytes } => {
                 MetadataError::CargoOutputLimit { limit_bytes }
             }
-            CommandError::Io { source } | CommandError::Cleanup { source } => {
-                MetadataError::CargoUnavailable {
-                    program: self.program.as_os_str().to_string_lossy().into_owned(),
-                    source,
-                }
-            }
+            CommandError::Cleanup { source } => MetadataError::CargoCleanupFailed {
+                program: self.program.as_os_str().to_string_lossy().into_owned(),
+                source,
+            },
+            CommandError::Io { source } => MetadataError::CargoUnavailable {
+                program: self.program.as_os_str().to_string_lossy().into_owned(),
+                source,
+            },
             _ => MetadataError::CargoUnavailable {
                 program: self.program.as_os_str().to_string_lossy().into_owned(),
                 source: std::io::Error::other("unexpected command-runner failure"),

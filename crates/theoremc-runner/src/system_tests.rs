@@ -214,9 +214,29 @@ fn a_killed_child_with_a_grandchild_keeps_the_combined_bound() {
         matches!(error, CommandError::TimedOut { .. }),
         "unexpected error: {error:?}"
     );
+    let bound = deadline + super::PIPE_GRACE + Duration::from_secs(1);
     assert!(
-        started.elapsed() < deadline + BOUND,
+        started.elapsed() < bound,
         "cleanup and pipe grace must share the bound, took {:?}",
         started.elapsed()
     );
+}
+
+#[test]
+fn a_failed_signal_on_a_running_child_is_a_cleanup_failure() {
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "sleep 5"])
+        .spawn()
+        .expect("the probe child must start");
+    let refused = std::io::Error::other("signal refused");
+
+    let error = super::observe_after_failed_signal(&mut child, &refused)
+        .expect_err("a running child cannot be reaped without a signal");
+
+    assert!(
+        matches!(error, CommandError::Cleanup { .. }),
+        "the failure must be classified as cleanup: {error:?}"
+    );
+    child.kill().expect("the probe child must be killed");
+    child.wait().expect("the probe child must be reaped");
 }

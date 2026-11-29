@@ -1,6 +1,8 @@
 //! Command-runner failures.
 //!
-//! Every variant proves that the child, if one was created, has been reaped.
+//! Every variant either proves that the child, if one was created, has been
+//! reaped, or is [`CommandError::Cleanup`], which reports that terminating or
+//! reaping it failed.
 
 use std::{path::PathBuf, time::Duration};
 
