@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED (user approval recorded 2026-11-29; implementation in progress)
+Status: COMPLETE (approved 2026-11-29; implemented and gated 2026-11-29)
 
 Branch: `4-2-1-workspace-and-package-resolution`
 
@@ -749,7 +749,82 @@ offsets another.
 
 ## Outcomes & retrospective
 
-Not started. Complete this section at each milestone boundary and at completion.
+Completed 2026-11-29.
+
+### What shipped
+
+- `cargo_theorem::diagnostic`: `ExitClass` (with the design §8.4 codes),
+  `DiagnosticCode` (14 codes with one exhaustive class mapping), and
+  `Diagnostic` (JSON form equal to the envelope's `error` object, plus a human
+  `Display` that appends bounded valid values and suggestions).
+- `cargo_theorem::workspace`: `PackageSpec`/`PartialVersion`, the
+  `WorkspaceMember`/`WorkspaceSnapshot` model, the pure `select` kernel, ranked
+  suggestions, `PackageSelection::require_single`, the `cargo metadata` adapter
+  (`CargoProgram`, `ManifestAnchor`, `CargoMetadataSource`), the two selector
+  argument structs, and `resolve_selection` with its `project.resolve` span.
+- `crates/theoremc-runner`: `CommandRunner`, `SystemCommandRunner`,
+  `CommandSpec`, `StreamLimit`/`OverflowPolicy`, `CapturedStream`,
+  `ProcessExit`, `CommandOutput`, `CommandError`, and the `process.run` span.
+  It is the workspace's only production `Command::new` site.
+- ADR-0014, design §§5, 6.4, and 12.1, the CLI user's guide, the developers'
+  guide §§3.3 and 3.8, the repository layout, the documentation index, and
+  roadmap task 4.2.1.
+
+### Acceptance evidence
+
+1. Gates: `make check-fmt`, `make lint` (rustdoc, Clippy, Whitaker),
+   `make msrv`, `make check-agent-native`, `make markdownlint`, `make nixie`,
+   `make spelling`, and `make check-adr-rfc-names` pass. `make test` reported
+   1,206 of 1,207 nextest tests passing with one timeout:
+   `theoremc-macros::expand::compile_errors`, in a crate this work does not
+   touch, which timed out at its 600-second allowance after a 5 m 42 s trybuild
+   build under a saturated compile queue. A raised-ceiling re-run passed it in
+   345 s, which establishes contention rather than a defect. The workspace
+   doctest stage, which the timeout prevented `make test` from reaching, was
+   run separately and all 131 doctests pass.
+2. The BDD feature passes all eight scenarios against real Cargo.
+3. The exhaustive kernel test reports exactly 26,256 cases; `Ok`, `Unknown`,
+   `Empty`, and `Ambiguous` each occur at least 100 times. It fails under all
+   four seeded kernel faults, whose transcripts are in `Artefacts and notes`.
+4. Runner cases 1 to 9 pass. Removing the kill makes the deadline case take
+   30 s, and replacing the sliced wait makes the closed-pipes case take 30 s;
+   both transcripts are recorded.
+5. The real-Cargo read-only test passes. With `--no-deps` removed it fails
+   because Cargo writes `Cargo.lock`; the transcript is recorded.
+6. The insta snapshots show `package.unknown` with the four valid identifiers
+   and the `foo` suggestion, and the 120-member diagnostic with 50 values,
+   `valid_values_total: 120`, and `valid_values_truncated: true`.
+7. `cargo theorem context --json` still lists only the `context` command, and
+   a new regression test asserts it advertises none of the four selectors.
+8. The span tests record `process.run` and `project.resolve` with non-empty
+   outcomes and no paths, specifications, or raw stderr.
+
+### Deviations and lessons
+
+- The `Files` and `Code` tolerances were exceeded; D20 records the measured
+  numbers and the causes.
+- D15: the ADR filename follows the repository title-slug rule.
+- D16: suggestions keep only the best tier so `fop` suggests `foo`, not `app`.
+- D17: trivial accessors carry doc comments without doctests.
+- D18: focused-test filters must use nextest's module-derived names.
+- D19: `UnknownPackageParts` is a plain defaulted data bag.
+- The branch was rebased onto `origin/main` (`95feaea`) after the first gate
+  run; the rebase moved the workspace to `ortho_config` 0.11.0 and
+  `cargo-orthohelp` 0.11.0, and the OrthoConfig flatten limitation was
+  re-confirmed there.
+- `docs/users-guide.md` is unchanged: this task adds no library API and no
+  command behaviour that a library consumer or CLI user can observe. The
+  library crates are untouched.
+- `GAP-root` and `GAP-envelope` remain open for tasks 4.2.3, 4.2.4, and 4.1.4,
+  as planned.
+
+### Follow-ups outside this task
+
+- `.config/nextest.toml`'s 600-second allowance for the trybuild suite is
+  tight under a saturated compile queue; the timeout is environmental. A
+  separate build-tooling change should decide whether to raise it.
+- Roadmap 4.4.1 owns protected inputs, cancellation, file-streamed sinks, and
+  process-tree ownership for `theoremc-runner`.
 
 ## Context and orientation
 
