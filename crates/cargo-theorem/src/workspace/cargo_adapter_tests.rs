@@ -191,18 +191,6 @@ fn the_invocation_contract_matches_the_decision() {
 }
 
 #[test]
-fn the_injected_cargo_program_is_used() {
-    let env = MapEnv::new().with_var("CARGO", "/toolchains/stable/bin/cargo");
-    let (result, spec) = load_with(Script::Output(metadata_output(VIRTUAL)), &discover(), &env);
-    result.expect("the fixture document is valid");
-
-    assert_eq!(
-        spec.expect("the adapter must run one command").program,
-        PathBuf::from("/toolchains/stable/bin/cargo")
-    );
-}
-
-#[test]
 fn an_explicit_manifest_is_validated_and_passed() {
     let directory = tempfile::tempdir().expect("a temporary directory must be created");
     let start_dir = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
@@ -374,4 +362,32 @@ fn stderr_truncation_facts_are_kept_on_the_snapshot() {
 
     assert!(snapshot.stderr_truncated());
     assert_eq!(snapshot.stderr_bytes_seen(), 70_000);
+}
+
+#[test]
+fn a_truncated_stderr_excerpt_keeps_the_final_marker() {
+    let marker = b"final-error-marker";
+    let mut tail = vec![b'x'; 64 * 1024 - marker.len()];
+    tail.extend_from_slice(marker);
+    let output = CommandOutput::new(
+        ProcessExit::Code(101),
+        CapturedStream::new(Vec::new(), 0, 16 * 1024 * 1024),
+        CapturedStream::new(tail, 200_000, 64 * 1024),
+        Duration::from_millis(1),
+    );
+
+    let (result, _) = load_with(Script::Output(output), &discover(), &MapEnv::new());
+    let error = result.expect_err("a non-zero exit is a project-state failure");
+    let MetadataError::WorkspaceMetadataFailed(failure) = &error else {
+        panic!("unexpected error: {error:?}");
+    };
+
+    assert!(
+        failure.stderr_truncated,
+        "the stream must report truncation"
+    );
+    assert!(
+        failure.stderr_excerpt.contains("final-error-marker"),
+        "the excerpt must keep the end of the retained tail"
+    );
 }

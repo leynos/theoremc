@@ -395,7 +395,7 @@ A package specification has one of four forms:
 - `name`;
 - `name@version`;
 - `name:version`, where the version may be partial (`1`, `1.4`, or `1.4.3`)
-  with an optional pre-release on a complete version; or
+  with optional pre-release and build metadata on a complete version; or
 - a complete package ID exactly as `cargo metadata` prints it, recognized by
   containing `://`.
 

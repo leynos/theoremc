@@ -28,6 +28,7 @@ use crate::{CommandRunner, CommandSpec, SystemCommandRunner};
 /// One recorded span's name and fields.
 #[derive(Debug, Clone, Default)]
 struct Recorded {
+    id: u64,
     name: String,
     fields: BTreeMap<String, String>,
 }
@@ -53,7 +54,7 @@ impl<S> Layer<S> for RecordingLayer
 where
     S: Subscriber + for<'lookup> LookupSpan<'lookup>,
 {
-    fn on_new_span(&self, attributes: &Attributes<'_>, _id: &Id, _context: Context<'_, S>) {
+    fn on_new_span(&self, attributes: &Attributes<'_>, id: &Id, _context: Context<'_, S>) {
         let mut visitor = FieldVisitor::default();
         attributes.record(&mut visitor);
         let mut spans = self
@@ -61,9 +62,25 @@ where
             .lock()
             .expect("the recorder lock must not be poisoned");
         spans.push(Recorded {
+            id: id.into_u64(),
             name: attributes.metadata().name().to_owned(),
             fields: visitor.fields,
         });
+    }
+
+    fn on_record(&self, id: &Id, values: &tracing::span::Record<'_>, _context: Context<'_, S>) {
+        let mut spans = self
+            .spans
+            .lock()
+            .expect("the recorder lock must not be poisoned");
+        if let Some(recorded) = spans
+            .iter_mut()
+            .find(|recorded| recorded.id == id.into_u64())
+        {
+            values.record(&mut MergeVisitor {
+                fields: &mut recorded.fields,
+            });
+        }
     }
 }
 
@@ -90,6 +107,39 @@ impl Visit for FieldVisitor {
     }
 
     fn record_u64(&mut self, field: &Field, value: u64) {
+        self.fields
+            .insert(field.name().to_owned(), value.to_string());
+    }
+
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.fields
+            .insert(field.name().to_owned(), value.to_string());
+    }
+}
+
+/// Merge later `record` calls into an existing span's fields.
+struct MergeVisitor<'a> {
+    /// The fields being completed.
+    fields: &'a mut BTreeMap<String, String>,
+}
+
+impl Visit for MergeVisitor<'_> {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.fields
+            .insert(field.name().to_owned(), format!("{value:?}"));
+    }
+
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.fields
+            .insert(field.name().to_owned(), value.to_owned());
+    }
+
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        self.fields
+            .insert(field.name().to_owned(), value.to_string());
+    }
+
+    fn record_i64(&mut self, field: &Field, value: i64) {
         self.fields
             .insert(field.name().to_owned(), value.to_string());
     }

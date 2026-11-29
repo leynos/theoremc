@@ -32,13 +32,18 @@ fn prerelease_strategy() -> impl Strategy<Value = Option<String>> {
     proptest::option::of("[a-z]{1,5}")
 }
 
+/// An optional build metadata value within the grammar.
+fn build_strategy() -> impl Strategy<Value = Option<String>> {
+    proptest::option::of("[a-z]{1,5}(\\.[0-9]{1,3})?")
+}
+
 /// Build a version from its parts.
 fn version(
-    major: u64,
-    minor: u64,
-    patch: u64,
+    components: (u64, u64, u64),
     pre: Option<&str>,
+    build: Option<&str>,
 ) -> Result<Version, semver::Error> {
+    let (major, minor, patch) = components;
     Ok(Version {
         major,
         minor,
@@ -47,7 +52,10 @@ fn version(
             Some(text) => Prerelease::new(text)?,
             None => Prerelease::EMPTY,
         },
-        build: BuildMetadata::EMPTY,
+        build: match build {
+            Some(text) => BuildMetadata::new(text)?,
+            None => BuildMetadata::EMPTY,
+        },
     })
 }
 
@@ -69,8 +77,9 @@ proptest! {
         minor in 0u64..10_000,
         patch in 0u64..10_000,
         pre in prerelease_strategy(),
+        build in build_strategy(),
     ) {
-        let version = version(major, minor, patch, pre.as_deref())
+        let version = version((major, minor, patch), pre.as_deref(), build.as_deref())
             .expect("the generated version is valid");
         let id = format!("path+file:///ws/{name}#{version}");
         let member = member(&name, &version, &id);
@@ -97,14 +106,16 @@ proptest! {
         minor in 0u64..10_000,
         patch in 0u64..10_000,
         pre in prerelease_strategy(),
+        build in build_strategy(),
     ) {
-        let version = version(major, minor, patch, pre.as_deref())
+        let version = version((major, minor, patch), pre.as_deref(), build.as_deref())
             .expect("the generated version is valid");
-        let prefixes = [
-            format!("{major}"),
-            format!("{major}.{minor}"),
-            version.to_string(),
-        ];
+        let mut prefixes = Vec::new();
+        if version.pre.is_empty() {
+            prefixes.push(format!("{major}"));
+            prefixes.push(format!("{major}.{minor}"));
+        }
+        prefixes.push(version.to_string());
         for prefix in prefixes {
             let partial = PartialVersion::parse(&prefix)
                 .expect("a version prefix must parse");
@@ -126,8 +137,9 @@ proptest! {
         major in 0u64..10_000,
         minor in 0u64..10_000,
         patch in 0u64..10_000,
+        build in build_strategy(),
     ) {
-        let version = version(major, minor, patch, None)
+        let version = version((major, minor, patch), None, build.as_deref())
             .expect("the generated version is valid");
         let member = member(&name, &version, &format!("path+file:///ws/{name}"));
 
@@ -154,6 +166,16 @@ proptest! {
         let spec = PackageSpec::parse(&format!("{name}@{}.{}", bumped.major, bumped.minor + 1))
             .expect("the bumped version parses");
         prop_assert!(!spec.matches(&member));
+
+        if let Some(build_text) = build {
+            let other = format!("{build_text}-other");
+            let build_spec = PackageSpec::parse(&format!(
+                "{name}@{}.{}.{}+{other}",
+                version.major, version.minor, version.patch
+            ))
+            .expect("the perturbed build metadata parses");
+            prop_assert!(!build_spec.matches(&member));
+        }
     }
 }
 
@@ -188,13 +210,19 @@ fn swap_separators(name: &str) -> String {
 #[test]
 fn generated_names_cover_both_separators_and_prereleases() {
     let mut runner = TestRunner::default();
-    let strategy = (separated_name_strategy(), prerelease_strategy());
+    let strategy = (
+        separated_name_strategy(),
+        prerelease_strategy(),
+        build_strategy(),
+    );
     let mut saw_hyphen = false;
     let mut saw_underscore = false;
     let mut saw_prerelease = false;
     let mut saw_release = false;
+    let mut saw_build = false;
+    let mut saw_plain_version = false;
     for _ in 0..128 {
-        let (name, pre) = strategy
+        let (name, pre, build) = strategy
             .new_tree(&mut runner)
             .expect("the generator must produce a case")
             .current();
@@ -202,12 +230,19 @@ fn generated_names_cover_both_separators_and_prereleases() {
         saw_underscore |= name.contains('_');
         saw_prerelease |= pre.is_some();
         saw_release |= pre.is_none();
+        saw_build |= build.is_some();
+        saw_plain_version |= build.is_none();
     }
 
     assert!(saw_hyphen, "the generator must reach hyphenated names");
     assert!(saw_underscore, "the generator must reach underscored names");
     assert!(saw_prerelease, "the generator must reach pre-releases");
     assert!(saw_release, "the generator must reach plain releases");
+    assert!(saw_build, "the generator must reach build metadata");
+    assert!(
+        saw_plain_version,
+        "the generator must reach versions without build metadata"
+    );
 }
 
 #[test]

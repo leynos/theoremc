@@ -7,19 +7,18 @@
 //! grandchild can hold a pipe open after the direct child exits.
 
 use std::{
-    io::{self, Read},
+    io,
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, RecvTimeoutError},
     },
-    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
 use wait_timeout::ChildExt;
 
+use crate::stream::{Reader, collect};
 use crate::{
     CapturedStream, CommandError, CommandOutput, CommandRunner, CommandSpec, OverflowPolicy,
     ProcessExit, StreamLimit,
@@ -29,8 +28,6 @@ use crate::{
 const WAIT_SLICE: Duration = Duration::from_millis(25);
 /// Shared grace for both readers after the child exits.
 const PIPE_GRACE: Duration = Duration::from_secs(2);
-/// Read buffer size for each pipe.
-const READ_BUFFER_BYTES: usize = 8 * 1024;
 
 /// The production implementation of [`CommandRunner`].
 ///
@@ -48,10 +45,20 @@ pub struct SystemCommandRunner;
 
 impl CommandRunner for SystemCommandRunner {
     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
+        let span = tracing::info_span!(
+            "process.run",
+            program = %spec.program_name(),
+            exit_code = tracing::field::Empty,
+            elapsed_ms = tracing::field::Empty,
+            stdout_bytes = tracing::field::Empty,
+            stderr_truncated = tracing::field::Empty,
+            outcome = tracing::field::Empty,
+        );
+        let _entered = span.enter();
         let started = Instant::now();
         let outcome = run_command(spec, started);
         let elapsed = started.elapsed();
-        emit_process_span(spec, &outcome, elapsed);
+        record_process_span(&span, &outcome, elapsed);
         outcome.map(|(exit, stdout, stderr)| CommandOutput {
             exit,
             stdout,
@@ -181,13 +188,16 @@ fn spawn(spec: &CommandSpec) -> Result<Child, CommandError> {
     })
 }
 
-/// Kill the child and reap it after an internal failure.
+/// Terminate and reap the child after an internal failure.
+///
+/// Cleanup is always attempted. A cleanup failure is logged and the original
+/// failure is returned, so a stuck child cannot replace the real cause or make
+/// the caller wait past its deadline.
 fn abort(child: &mut Child, source: io::Error) -> CommandError {
-    terminate(child);
-    match child.wait() {
-        Ok(_) => CommandError::Io { source },
-        Err(wait_error) => CommandError::Io { source: wait_error },
+    if let Err(cleanup) = reap(child) {
+        tracing::debug!(error = %cleanup, "the child could not be cleaned up");
     }
+    CommandError::Io { source }
 }
 
 /// Wait for the child, killing it on overflow or deadline.
@@ -209,114 +219,46 @@ fn wait_for_exit(
         match child.wait_timeout(remaining.min(WAIT_SLICE)) {
             Ok(Some(status)) => return Ok((status, false)),
             Ok(None) => {}
-            Err(source) => return Err(CommandError::Io { source }),
+            Err(source) => return Err(abort(child, source)),
         }
     }
 }
 
-/// Kill the child if it is still running, then wait for it.
-fn reap(child: &mut Child) -> Result<ExitStatus, CommandError> {
-    terminate(child);
-    child.wait().map_err(|source| CommandError::Io { source })
-}
-
-/// Signal the child.
+/// Kill the child if it is still running, then reap it.
 ///
-/// A child that has already exited needs no signal; the caller's `wait` still
-/// reaps it and the run reports its deadline or overflow outcome.
-fn terminate(child: &mut Child) {
-    if let Err(error) = child.kill() {
-        tracing::debug!(%error, "the child could not be signalled; it will be reaped");
+/// A failed kill is not followed by a blocking wait: `try_wait` observes an
+/// already-exited child without risking a wait that outlives the deadline.
+fn reap(child: &mut Child) -> Result<ExitStatus, CommandError> {
+    match terminate(child) {
+        Ok(()) => child.wait().map_err(|source| CommandError::Io { source }),
+        Err(kill_error) => match child.try_wait() {
+            Ok(Some(status)) => Ok(status),
+            Ok(None) => Err(CommandError::Io { source: kill_error }),
+            Err(wait_error) => Err(CommandError::Io { source: wait_error }),
+        },
     }
 }
 
-/// One stream reader that signals completion over a channel.
-struct Reader {
-    /// Receives one completion signal.
-    receiver: Receiver<()>,
-    /// Owns the reader thread.
-    handle: JoinHandle<CapturedStream>,
-}
-
-impl Reader {
-    /// Start one reader thread for a pipe.
-    fn spawn<R>(pipe: R, limit: StreamLimit, overflow: Arc<AtomicBool>) -> io::Result<Self>
-    where
-        R: Read + Send + 'static,
-    {
-        let (sender, receiver) = mpsc::channel();
-        let handle = thread::Builder::new()
-            .name(String::from("theoremc-stream"))
-            .spawn(move || {
-                let stream = read_stream(pipe, limit, &overflow);
-                // A detached runner stops receiving, which is not an error.
-                sender.send(()).ok();
-                stream
-            })?;
-        Ok(Self { receiver, handle })
-    }
-}
-
-/// Wait for one reader within the shared grace, or detach it.
-fn collect(
-    reader: Reader,
-    grace_deadline: Instant,
-) -> Result<Option<CapturedStream>, CommandError> {
-    let remaining = grace_deadline.saturating_duration_since(Instant::now());
-    match reader.receiver.recv_timeout(remaining) {
-        Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-            reader
-                .handle
-                .join()
-                .map(Some)
-                .map_err(|_| CommandError::Io {
-                    source: io::Error::other("a stream reader panicked"),
-                })
+/// Signal the child, treating an already-exited child as success.
+fn terminate(child: &mut Child) -> io::Result<()> {
+    match child.kill() {
+        Ok(()) => Ok(()),
+        Err(error)
+            if error.kind() == io::ErrorKind::InvalidInput
+                || error.kind() == io::ErrorKind::NotFound =>
+        {
+            Ok(())
         }
-        Err(RecvTimeoutError::Timeout) => {
-            // The thread may still be blocked on a pipe a grandchild holds.
-            // Dropping the handle detaches it; the run reports incomplete
-            // streams rather than waiting without a bound.
-            drop(reader.handle);
-            Ok(None)
-        }
+        Err(error) => Err(error),
     }
 }
 
-/// Read one pipe into a bounded [`CapturedStream`].
-fn read_stream(mut pipe: impl Read, limit: StreamLimit, overflow: &AtomicBool) -> CapturedStream {
-    let limit_bytes = u64::try_from(limit.bytes).unwrap_or(u64::MAX);
-    let mut bytes = Vec::new();
-    let mut bytes_seen: u64 = 0;
-    let mut buffer = [0u8; READ_BUFFER_BYTES];
-    loop {
-        match pipe.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(count) => {
-                bytes_seen = bytes_seen.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
-                if limit.policy == OverflowPolicy::Fail && bytes_seen > limit_bytes {
-                    overflow.store(true, Ordering::SeqCst);
-                    break;
-                }
-                let room = limit.bytes.saturating_sub(bytes.len());
-                if let Some(chunk) = buffer.get(..room.min(count)) {
-                    bytes.extend_from_slice(chunk);
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => break,
-        }
-    }
-    CapturedStream::new(bytes, bytes_seen, limit_bytes)
-}
-
-/// Emit the `process.run` span with bounded, non-sensitive fields.
-fn emit_process_span(
-    spec: &CommandSpec,
+/// Record the completed run's fields on the `process.run` span.
+fn record_process_span(
+    span: &tracing::Span,
     outcome: &Result<(ProcessExit, CapturedStream, CapturedStream), CommandError>,
     elapsed: Duration,
 ) {
-    let program = spec.program_name();
     let (exit_code, stdout_bytes, stderr_truncated, outcome_name) = match outcome {
         Ok((exit, stdout, stderr)) => (
             describe_exit(*exit),
@@ -326,17 +268,14 @@ fn emit_process_span(
         ),
         Err(error) => (-1, 0, false, error.outcome()),
     };
-    let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
-    let span = tracing::info_span!(
-        "process.run",
-        program = %program,
-        exit_code,
-        elapsed_ms,
-        stdout_bytes,
-        stderr_truncated,
-        outcome = outcome_name,
+    span.record("exit_code", exit_code);
+    span.record(
+        "elapsed_ms",
+        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
     );
-    let _entered = span.enter();
+    span.record("stdout_bytes", stdout_bytes);
+    span.record("stderr_truncated", stderr_truncated);
+    span.record("outcome", outcome_name);
 }
 
 /// Describe an exit as a signed code for telemetry.

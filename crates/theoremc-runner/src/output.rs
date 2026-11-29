@@ -19,7 +19,8 @@ use std::{process::ExitStatus, time::Duration};
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CapturedStream {
-    /// The retained bytes.
+    /// The retained bytes: the prefix under `Fail`, the tail under
+    /// `Truncate`.
     pub bytes: Vec<u8>,
     /// How many bytes the stream produced.
     pub bytes_seen: u64,

@@ -146,13 +146,17 @@ A package specification has one of four forms:
 - `name`;
 - `name@version`;
 - `name:version`, where the version may be partial: `1`, `1.4`, or `1.4.3`,
-  with an optional pre-release on a complete version;
+  with optional pre-release and build metadata on a complete version;
 - a complete package ID exactly as `cargo metadata` prints it, recognized by
   containing `://`.
 
-Matching is exact and considers workspace members only. There is no case
-folding, no `-`/`_` normalization, no prefix matching, and no matching of
-non-members. A non-ID spec containing `*`, `?`, or `[` is rejected as
+Names follow Cargo's grammar: they cannot start with a digit and consist of
+Unicode alphanumeric characters, `-`, and `_`. Matching is exact and considers
+workspace members only. There is no case folding, no `-`/`_` normalization, no
+prefix matching, and no matching of non-members. A specification without a
+pre-release does not match a pre-release version, and a specification without
+build metadata ignores the member's build metadata, matching Cargo's
+`PartialVersion`. A non-ID spec containing `*`, `?`, or `[` is rejected as
 `package.glob_unsupported`; ID specs are exempt because a path may contain `[`.
 Names are the canonical identifiers in every output, because Cargo guarantees
 they are unique within a workspace. `name@version` is the documented stable
@@ -246,7 +250,8 @@ default list limit in design §8.5.
   `CARGO_TERM_COLOR=never`.
 - Deadline: 30 seconds.
 - Stdout: at most 16 MiB with policy `Fail`, because truncated JSON is
-  useless. Stderr: at most 64 KiB with policy `Truncate`.
+  useless. Stderr: at most 64 KiB with policy `Truncate`, retaining the most
+  recent bytes so a diagnostic keeps the end of Cargo's message.
 - A relative `--manifest-path` is validated against the start directory and
   must name a file called `Cargo.toml`.
 

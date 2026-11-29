@@ -42,6 +42,7 @@ mod identity;
 mod metadata;
 mod metadata_error;
 mod model;
+mod partial_version;
 mod selection;
 mod selectors;
 mod snapshot;
@@ -230,6 +231,17 @@ pub fn resolve_selection<R: CommandRunner>(
     source: &CargoMetadataSource<R>,
     input: &ResolutionInput,
 ) -> Result<ResolvedSelection, ResolutionError> {
+    let span = tracing::info_span!(
+        "project.resolve",
+        anchor = anchor_kind(&input.anchor),
+        request = request_kind(&input.request),
+        members = tracing::field::Empty,
+        selected = tracing::field::Empty,
+        outcome = tracing::field::Empty,
+        elapsed_ms = tracing::field::Empty,
+    );
+    let _entered = span.enter();
+    let started = std::time::Instant::now();
     let mut members = 0;
     let mut selected = 0;
     let result = match source.load(&input.anchor) {
@@ -249,15 +261,10 @@ pub fn resolve_selection<R: CommandRunner>(
         Ok(_) => "ok",
         Err(error) => error.diagnostic().code.as_str(),
     };
-    let span = tracing::info_span!(
-        "project.resolve",
-        anchor = anchor_kind(&input.anchor),
-        request = request_kind(&input.request),
-        members,
-        selected,
-        outcome = outcome_name,
-    );
-    let _entered = span.enter();
+    span.record("members", members);
+    span.record("selected", selected);
+    span.record("outcome", outcome_name);
+    span.record("elapsed_ms", count_ms(started.elapsed()));
     result
 }
 
@@ -281,6 +288,11 @@ const fn request_kind(request: &SelectionRequest) -> &'static str {
 /// Convert a length to the telemetry field type.
 fn count(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
+}
+
+/// Convert a duration to whole milliseconds for telemetry.
+fn count_ms(duration: std::time::Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 #[cfg(test)]
 #[path = "span_tests.rs"]

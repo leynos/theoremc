@@ -59,7 +59,7 @@ impl StreamLimit {
         }
     }
 
-    /// Retain at most `bytes` and keep counting after overflow.
+    /// Retain the most recent `bytes` and keep counting after overflow.
     ///
     /// # Examples
     ///

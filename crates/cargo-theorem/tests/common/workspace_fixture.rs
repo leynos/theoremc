@@ -242,3 +242,22 @@ pub fn expect_failure(
     );
     Ok(diagnostic)
 }
+
+/// Return `target` as a path relative to `base`, both absolute.
+pub fn relative_path(base: &Utf8Path, target: &Utf8Path) -> Utf8PathBuf {
+    let base_parts = base.components().collect::<Vec<_>>();
+    let target_parts = target.components().collect::<Vec<_>>();
+    let common = base_parts
+        .iter()
+        .zip(&target_parts)
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut relative = Utf8PathBuf::new();
+    for _ in base_parts.iter().skip(common) {
+        relative.push("..");
+    }
+    for component in target_parts.iter().skip(common) {
+        relative.push(component.as_str());
+    }
+    relative
+}

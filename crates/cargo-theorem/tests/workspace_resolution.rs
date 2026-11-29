@@ -23,7 +23,9 @@ use cargo_theorem::workspace::{
 use ortho_config::MapEnv;
 use pretty_assertions::assert_eq;
 use theoremc_runner::{CommandRunner, CommandSpec, SystemCommandRunner};
-use workspace_fixture::{WorkspaceFixture, discover_from, expect_failure, resolve, selected_names};
+use workspace_fixture::{
+    WorkspaceFixture, discover_from, expect_failure, relative_path, resolve, selected_names,
+};
 
 /// Parse specifications, failing the test on a grammar error.
 fn specs(texts: &[&str]) -> Result<Vec<PackageSpec>> {
@@ -357,4 +359,30 @@ fn rustup_proxy() -> Option<std::path::PathBuf> {
         })?;
     let candidate = cargo_home.join("bin").join("cargo");
     candidate.is_file().then_some(candidate)
+}
+
+#[test]
+fn a_relative_start_directory_resolves_an_explicit_manifest() -> Result<()> {
+    let fixture = WorkspaceFixture::virtual_workspace()?;
+    let current = std::env::current_dir().context("the test process must have a directory")?;
+    let current_utf8 = Utf8PathBuf::from_path_buf(current)
+        .map_err(|path| anyhow::anyhow!("the test directory is not UTF-8: {}", path.display()))?;
+    let start_dir = relative_path(&current_utf8, fixture.root());
+    ensure!(
+        !start_dir.is_absolute(),
+        "the fixture must exercise a relative start directory: {start_dir}"
+    );
+
+    let resolved = resolve(
+        ManifestAnchor::Explicit {
+            start_dir,
+            manifest_path: Utf8PathBuf::from("foo_bar/Cargo.toml"),
+        },
+        SelectionRequest::Default,
+    )
+    .map_err(|error| anyhow::anyhow!("{error}"))?;
+
+    assert_eq!(selected_names(&resolved), ["foo_bar"]);
+    assert_eq!(resolved.workspace_root(), fixture.root());
+    Ok(())
 }

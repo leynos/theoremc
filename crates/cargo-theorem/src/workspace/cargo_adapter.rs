@@ -258,10 +258,21 @@ fn validate_manifest(anchor: &ManifestAnchor) -> Result<Option<Utf8PathBuf>, Met
             manifest_path: manifest_path.clone(),
         });
     }
+    // Cargo resolves a relative `--manifest-path` against its working
+    // directory, which is `start_dir`. Validate and pass an absolute path so
+    // that a relative `start_dir` cannot be applied twice.
     let resolved = if manifest_path.is_absolute() {
         manifest_path.clone()
     } else {
-        start_dir.join(manifest_path)
+        let absolute_start =
+            std::path::absolute(start_dir).map_err(|_| MetadataError::ManifestNotFound {
+                manifest_path: start_dir.join(manifest_path),
+            })?;
+        Utf8PathBuf::from_path_buf(absolute_start.join(manifest_path)).map_err(|path| {
+            MetadataError::ManifestNotFound {
+                manifest_path: Utf8PathBuf::from(path.to_string_lossy().into_owned()),
+            }
+        })?
     };
     let Some(parent) = resolved.parent() else {
         return Err(MetadataError::ManifestNotFound {

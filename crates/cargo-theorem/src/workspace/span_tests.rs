@@ -26,8 +26,16 @@ use tracing_subscriber::registry::LookupSpan;
 use super::cargo_adapter::{CargoMetadataSource, CargoProgram};
 use super::{ManifestAnchor, ResolutionInput, SelectionRequest, resolve_selection};
 
-/// A recorded span's name and fields.
-type Recorded = (String, BTreeMap<String, String>);
+/// A recorded span's identity and fields.
+#[derive(Debug, Clone, Default)]
+struct Recorded {
+    /// The span's runtime identifier.
+    id: u64,
+    /// The span's name.
+    name: String,
+    /// Fields recorded at creation and completion.
+    fields: BTreeMap<String, String>,
+}
 
 /// A layer that records every new span.
 #[derive(Clone, Default)]
@@ -51,14 +59,33 @@ impl<S> Layer<S> for RecordingLayer
 where
     S: Subscriber + for<'lookup> LookupSpan<'lookup>,
 {
-    fn on_new_span(&self, attributes: &Attributes<'_>, _id: &Id, _context: Context<'_, S>) {
+    fn on_new_span(&self, attributes: &Attributes<'_>, id: &Id, _context: Context<'_, S>) {
         let mut visitor = FieldVisitor::default();
         attributes.record(&mut visitor);
         let mut spans = self
             .spans
             .lock()
             .expect("the recorder lock must not be poisoned");
-        spans.push((attributes.metadata().name().to_owned(), visitor.fields));
+        spans.push(Recorded {
+            id: id.into_u64(),
+            name: attributes.metadata().name().to_owned(),
+            fields: visitor.fields,
+        });
+    }
+
+    fn on_record(&self, id: &Id, values: &tracing::span::Record<'_>, _context: Context<'_, S>) {
+        let mut spans = self
+            .spans
+            .lock()
+            .expect("the recorder lock must not be poisoned");
+        if let Some(recorded) = spans
+            .iter_mut()
+            .find(|recorded| recorded.id == id.into_u64())
+        {
+            values.record(&mut MergeVisitor {
+                fields: &mut recorded.fields,
+            });
+        }
     }
 }
 
@@ -70,6 +97,39 @@ struct FieldVisitor {
 }
 
 impl Visit for FieldVisitor {
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.fields
+            .insert(field.name().to_owned(), format!("{value:?}"));
+    }
+
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.fields
+            .insert(field.name().to_owned(), value.to_owned());
+    }
+
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        self.fields
+            .insert(field.name().to_owned(), value.to_string());
+    }
+
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.fields
+            .insert(field.name().to_owned(), value.to_string());
+    }
+
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.fields
+            .insert(field.name().to_owned(), value.to_string());
+    }
+}
+
+/// Merge later `record` calls into an existing span's fields.
+struct MergeVisitor<'a> {
+    /// The fields being completed.
+    fields: &'a mut BTreeMap<String, String>,
+}
+
+impl Visit for MergeVisitor<'_> {
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
         self.fields
             .insert(field.name().to_owned(), format!("{value:?}"));
@@ -128,12 +188,12 @@ fn record(output: CommandOutput) -> Result<Vec<Recorded>> {
         FixtureRunner { output },
         CargoProgram::from_env(&MapEnv::new()),
     );
-    let input = ResolutionInput {
-        anchor: ManifestAnchor::Discover {
+    let input = ResolutionInput::new(
+        ManifestAnchor::Discover {
             start_dir: Utf8PathBuf::from("/secret/project"),
         },
-        request: SelectionRequest::Default,
-    };
+        SelectionRequest::Default,
+    );
 
     let result =
         tracing::subscriber::with_default(subscriber, || resolve_selection(&source, &input));
@@ -146,8 +206,8 @@ fn record(output: CommandOutput) -> Result<Vec<Recorded>> {
 fn resolve_span(spans: &[Recorded]) -> Result<&BTreeMap<String, String>> {
     spans
         .iter()
-        .find(|(name, _)| name == "project.resolve")
-        .map(|(_, fields)| fields)
+        .find(|recorded| recorded.name == "project.resolve")
+        .map(|recorded| &recorded.fields)
         .ok_or_else(|| anyhow::anyhow!("the project.resolve span must be recorded"))
 }
 
@@ -167,6 +227,12 @@ fn a_successful_resolution_records_counts_and_outcome() -> Result<()> {
     assert_eq!(fields.get("members").map(String::as_str), Some("4"));
     assert_eq!(fields.get("selected").map(String::as_str), Some("2"));
     assert_eq!(fields.get("outcome").map(String::as_str), Some("ok"));
+    ensure!(
+        fields
+            .get("elapsed_ms")
+            .is_some_and(|value| value.parse::<u64>().is_ok()),
+        "the span must record a numeric elapsed_ms: {fields:?}"
+    );
     Ok(())
 }
 
@@ -184,12 +250,12 @@ fn a_failed_resolution_records_its_diagnostic_code() -> Result<()> {
         FixtureRunner { output },
         CargoProgram::from_env(&MapEnv::new()),
     );
-    let input = ResolutionInput {
-        anchor: ManifestAnchor::Discover {
+    let input = ResolutionInput::new(
+        ManifestAnchor::Discover {
             start_dir: Utf8PathBuf::from("/secret/project"),
         },
-        request: SelectionRequest::Default,
-    };
+        SelectionRequest::Default,
+    );
     let result =
         tracing::subscriber::with_default(subscriber, || resolve_selection(&source, &input));
     let spans = layer.take();

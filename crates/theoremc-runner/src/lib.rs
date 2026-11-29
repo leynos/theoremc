@@ -28,6 +28,7 @@
 mod error;
 mod output;
 mod spec;
+mod stream;
 mod system;
 
 pub use error::CommandError;

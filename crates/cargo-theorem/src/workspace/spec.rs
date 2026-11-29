@@ -16,8 +16,6 @@
 
 use std::fmt;
 
-use semver::{Prerelease, Version};
-
 use super::model::{PackageId, PackageName, WorkspaceMember};
 
 /// A parsed package specification.
@@ -141,126 +139,7 @@ impl fmt::Display for PackageSpec {
     }
 }
 
-/// A fully or partially specified semantic version.
-///
-/// A pre-release may only accompany a complete version, matching Cargo's
-/// grammar. When no pre-release is given, a pre-release version still matches:
-/// `1.2.3` denotes every `1.2.3` including its pre-releases.
-///
-/// # Examples
-///
-/// ```
-/// use cargo_theorem::workspace::PackageSpec;
-/// use semver::Version;
-///
-/// let spec = PackageSpec::parse("bar@1.4.3-rc.1").expect("valid");
-/// assert!(spec.to_string().ends_with("1.4.3-rc.1"));
-/// assert!(!spec.to_string().is_empty());
-/// assert_eq!(Version::new(1, 4, 3).to_string(), "1.4.3");
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct PartialVersion {
-    /// Major version component, always present.
-    major: u64,
-    /// Minor component, when the specification gave one.
-    minor: Option<u64>,
-    /// Patch component, when the specification gave one.
-    patch: Option<u64>,
-    /// Pre-release, only valid alongside a complete version.
-    pre: Option<Prerelease>,
-}
-
-impl PartialVersion {
-    /// Parse a partial version such as `1`, `1.4`, or `1.4.3-rc.1`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a human-readable reason when a component is not a decimal
-    /// number, when there are more than three components, when a pre-release
-    /// lacks a patch component, or when the pre-release is not valid semver.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cargo_theorem::workspace::PartialVersion;
-    ///
-    /// assert_eq!(PartialVersion::parse("1.4").expect("valid").to_string(), "1.4");
-    /// assert!(PartialVersion::parse("1.4.3.2").is_err());
-    /// ```
-    pub fn parse(text: &str) -> Result<Self, &'static str> {
-        let (core, prerelease) = match text.split_once('-') {
-            Some((core, pre)) => (core, Some(pre)),
-            None => (text, None),
-        };
-        let parts = core.split('.').collect::<Vec<_>>();
-        if parts.is_empty() || parts.len() > 3 {
-            return Err("a version has at most three numeric components");
-        }
-        let mut numbers = parts.into_iter().map(parse_component);
-        let major = numbers
-            .next()
-            .ok_or("a version needs a major component")??;
-        let minor = numbers.next().transpose()?;
-        let patch = numbers.next().transpose()?;
-        let pre = match prerelease {
-            Some(pre) => {
-                if patch.is_none() {
-                    return Err("a pre-release requires a complete version");
-                }
-                if pre.is_empty() {
-                    return Err("the pre-release is empty");
-                }
-                Some(Prerelease::new(pre).map_err(|_| "the pre-release is not valid semver")?)
-            }
-            None => None,
-        };
-        Ok(Self {
-            major,
-            minor,
-            patch,
-            pre,
-        })
-    }
-
-    /// Return whether this partial version denotes the given version.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cargo_theorem::workspace::PartialVersion;
-    /// use semver::Version;
-    ///
-    /// let version = Version::parse("1.4.3").expect("valid semver");
-    /// assert!(PartialVersion::parse("1").expect("valid").matches(&version));
-    /// assert!(PartialVersion::parse("1.4").expect("valid").matches(&version));
-    /// assert!(PartialVersion::parse("1.4.3").expect("valid").matches(&version));
-    /// assert!(!PartialVersion::parse("1.5").expect("valid").matches(&version));
-    /// ```
-    #[must_use]
-    pub fn matches(&self, version: &Version) -> bool {
-        self.major == version.major
-            && self.minor.is_none_or(|minor| minor == version.minor)
-            && self.patch.is_none_or(|patch| patch == version.patch)
-            && self.pre.as_ref().is_none_or(|pre| pre == &version.pre)
-    }
-}
-
-impl fmt::Display for PartialVersion {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}", self.major)?;
-        if let Some(minor) = self.minor {
-            write!(formatter, ".{minor}")?;
-        }
-        if let Some(patch) = self.patch {
-            write!(formatter, ".{patch}")?;
-        }
-        if let Some(pre) = &self.pre {
-            write!(formatter, "-{pre}")?;
-        }
-        Ok(())
-    }
-}
+pub use super::partial_version::PartialVersion;
 
 /// A specification could not be parsed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -294,25 +173,26 @@ fn split_qualified(text: &str) -> Option<(&str, &str)> {
 }
 
 /// Validate a package name and wrap it.
+///
+/// This is Cargo's rule: the name cannot start with a digit and consists of
+/// Unicode alphanumeric characters, `-`, and `_`.
 fn parse_name(name: &str) -> Result<PackageName, &'static str> {
-    let is_valid = !name.is_empty()
-        && name.chars().all(|character| {
-            character.is_ascii_alphanumeric() || character == '-' || character == '_'
-        });
+    let mut characters = name.chars();
+    let Some(first) = characters.next() else {
+        return Err("a package name cannot be empty");
+    };
+    if first.is_ascii_digit() {
+        return Err("a package name cannot start with a digit");
+    }
+    let is_valid = (first.is_alphanumeric() || first == '_')
+        && characters
+            .all(|character| character.is_alphanumeric() || character == '-' || character == '_');
     if is_valid {
         return Ok(PackageName::new(name));
     }
-    Err("a package name contains only letters, digits, '-' and '_'")
+    Err("a package name starts with a letter or '_' and contains only letters, digits, '-' and '_'")
 }
 
-/// Parse one numeric version component.
-fn parse_component(text: &str) -> Result<u64, &'static str> {
-    if text.is_empty() || !text.chars().all(|character| character.is_ascii_digit()) {
-        return Err("a version component is a decimal number");
-    }
-    text.parse::<u64>()
-        .map_err(|_| "a version component is too large")
-}
 #[cfg(test)]
 #[path = "spec_tests.rs"]
 mod tests;

@@ -85,19 +85,26 @@ fn stdout_over_a_fail_limit_is_reported_and_the_child_is_reaped() {
 }
 
 #[test]
-fn stderr_over_a_truncate_limit_is_counted_and_bounded() {
-    let spec = shell("yes x | head -c 1048576 >&2", Duration::from_secs(10))
-        .with_stderr(StreamLimit::truncate(1024));
+fn stderr_over_a_truncate_limit_keeps_the_final_bytes() {
+    let spec = shell(
+        "yes x | head -c 1048576 >&2; printf 'TAIL-MARKER' >&2",
+        Duration::from_secs(10),
+    )
+    .with_stderr(StreamLimit::truncate(1024));
 
     let output = SystemCommandRunner
         .run(&spec)
         .expect("a truncated stream still succeeds");
 
     assert!(output.stderr.truncated, "stderr must report truncation");
-    assert_eq!(output.stderr.bytes_seen, 1_048_576);
+    assert_eq!(output.stderr.bytes_seen, 1_048_587);
     assert_eq!(output.stderr.bytes_retained, 1024);
     assert_eq!(output.stderr.bytes.len(), 1024);
     assert_eq!(output.stderr.limit_bytes, 1024);
+    assert!(
+        output.stderr.bytes.ends_with(b"TAIL-MARKER"),
+        "a truncated stream must retain the end of the stream"
+    );
 }
 
 #[test]

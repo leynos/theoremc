@@ -329,6 +329,12 @@ offsets another.
   - Eight BDD scenarios and thirteen real-Cargo integration tests pass.
   - `insta` snapshots pin the four diagnostics; the agent-context regression
     test passes.
+- [x] (2026-11-29) Hosted ExecPlan assessment returned six correctness
+  findings. All were verified against Cargo and the source and repaired:
+  relative manifest resolution, Cargo's Unicode/build-metadata grammar, runner
+  cleanup and read-error propagation, stderr tail retention, and spans that
+  bracket their operations with `elapsed_ms`. The requested case-insensitive
+  seeded fault was applied and recorded as fault 8.
 - [x] (2026-11-29) `EP-M4` Guides, roadmap closure, and delivery.
   - Guides, repository layout, roadmap item 4.2.1, and the documentation index
     are updated.
@@ -746,6 +752,23 @@ offsets another.
     beyond the approved plan and ADR-0014.
 
   Date/Author: 2026-11-29, implementation agent, flagged for user review.
+- D21. Decision: the host review's grammar and retention refinements are
+  adopted.
+  - Package names follow Cargo's rule: no leading digit, then Unicode
+    alphanumerics, `-`, and `_`. A Cargo workspace may legitimately contain a
+    name such as `café`, which the ASCII-only grammar rejected.
+  - `PartialVersion` carries optional build metadata, and matching follows
+    Cargo's `PartialVersion`: a specification without a pre-release does not
+    match a pre-release version, and absent build metadata ignores the member's
+    build metadata. `name@1.2.3+build.5` now round-trips.
+  - A `Truncate` stream retains the most recent bytes rather than the prefix,
+    so the stderr excerpt really is the end of Cargo's message.
+  - The `process.run` and `project.resolve` spans bracket their operations and
+    record their fields on completion; `project.resolve` also records
+    `elapsed_ms`.
+
+  Date/Author: 2026-11-29, implementation agent, adopted from the hosted
+  assessment.
 
 ## Outcomes & retrospective
 
@@ -1217,9 +1240,12 @@ unavailable.
   `ResolutionInput`, the `CargoProgram` taken from `EnvSource`, and a runner.
 - `L-roundtrip`: for every member `m` of any valid snapshot, the specs `n(m)`,
   `n(m)@v(m)`, `n(m):v(m)`, and `i(m)` each parse, and each has match set `{m}`.
-- `L-partial`: for every version `v`, every prefix of `v` (`major`,
-  `major.minor`, and the full version with its pre-release) satisfies `⊑ v`. A
-  partial version with any component changed does not.
+- `L-partial`: for every release version `v`, every prefix of `v` (`major`,
+  `major.minor`, and the full version) satisfies `⊑ v`, and a partial version
+  with any component changed does not. A pre-release version is matched only by
+  a specification that names the same pre-release, and build metadata is
+  compared only when the specification names it, matching Cargo's
+  `PartialVersion`.
 - `L-translation`: `τ` succeeds on every metadata document that satisfies the
   consistency conditions. When it succeeds, it preserves the names, versions,
   and IDs, and the membership of `D`. Non-member packages are dropped.
@@ -2119,6 +2145,11 @@ assertion.
    - Observed: `resolution_leaves_the_project_unchanged` failed at the file
      tree comparison, because Cargo wrote `Cargo.lock` for the path
      dependency.
+8. Spec: `PackageSpec::matches` lowercased both names.
+   - Command: `cargo test -p cargo-theorem --lib
+     workspace::spec::property_tests::near_miss`.
+   - Observed: `Test failed: A matched a`, with the minimal input
+     `name = "a"`. The near-miss property caught it, as the plan requires.
 
 External references, consulted with Firecrawl:
 
