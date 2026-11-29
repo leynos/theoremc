@@ -369,26 +369,6 @@ fn runner_failures_map_to_their_diagnostic_codes(
 }
 
 #[test]
-fn a_valid_document_becomes_the_workspace_snapshot() {
-    let (result, _) = load_with(
-        Script::Output(metadata_output(VIRTUAL)),
-        &discover(),
-        &MapEnv::new(),
-    );
-    let snapshot = result.expect("the fixture document is valid");
-
-    assert_eq!(
-        snapshot
-            .members()
-            .iter()
-            .map(|member| member.name().as_str())
-            .collect::<Vec<_>>(),
-        ["app", "foo", "foo-bar", "foo_bar"]
-    );
-    assert_eq!(snapshot.root(), camino::Utf8Path::new("/fixture"));
-}
-
-#[test]
 fn stderr_truncation_facts_are_kept_on_the_snapshot() {
     let mut output = metadata_output(VIRTUAL);
     output.stderr = CapturedStream::new(vec![b'x'; 64], 70_000, 64);

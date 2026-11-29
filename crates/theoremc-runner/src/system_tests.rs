@@ -53,7 +53,11 @@ fn stdout_over_a_fail_limit_is_reported_and_the_child_is_reaped() {
         matches!(error, CommandError::StdoutLimitExceeded { limit_bytes: 4 }),
         "unexpected error: {error:?}"
     );
-    let pid = std::fs::read_to_string(&pid_file)
+    let capability =
+        cap_std::fs::Dir::open_ambient_dir(directory.path(), cap_std::ambient_authority())
+            .expect("the temporary directory must open");
+    let pid = capability
+        .read_to_string("pid")
         .expect("the child must record its process ID")
         .trim()
         .to_owned();

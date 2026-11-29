@@ -100,30 +100,22 @@ fn specs_of(k: usize, mask: u32) -> Vec<PackageSpec> {
 
 /// Build the oracle expectation for one request mask.
 fn expected(k: usize, mask: u32, request: RequestKind) -> Expected {
+    if is_set(mask, k) {
+        return Expected::Unknown;
+    }
     let names_mask = mask & ((1 << k) - 1);
-    let unknown = is_set(mask, k);
     match request {
-        RequestKind::Packages => {
-            if unknown {
-                Expected::Unknown
-            } else if names_mask == 0 {
-                Expected::Empty
-            } else {
-                Expected::Ok(names_of(k, names_mask))
-            }
-        }
-        RequestKind::Workspace => {
-            if unknown {
-                Expected::Unknown
-            } else {
-                let remaining = ((1 << k) - 1) & !names_mask;
-                if remaining == 0 {
-                    Expected::Empty
-                } else {
-                    Expected::Ok(names_of(k, remaining))
-                }
-            }
-        }
+        RequestKind::Packages => selection_of(k, names_mask),
+        RequestKind::Workspace => selection_of(k, ((1 << k) - 1) & !names_mask),
+    }
+}
+
+/// Describe a selection over the supplied member mask.
+fn selection_of(k: usize, mask: u32) -> Expected {
+    if mask == 0 {
+        Expected::Empty
+    } else {
+        Expected::Ok(names_of(k, mask))
     }
 }
 
