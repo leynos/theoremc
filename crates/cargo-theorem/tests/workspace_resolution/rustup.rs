@@ -125,6 +125,15 @@ impl CommandRunner for PinnedToolchainRunner {
         spec: &CommandSpec,
     ) -> std::result::Result<theoremc_runner::CommandOutput, theoremc_runner::CommandError> {
         let mut augmented = spec.clone();
+        // Start from auto-install enabled so the adapter's later override is
+        // the only thing that keeps rustup from dialling the endpoint.
+        augmented.env.insert(
+            0,
+            (
+                std::ffi::OsString::from("RUSTUP_AUTO_INSTALL"),
+                std::ffi::OsString::from("1"),
+            ),
+        );
         augmented.env.push((
             std::ffi::OsString::from("RUSTUP_TOOLCHAIN"),
             std::ffi::OsString::from("nightly-2099-01-01"),
