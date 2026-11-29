@@ -6,7 +6,9 @@ use std::{path::PathBuf, time::Duration};
 
 /// Why a run could not produce a [`CommandOutput`](crate::CommandOutput).
 ///
-/// Every variant proves that the child, if one was created, has been reaped.
+/// Every variant either proves that the child, if one was created, has been
+/// reaped, or reports that terminating or reaping it failed rather than hiding
+/// that failure.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum CommandError {

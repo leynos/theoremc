@@ -167,3 +167,17 @@ fn a_child_killed_by_signal_reports_the_signal() {
     assert_eq!(output.exit, ProcessExit::Signal(9));
     assert_eq!(output.exit_code(), None);
 }
+
+#[test]
+fn reaping_an_already_reaped_child_returns_its_status() {
+    let mut child = std::process::Command::new("/bin/sh")
+        .args(["-c", "exit 7"])
+        .spawn()
+        .expect("the probe child must start");
+    let status = child.wait().expect("the probe child must exit");
+    assert_eq!(status.code(), Some(7), "the probe must exit with its code");
+
+    let reaped = super::reap(&mut child).expect("an exited child must be observed");
+
+    assert_eq!(reaped.code(), Some(7));
+}

@@ -752,6 +752,20 @@ offsets another.
     beyond the approved plan and ADR-0014.
 
   Date/Author: 2026-11-29, implementation agent, flagged for user review.
+- D22. Decision: the second host assessment's remaining findings are adopted.
+  - Package names use `unicode-ident`'s XID predicates (the crate is already
+    locked and used by `proc-macro2`), matching Cargo's `unicode_xid` rule
+    exactly, including combining marks such as `cafe\u{0301}`.
+  - A signalled child is waited for with a two-second cleanup grace; a kill
+    failure is observed through `try_wait`, so cleanup never blocks past its
+    budget. A child that cannot be signalled or reaped produces `Io` rather
+    than a hidden success, and `CommandError`'s documentation says so.
+  - A failure-path test reaps an already-reaped child and checks its status.
+  - The property-test name generator now also produces XID continuation
+    characters.
+
+  Date/Author: 2026-11-29, implementation agent, adopted from the hosted
+  assessment.
 - D21. Decision: the host review's grammar and retention refinements are
   adopted.
   - Package names follow Cargo's rule: no leading digit, then Unicode
@@ -1235,7 +1249,9 @@ unavailable.
   - Retained stdout is at most its limit.
   - Retained stderr is at most its limit.
   - The runner returns within deadline plus pipe grace plus 1 s.
-  - Every child is reaped, or killed and then reaped, before return.
+  - Every child is reaped, or killed and then reaped. A failed signal or reap
+    is reported rather than hidden, and the post-signal wait is bounded by the
+    cleanup grace.
 - `INV-config-free`: resolution reads no configuration value. It takes only
   `ResolutionInput`, the `CargoProgram` taken from `EnvSource`, and a runner.
 - `L-roundtrip`: for every member `m` of any valid snapshot, the specs `n(m)`,

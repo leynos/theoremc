@@ -16,6 +16,8 @@
 
 use std::fmt;
 
+use unicode_ident::{is_xid_continue, is_xid_start};
+
 use super::model::{PackageId, PackageName, WorkspaceMember};
 
 /// A parsed package specification.
@@ -174,8 +176,9 @@ fn split_qualified(text: &str) -> Option<(&str, &str)> {
 
 /// Validate a package name and wrap it.
 ///
-/// This is Cargo's rule: the name cannot start with a digit and consists of
-/// Unicode alphanumeric characters, `-`, and `_`.
+/// This is Cargo's rule: the name cannot start with an ASCII digit, its first
+/// character must be a Unicode XID start character or `_`, and the remaining
+/// characters must be Unicode XID continuation characters or `-`.
 fn parse_name(name: &str) -> Result<PackageName, &'static str> {
     let mut characters = name.chars();
     let Some(first) = characters.next() else {
@@ -184,13 +187,15 @@ fn parse_name(name: &str) -> Result<PackageName, &'static str> {
     if first.is_ascii_digit() {
         return Err("a package name cannot start with a digit");
     }
-    let is_valid = (first.is_alphanumeric() || first == '_')
-        && characters
-            .all(|character| character.is_alphanumeric() || character == '-' || character == '_');
-    if is_valid {
+    if !(is_xid_start(first) || first == '_') {
+        return Err("a package name must start with a Unicode XID start character or '_'");
+    }
+    if characters.all(|character| is_xid_continue(character) || character == '-') {
         return Ok(PackageName::new(name));
     }
-    Err("a package name starts with a letter or '_' and contains only letters, digits, '-' and '_'")
+    Err(
+        "a package name contains a character that is not a Unicode XID continuation character or '-'",
+    )
 }
 
 #[cfg(test)]

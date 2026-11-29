@@ -150,8 +150,9 @@ A package specification has one of four forms:
 - a complete package ID exactly as `cargo metadata` prints it, recognized by
   containing `://`.
 
-Names follow Cargo's grammar: they cannot start with a digit and consist of
-Unicode alphanumeric characters, `-`, and `_`. Matching is exact and considers
+Names follow Cargo's grammar: they cannot start with an ASCII digit, the first
+character is a Unicode XID start character or `_`, and later characters are
+Unicode XID continuation characters or `-`. Matching is exact and considers
 workspace members only. There is no case folding, no `-`/`_` normalization, no
 prefix matching, and no matching of non-members. A specification without a
 pre-release does not match a pre-release version, and a specification without

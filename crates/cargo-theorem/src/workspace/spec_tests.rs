@@ -19,6 +19,7 @@ use super::{PackageSpec, PartialVersion, SpecError};
 #[case::underscored("foo_bar@0.1.0", "foo_bar@0.1.0")]
 #[case::uppercase("OpenSSL", "OpenSSL")]
 #[case::unicode_name("café", "café")]
+#[case::unicode_combining_mark("cafe\u{0301}", "cafe\u{0301}")]
 #[case::unicode_name_with_version("日本語@1.0.0", "日本語@1.0.0")]
 #[case::version_id("path+file:///ws/app#0.1.0", "path+file:///ws/app#0.1.0")]
 #[case::name_version_id("path+file:///ws#app@0.1.0", "path+file:///ws#app@0.1.0")]

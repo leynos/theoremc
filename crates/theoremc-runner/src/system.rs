@@ -28,6 +28,8 @@ use crate::{
 const WAIT_SLICE: Duration = Duration::from_millis(25);
 /// Shared grace for both readers after the child exits.
 const PIPE_GRACE: Duration = Duration::from_secs(2);
+/// Grace for a signalled child to exit before cleanup reports failure.
+const CLEANUP_GRACE: Duration = Duration::from_secs(2);
 
 /// The production implementation of [`CommandRunner`].
 ///
@@ -230,12 +232,23 @@ fn wait_for_exit(
 /// already-exited child without risking a wait that outlives the deadline.
 fn reap(child: &mut Child) -> Result<ExitStatus, CommandError> {
     match terminate(child) {
-        Ok(()) => child.wait().map_err(|source| CommandError::Io { source }),
+        Ok(()) => wait_after_signal(child),
         Err(kill_error) => match child.try_wait() {
             Ok(Some(status)) => Ok(status),
             Ok(None) => Err(CommandError::Io { source: kill_error }),
             Err(wait_error) => Err(CommandError::Io { source: wait_error }),
         },
+    }
+}
+
+/// Wait a bounded time for a signalled child to exit.
+fn wait_after_signal(child: &mut Child) -> Result<ExitStatus, CommandError> {
+    match child.wait_timeout(CLEANUP_GRACE) {
+        Ok(Some(status)) => Ok(status),
+        Ok(None) => Err(CommandError::Io {
+            source: io::Error::other("the signalled child did not exit within the cleanup grace"),
+        }),
+        Err(source) => Err(CommandError::Io { source }),
     }
 }
 

@@ -14,7 +14,10 @@ use crate::workspace::spec::{PackageSpec, PartialVersion};
 
 /// A package name within Cargo's grammar.
 fn name_strategy() -> impl Strategy<Value = String> {
-    "[a-z][a-z0-9_-]{0,15}"
+    prop_oneof![
+        "[a-z][a-z0-9_-]{0,15}",
+        ("[a-z]{2,4}", Just('\u{0301}')).prop_map(|(base, mark)| format!("{base}{mark}")),
+    ]
 }
 
 /// A name that always contains exactly one separator.
