@@ -758,9 +758,16 @@ offsets another.
     exactly, including combining marks such as `cafe\u{0301}`.
   - A signalled child is waited for with a two-second cleanup grace; a kill
     failure is observed through `try_wait`, so cleanup never blocks past its
-    budget. A child that cannot be signalled or reaped produces `Io` rather
-    than a hidden success, and `CommandError`'s documentation says so.
-  - A failure-path test reaps an already-reaped child and checks its status.
+    budget. When cleanup itself fails, `abort` reports the cleanup failure
+    rather than the original wait error, and logs both, so the caller can tell
+    that the child may still be running. `CommandError`'s documentation states
+    this contract.
+  - Failure-path tests reap an already-reaped child and check its status, and
+    check that a cleanup failure is the reported error. The OS-level failed
+    signal and wait syscalls cannot be injected without a syscall seam;
+    roadmap 4.4.1 owns that seam.
+  - A real-Cargo fixture whose only member is named `cafe\u{0301}` resolves
+    that member by name, by `name@version`, and by its opaque package ID.
   - The property-test name generator now also produces XID continuation
     characters.
 

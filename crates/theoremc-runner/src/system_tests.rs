@@ -181,3 +181,21 @@ fn reaping_an_already_reaped_child_returns_its_status() {
 
     assert_eq!(reaped.code(), Some(7));
 }
+
+#[test]
+fn a_cleanup_failure_is_reported_instead_of_the_original_error() {
+    let original = std::io::Error::other("wait failed");
+    let cleanup = CommandError::Io {
+        source: std::io::Error::other("kill failed"),
+    };
+
+    let reported = super::report_cleanup_failure(&original, cleanup);
+
+    let CommandError::Io { source } = reported else {
+        panic!("cleanup failures are reported as Io");
+    };
+    assert!(
+        source.to_string().contains("kill failed"),
+        "the caller must see the cleanup failure, got {source}"
+    );
+}

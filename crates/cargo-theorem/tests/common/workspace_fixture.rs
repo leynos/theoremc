@@ -91,6 +91,22 @@ impl WorkspaceFixture {
         Ok(fixture)
     }
 
+    /// Build a workspace whose only member has a combining mark in its name.
+    pub fn combining_name() -> Result<Self> {
+        let fixture = Self::empty()?;
+        fixture.write(
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"combining\"]\n",
+        )?;
+        let name = "cafe\u{0301}";
+        fixture.write(
+            "combining/Cargo.toml",
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        )?;
+        fixture.write("combining/src/lib.rs", "")?;
+        Ok(fixture)
+    }
+
     /// Build a non-virtual root package whose only default member is itself.
     pub fn root_package() -> Result<Self> {
         let fixture = Self::empty()?;

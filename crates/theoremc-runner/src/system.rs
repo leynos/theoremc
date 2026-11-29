@@ -196,10 +196,24 @@ fn spawn(spec: &CommandSpec) -> Result<Child, CommandError> {
 /// failure is returned, so a stuck child cannot replace the real cause or make
 /// the caller wait past its deadline.
 fn abort(child: &mut Child, source: io::Error) -> CommandError {
-    if let Err(cleanup) = reap(child) {
-        tracing::debug!(error = %cleanup, "the child could not be cleaned up");
+    match reap(child) {
+        Ok(_) => CommandError::Io { source },
+        Err(cleanup) => report_cleanup_failure(&source, cleanup),
     }
-    CommandError::Io { source }
+}
+
+/// Report a cleanup failure in place of the process-management error.
+///
+/// Cleanup failing means the child may still be running, which is more
+/// consequential than the original failure, so the caller receives the
+/// cleanup error rather than a message that hides it.
+fn report_cleanup_failure(original: &io::Error, cleanup: CommandError) -> CommandError {
+    tracing::error!(
+        error = %cleanup,
+        original = %original,
+        "the child could not be terminated or reaped"
+    );
+    cleanup
 }
 
 /// Wait for the child, killing it on overflow or deadline.

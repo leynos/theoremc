@@ -386,3 +386,33 @@ fn a_relative_start_directory_resolves_an_explicit_manifest() -> Result<()> {
     assert_eq!(resolved.workspace_root(), fixture.root());
     Ok(())
 }
+
+#[test]
+fn a_name_with_a_combining_mark_round_trips_through_specs() -> Result<()> {
+    let fixture = WorkspaceFixture::combining_name()?;
+    let name = "cafe\u{0301}";
+
+    let by_name = select(&fixture, SelectionRequest::Packages(specs(&[name])?))?;
+    assert_eq!(selected_names(&by_name), [name]);
+
+    let versioned = format!("{name}@0.1.0");
+    let by_version = select(&fixture, SelectionRequest::Packages(specs(&[&versioned])?))?;
+    assert_eq!(selected_names(&by_version), [name]);
+
+    let id = by_name
+        .selection()
+        .members()
+        .first()
+        .context("the selection is non-empty")?
+        .id()
+        .as_str()
+        .to_owned();
+    let by_id = select(
+        &fixture,
+        SelectionRequest::Packages(vec![
+            PackageSpec::parse(&id).context("the Cargo identifier must parse")?,
+        ]),
+    )?;
+    assert_eq!(selected_names(&by_id), [name]);
+    Ok(())
+}
