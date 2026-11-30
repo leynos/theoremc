@@ -41,6 +41,7 @@ mod error;
 mod identity;
 mod metadata;
 mod metadata_error;
+mod metadata_load;
 mod model;
 mod partial_version;
 mod selection;
@@ -54,6 +55,7 @@ pub use error::{
     AmbiguousSelection, MetadataError, MetadataFailure, ResolutionError, SelectionError, SpecFlag,
     UnknownPackage, UnknownPackageParts,
 };
+pub use metadata_load::MetadataLoad;
 pub use model::{
     ManifestAnchor, PackageId, PackageName, SnapshotError, WorkspaceMember, WorkspaceSnapshot,
 };
@@ -147,10 +149,13 @@ pub struct ResolvedSelection {
 
 impl ResolvedSelection {
     /// Build a resolved selection from its parts.
-    fn new(snapshot: WorkspaceSnapshot, selection: PackageSelection) -> Self {
+    fn new(
+        snapshot: WorkspaceSnapshot,
+        selection: PackageSelection,
+        stderr_truncated: bool,
+        stderr_bytes_seen: u64,
+    ) -> Self {
         let workspace_root = snapshot.root().to_path_buf();
-        let stderr_truncated = snapshot.stderr_truncated();
-        let stderr_bytes_seen = snapshot.stderr_bytes_seen();
         Self {
             snapshot,
             selection,
@@ -245,12 +250,21 @@ pub fn resolve_selection<R: CommandRunner>(
     let mut members = 0;
     let mut selected = 0;
     let result = match source.load(&input.anchor) {
-        Ok(snapshot) => {
+        Ok(MetadataLoad {
+            snapshot,
+            stderr_truncated,
+            stderr_bytes_seen,
+        }) => {
             members = count(snapshot.members().len());
             match select(&snapshot, &input.request) {
                 Ok(selection) => {
                     selected = count(selection.members().len());
-                    Ok(ResolvedSelection::new(snapshot, selection))
+                    Ok(ResolvedSelection::new(
+                        snapshot,
+                        selection,
+                        stderr_truncated,
+                        stderr_bytes_seen,
+                    ))
                 }
                 Err(error) => Err(ResolutionError::from(error)),
             }

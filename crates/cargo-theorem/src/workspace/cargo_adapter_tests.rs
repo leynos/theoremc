@@ -19,9 +19,9 @@ use theoremc_runner::{
     ProcessExit, StreamLimit,
 };
 
-use crate::workspace::cargo_adapter::{CargoMetadataSource, CargoProgram};
+use crate::workspace::cargo_adapter::{CargoMetadataSource, CargoProgram, MetadataLoad};
 use crate::workspace::error::MetadataError;
-use crate::workspace::model::{ManifestAnchor, WorkspaceSnapshot};
+use crate::workspace::model::ManifestAnchor;
 
 /// A virtual-workspace metadata document with four members.
 const VIRTUAL: &str = include_str!("../../tests/data/metadata/virtual_workspace.json");
@@ -129,10 +129,7 @@ fn load_with(
     script: Script,
     anchor: &ManifestAnchor,
     env: &dyn EnvSource,
-) -> (
-    Result<WorkspaceSnapshot, MetadataError>,
-    Option<CommandSpec>,
-) {
+) -> (Result<MetadataLoad, MetadataError>, Option<CommandSpec>) {
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let runner = RecordingRunner {
         recorded: Arc::clone(&recorded),
@@ -310,11 +307,13 @@ fn an_unreadable_manifest_preserves_the_filesystem_error() {
     );
     assert_eq!(
         error.diagnostic().code,
-        crate::diagnostic::DiagnosticCode::ManifestUnreadable
+        crate::diagnostic::DiagnosticCode::ManifestUnreadable,
+        "the diagnostic must report manifest.unreadable"
     );
     assert_eq!(
         error.diagnostic().code.class(),
-        crate::diagnostic::ExitClass::ProjectState
+        crate::diagnostic::ExitClass::ProjectState,
+        "an unreadable manifest is a project-state failure"
     );
     assert!(spec.is_none(), "the manifest check must run before Cargo");
 }

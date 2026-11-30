@@ -24,7 +24,8 @@ use theoremc_runner::{CommandError, CommandRunner, CommandSpec, ProcessExit, Str
 
 use super::error::{MetadataError, MetadataFailure};
 use super::metadata::snapshot_from_metadata;
-use super::model::{ManifestAnchor, WorkspaceSnapshot};
+use super::metadata_load::MetadataLoad;
+use super::model::ManifestAnchor;
 
 /// Deadline for the metadata child.
 const METADATA_DEADLINE: Duration = Duration::from_secs(30);
@@ -199,7 +200,7 @@ impl<R: CommandRunner> CargoMetadataSource<R> {
     ///     Err(MetadataError::CargoTimedOut { .. })
     /// ));
     /// ```
-    pub fn load(&self, anchor: &ManifestAnchor) -> Result<WorkspaceSnapshot, MetadataError> {
+    pub fn load(&self, anchor: &ManifestAnchor) -> Result<MetadataLoad, MetadataError> {
         let manifest = validate_manifest(anchor)?;
         let spec = metadata_command(anchor, manifest.as_deref(), &self.program);
         let output = self
@@ -217,8 +218,11 @@ impl<R: CommandRunner> CargoMetadataSource<R> {
                 reason: error.to_string(),
             }
         })?;
-        snapshot_from_metadata(&metadata).map(|snapshot| {
-            snapshot.with_stderr_facts(output.stderr.truncated, output.stderr.bytes_seen)
+        let snapshot = snapshot_from_metadata(&metadata)?;
+        Ok(MetadataLoad {
+            snapshot,
+            stderr_truncated: output.stderr.truncated,
+            stderr_bytes_seen: output.stderr.bytes_seen,
         })
     }
 

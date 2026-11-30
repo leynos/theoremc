@@ -46,10 +46,6 @@ pub struct WorkspaceSnapshot {
     members: Vec<WorkspaceMember>,
     /// Cargo's default members, in Cargo's order.
     default_members: Vec<PackageName>,
-    /// Whether Cargo's stderr was truncated.
-    stderr_truncated: bool,
-    /// How many stderr bytes Cargo emitted.
-    stderr_bytes_seen: u64,
 }
 
 impl WorkspaceSnapshot {
@@ -105,42 +101,7 @@ impl WorkspaceSnapshot {
             root,
             members,
             default_members,
-            stderr_truncated: false,
-            stderr_bytes_seen: 0,
         })
-    }
-
-    /// Record the stderr truncation facts of the Cargo run that produced this
-    /// snapshot.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cargo_theorem::workspace::{PackageId, PackageName, WorkspaceMember, WorkspaceSnapshot};
-    /// use camino::Utf8PathBuf;
-    /// use semver::Version;
-    ///
-    /// let member = WorkspaceMember::new(
-    ///     PackageName::new("app"),
-    ///     Version::new(0, 1, 0),
-    ///     PackageId::new("app-id"),
-    ///     Utf8PathBuf::from("/ws/app/Cargo.toml"),
-    /// );
-    /// let snapshot = WorkspaceSnapshot::new(
-    ///     Utf8PathBuf::from("/ws"),
-    ///     vec![member],
-    ///     &[PackageId::new("app-id")],
-    /// )
-    /// .expect("the snapshot parts are consistent")
-    /// .with_stderr_facts(true, 70_000);
-    /// assert!(snapshot.stderr_truncated());
-    /// assert_eq!(snapshot.stderr_bytes_seen(), 70_000);
-    /// ```
-    #[must_use]
-    pub const fn with_stderr_facts(mut self, truncated: bool, bytes_seen: u64) -> Self {
-        self.stderr_truncated = truncated;
-        self.stderr_bytes_seen = bytes_seen;
-        self
     }
 
     /// Return the workspace root Cargo reported.
@@ -225,62 +186,6 @@ impl WorkspaceSnapshot {
     #[must_use]
     pub fn default_members(&self) -> &[PackageName] {
         &self.default_members
-    }
-
-    /// Return whether Cargo's stderr was truncated.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cargo_theorem::workspace::{PackageId, PackageName, WorkspaceMember, WorkspaceSnapshot};
-    /// use camino::Utf8PathBuf;
-    /// use semver::Version;
-    ///
-    /// let member = WorkspaceMember::new(
-    ///     PackageName::new("app"),
-    ///     Version::new(0, 1, 0),
-    ///     PackageId::new("app-id"),
-    ///     Utf8PathBuf::from("/ws/app/Cargo.toml"),
-    /// );
-    /// let snapshot = WorkspaceSnapshot::new(
-    ///     Utf8PathBuf::from("/ws"),
-    ///     vec![member],
-    ///     &[PackageId::new("app-id")],
-    /// )
-    /// .expect("the snapshot parts are consistent");
-    /// assert!(!snapshot.stderr_truncated());
-    /// ```
-    #[must_use]
-    pub const fn stderr_truncated(&self) -> bool {
-        self.stderr_truncated
-    }
-
-    /// Return how many stderr bytes Cargo emitted, before truncation.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cargo_theorem::workspace::{PackageId, PackageName, WorkspaceMember, WorkspaceSnapshot};
-    /// use camino::Utf8PathBuf;
-    /// use semver::Version;
-    ///
-    /// let member = WorkspaceMember::new(
-    ///     PackageName::new("app"),
-    ///     Version::new(0, 1, 0),
-    ///     PackageId::new("app-id"),
-    ///     Utf8PathBuf::from("/ws/app/Cargo.toml"),
-    /// );
-    /// let snapshot = WorkspaceSnapshot::new(
-    ///     Utf8PathBuf::from("/ws"),
-    ///     vec![member],
-    ///     &[PackageId::new("app-id")],
-    /// )
-    /// .expect("the snapshot parts are consistent");
-    /// assert_eq!(snapshot.stderr_bytes_seen(), 0);
-    /// ```
-    #[must_use]
-    pub const fn stderr_bytes_seen(&self) -> u64 {
-        self.stderr_bytes_seen
     }
 
     /// Find a member by its exact name.

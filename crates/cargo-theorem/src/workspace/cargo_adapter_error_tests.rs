@@ -95,16 +95,16 @@ fn runner_failures_map_to_their_diagnostic_codes(
 }
 
 #[test]
-fn stderr_truncation_facts_are_kept_on_the_snapshot() {
+fn stderr_truncation_facts_are_kept_on_the_load() {
     let mut output = metadata_output(VIRTUAL);
     output.stderr = CapturedStream::new(vec![b'x'; 64], 70_000, 64);
     assert!(output.stderr.truncated, "the fixture must be truncated");
 
     let (result, _) = load_with(Script::Output(output), &discover(), &MapEnv::new());
-    let snapshot = result.expect("the fixture document is valid");
+    let load = result.expect("the fixture document is valid");
 
-    assert!(snapshot.stderr_truncated());
-    assert_eq!(snapshot.stderr_bytes_seen(), 70_000);
+    assert!(load.stderr_truncated, "the load must report truncation");
+    assert_eq!(load.stderr_bytes_seen, 70_000);
 }
 
 #[test]
