@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (reconciled 2026-12-01 against `main` at `5367a19`; five
-maintainer questions open; awaiting user approval)
+Status: DRAFT (approval-readiness pass complete; reconciled against `main` at
+`5367a19`; awaiting user approval)
 
 Branch: `4-4-1-backend-provider-contract`
 
@@ -14,282 +14,165 @@ Roadmap item: `4.4.1` in `docs/roadmap.md`.
 
 ## Purpose / big picture
 
-Theoremc will eventually install, check, and run proof backends (Kani today,
-Verus next) through `cargo theorem backend ...` and `cargo theorem run`. Today
-the repository has no code that talks to a proof backend: Kani is installed by
-the Python tool `rust-prover-tools`, and the only subprocess code in the
-workspace is a test-only deadline helper, `src/arg_lowering_rustc_deadline.rs`.
+Theoremc will install, check, and run proof backends (Kani today, Verus next)
+through `cargo theorem backend ...` and `cargo theorem run`. Roadmap task 4.2.1
+(pull request [#257], merged as `5367a19`) created `crates/theoremc-runner`:
+one bounded command runner, `SystemCommandRunner`, which the `cargo metadata`
+adapter already uses. Nothing yet describes a proof backend, and the runner
+cannot yet carry protected inputs or retain both ends of a long backend log.
 
-This task creates the seam every later backend task plugs into. It extends the
-`crates/theoremc-runner` crate that roadmap task 4.2.1 introduces (pull request
-[#257], which adds `CommandRunner`, `SystemCommandRunner`, `CommandSpec`,
-`StreamLimit`, and `CapturedStream` for `cargo metadata`). After this task
-lands, that crate also provides:
+This task, 4.4.1, adds the contract that every later backend task plugs into,
+on top of that runner, without changing any behaviour the runner already
+guarantees. When it is complete:
 
-1. A *backend provider contract*: Rust traits through which a backend
-   describes itself, discovers an installation, resolves a release, plans an
-   installation and its post-install preparation, checks its health, plans a
-   run as an argument vector, parses a run's output into per-target proof
-   outcomes, and plans and parses a counterexample replay. A *provider* is the
-   backend-specific implementation of those traits (for example, the Kani
-   provider that roadmap task 4.4.4 will write).
-2. A *command runner port*: one injected `CommandRunner` trait that is the only
-   way provider-driven code starts a process. It owns timeouts, cancellation,
-   bounded capture of standard output and standard error, and delivery of
-   protected (secret) inputs through a channel that is never part of the
-   argument vector. A shell command string cannot be expressed in its types.
-3. Bounded "bookend" capture in the existing production adapter,
-   `SystemCommandRunner`: separate stdout and stderr captures that each keep
-   the start and the end of the stream with truncation metadata, through one
-   proved capture-accounting kernel. Later milestones extend the same adapter
-   with cancellation, a dedicated process group, and non-reaping supervision.
-4. Test doubles behind a `test-support` feature: a `ScriptedCommandRunner`
-   that records every command and replays scripted outcomes, a `FakeBackend`
-   provider that exercises every capability through it, and a reusable fake
-   executable whose behaviour is selected by its arguments.
+1. Backend output capture is bounded at both ends. A new
+   `OverflowPolicy::Bookend` keeps the first and last bytes of each stream,
+   with separate stdout and stderr captures that record `bytes_seen`,
+   `bytes_retained`, `limit_bytes`, `truncated`, and where the head ends. One
+   capture-accounting kernel, proved with Verus, serves all three overflow
+   policies.
+2. Commands can declare protected (secret) inputs. A request binds each
+   declaration to exactly one value in a protected-input channel, and rejects
+   missing, extra, duplicate, or unsupported references before any process is
+   created. The binding kernel is proved with Verus. The production runner
+   still delivers nothing to a child: it refuses an otherwise valid request
+   that declares a protected input, with a distinct error, until roadmap 4.4.2
+   adds stdin delivery.
+3. `CommandRunner::run` takes a `CommandRequest` (the spec, an optional
+   protected-input channel, and an optional cancellation signal), and every
+   existing caller is migrated in the same change, as ADR-0014 anticipated.
+   Both runners refuse a request whose cancellation signal is already raised.
+   Cancelling a running child is roadmap 4.4.2.
+4. A backend provider contract: traits through which a backend describes its
+   capabilities, discovers an installation, resolves a release, plans
+   installation and post-install preparation, checks its health, plans runs and
+   replays as argument vectors, and parses their output into per-target proof
+   outcomes that use ADR-0007's statuses.
+5. Test doubles behind a `test-support` feature: `ScriptedCommandRunner`, which
+   applies the same request validation as the production runner, and
+   `FakeBackend`, which exercises every capability through it without reading
+   any process-global state.
 
-A caller in a later task will write code like this:
+A later caller (roadmap 4.4.3 onwards) will write:
 
 ```rust,ignore
-let probe = ProbeContext::new(&planning, &runner).with_cancellation(&cancel);
-let installation = provider.lifecycle().discover(&probe, &discovery_request)?;
+let probe = ProbeContext::new(&planning, &runner);
+let installation = provider.lifecycle().discover(&probe, &DiscoveryRequest::default())?;
 let health = provider.lifecycle().check(&probe, &installation)?;
-let execution = provider.execution().ok_or(BackendError::unsupported(...))?;
+let execution = provider.execution().ok_or(BackendError::unsupported(Capability::ProofFileExecution))?;
 let plan = execution.plan_run(&planning, &installation, &run_request)?;
-let output = runner.run(&CommandRequest::new(&plan.command).with_inputs(&channel))?;
-let result = execution.parse_run(&run_request, &output)?;
+validate_run_plan(&plan)?;
+let result = match runner.run(&CommandRequest::new(&plan.command)) {
+    Ok(output) => execution.parse_run(&run_request, &output)?,
+    Err(error) => interpret_runner_failure(&run_request, &error)?,
+};
 ```
 
-Observable success: running
-`cargo nextest run -p theoremc-runner --all-features` passes, including the
-behavioural scenario "a fake provider exercises every capability without
-process-global state", a runner-contract suite that both runners satisfy,
-process-adapter tests that stop timed-out or cancelled process trees within a
-documented bound, and tests showing that argument vectors arrive byte for byte
-and secrets never appear in rendered or serialized output. `make verus`
-verifies the two contractual kernels, and a test in the required gate fails if
-either production kernel drifts from its verified mirror.
+Observable success for 4.4.1:
 
-The subprocess-output contract carries one application-facing promise that this
-plan owns but cannot exercise itself: roadmap 4.1.4's "subprocess output cannot
-leak beside a JSON document". This plan adds no command-line caller of the
-runner, so the regression test that proves that promise with a real child lands
-in the integration pull request of the first command that runs a child behind
-the JSON emitter, roadmap task 4.2.4 (`check`). `EP-H1` specifies that test,
-and the roadmap records the handoff.
+- `cargo nextest run -p theoremc-runner --all-features` passes. It includes the
+  behavioural scenario "A fake provider exercises every capability without
+  process-global state", the runner-contract suite run against both runners,
+  and a real child, run through `SystemCommandRunner`, whose stdout and stderr
+  markers come back in the right captures with exact truncation metadata.
+- `make verus` verifies the capture-accounting and binding kernels with no
+  `assume`, `admit`, or trusted body, and `verus_mirror` fails in `make test`
+  if a production kernel drifts from its mirror.
+- Every existing runner and `cargo-theorem` test from 4.2.1 passes unchanged,
+  apart from the mechanical `CommandRequest` migration of test doubles, so
+  guarantees `G1` to `G13` (see `Context and orientation`) hold.
+- `make check-fmt`, `make lint`, `make test`, `make markdownlint`,
+  `make nixie`, and `make spelling` pass.
 
-No user-visible command changes in this task. `cargo theorem` gains no new
-subcommand (`backend` commands arrive in 4.4.3), so the users' guides need no
-behavioural update; `EP-M6` records this explicitly.
+No user-visible command changes. `cargo theorem` gains no subcommand (backend
+commands arrive in 4.4.3), so the users' guides need no behavioural update.
 
-## Reconciliation against the merged 4.2.1 runner
+The application-facing proof of roadmap 4.1.4's promise that subprocess output
+cannot leak beside a JSON document needs a command that runs a child behind the
+JSON emitter. No such command exists until roadmap 4.2.4. This plan therefore
+specifies that regression test (`EP-H1`) and records the handoff in the
+roadmap; its passing is 4.2.4's acceptance, not 4.4.1's.
 
-This section is authoritative where earlier sections disagree with it. It was
-written on 2026-12-01 against these exact revisions:
+## Scope
 
-- `main` at `5367a198fbb4ee45f9a7326bf71a1ed5c1816114`, the squash merge of
-  [#257] (roadmap 4.2.1, final head `a8450eeb9a7e87800912b7a464a82e42e5045736`,
-  merged 2026-12-01T14:09:20Z). This plan's branch is rebased onto it.
-- [#260] (roadmap 4.1.4, draft) at `dd7a304ddb4436fe88a0799632b6cf0b0e173ff4`.
-  Its plan predates the #257 merge (see `EP-H1`).
-- `cargo_metadata` 0.23.1 (`Cargo.lock`), whose `Metadata::parse` is
-  `serde_json::from_str` with no `deny_unknown_fields`.
+Delivered by 4.4.1, which also defines what completes it:
 
-### Requirement status on `main`
+- `EP-M0`: feasibility probes for the Verus toolchain and the shared CI action.
+- `EP-M1`: bookend capture, the capture-accounting kernel and its Verus proof,
+  the Verus on-ramp, and the real-child stream test.
+- `EP-M2`: protected-input declarations, the channel, the binding kernel and
+  its Verus proof, cancellation signal type, `CommandRequest` and its
+  validation, the interim refusal of delivery in `SystemCommandRunner`, and
+  migration of every runner caller.
+- `EP-M3`: the provider traits, contexts, descriptors, request and outcome
+  types, `validate_provider`, `validate_run_plan`, `InstallPlan::validate`, and
+  `interpret_runner_failure`.
+- `EP-M4`: `ScriptedCommandRunner`, `FakeBackend`, the runner-contract suite
+  over both runners, the argument-vector property test, the no-global-state
+  fitness test, and the behavioural success scenario.
+- `EP-M6`: ADR-0016, design §12.1, the developers' guide, the repository layout
+  and contents, the `EP-H1` re-check against [#260], and the roadmap tick.
 
-| Requirement               | Status on `main`          | Evidence                                                                                    | Remaining work                                                                                                                     |
-| ------------------------- | ------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `REQ-argv-only`           | Satisfied                 | `CommandSpec` holds `program` and `argv: Vec<OsString>`; `system.rs` spawns without a shell | Providers build UTF-8 arguments (`EP-M3`)                                                                                          |
-| `REQ-library-boundary`    | Satisfied                 | Runner depends on `thiserror`, `tracing`, `wait-timeout` only (ADR-0014 "Placement")        | Keep: `EP-M1` dependency fitness test                                                                                              |
-| `REQ-native-status`       | Partial                   | `ProcessExit::{Code, Signal}`; `TimedOut` is an error that discards the status              | Timed-out and cancelled runs keep native status (roadmap 4.4.2, supersedes `G6`)                                                   |
-| `REQ-bounded`             | Partial                   | `CapturedStream` records the four fields; `Fail` and `Truncate` only; no 16 MiB ceiling     | Bookend policy, ceiling, proved kernel (`EP-M1`)                                                                                   |
-| `REQ-one-runner`          | Partial                   | One runner with a deadline and capture; no cancellation; no shared test double              | Cancellation (`EP-M2` types, roadmap 4.4.2 behaviour); shared doubles (`EP-M4`)                                                    |
-| `REQ-owned-termination`   | Partial                   | Direct child killed and reaped within deadline + 2.5 s (ADR-0015); no process group         | Own process group, grace, non-reaping waits (roadmap 4.4.2)                                                                        |
-| `REQ-protected`           | Missing                   | `CommandSpec` has no protected inputs; stdin is always null                                 | Binding and validation (`EP-M2`); stdin delivery in roadmap 4.4.2, with `SystemCommandRunner` refusing delivery until then (`D31`) |
-| `REQ-no-global`           | Partial                   | Spec carries explicit env overrides, but the child inherits the parent environment          | Fake provider (`EP-M4`); environment policy is a maintainer question (Q2)                                                          |
-| `REQ-capabilities`        | Missing                   | No provider traits                                                                          | `EP-M3`                                                                                                                            |
-| `REQ-separation`          | Missing                   | No provider traits                                                                          | `EP-M3`                                                                                                                            |
-| `REQ-capability-declared` | Missing                   | No descriptors                                                                              | `EP-M3`                                                                                                                            |
-| `REQ-evidence-status`     | Missing                   | No outcome types                                                                            | `EP-M3`                                                                                                                            |
-| `REQ-supply-chain`        | Missing                   | No install plans                                                                            | `EP-M3`                                                                                                                            |
-| `REQ-json-isolation`      | Missing (structural only) | No command runs a child; #260's D5 plans a structural fence                                 | `EP-H1`, landing with 4.2.4; maintainer question Q1                                                                                |
+Carried forward to roadmap 4.4.2 (approved by the maintainer, specified in
+`Carried forward to roadmap 4.4.2`, not acceptance criteria of 4.4.1):
+process-group ownership, cancellation of running children, non-reaping
+supervision, the single-thread poll loop, stdin delivery of protected inputs,
+timeouts and cancellations as data, a cleared child environment with absolute
+programs, the fake-tool executable, and removal of `wait-timeout`.
 
-*Table: Requirement status against `main` at `5367a19`.*
+Handed off to roadmap 4.2.4 (or 4.2.3 if it lands first): committing and
+passing the JSON stream-isolation regression test specified in `EP-H1`.
 
-### Guarantees inherited from 4.2.1
-
-Every intermediate milestone preserves these, unless an ADR-0016 amendment that
-the maintainer has approved supersedes one explicitly. The plan proposes
-supersessions only in roadmap 4.4.2, and each is listed there.
-
-- `G1`: argument vector only; no shell (ADR-0014 technical requirements).
-- `G2`: the child's stdin is null.
-- `G3`: `CommandSpec::env` overrides are added to the inherited parent
-  environment; nothing is cleared.
-- `G4`: `Fail` retains the prefix and the run fails with
-  `StdoutLimitExceeded` or `StderrLimitExceeded`, returning no output.
-- `G5`: `Truncate` retains the most recent bytes and never fails.
-- `G6`: a deadline expiry returns `CommandError::TimedOut` with no output.
-- `G7`: the direct child is killed and reaped. A refused signal or failed
-  reap is `CommandError::Cleanup`. `run` returns within the deadline plus the 2
-  s pipe grace plus 1 s (ADR-0015).
-- `G8`: pipes still held open 2 s after the child exits give
-  `CommandError::StreamsHeldOpen`, and the reader threads are detached.
-- `G9`: native exits are `ProcessExit::Code` or `ProcessExit::Signal`.
-- `G10`: the `process.run` span records only bounded fields (program file
-  name, exit code, elapsed time, stdout byte count, stderr truncation,
-  outcome), never paths or command text.
-- `G11`: `CommandSpec::new` defaults (16 MiB `Fail` stdout, 64 KiB `Truncate`
-  stderr, 30 s deadline) and the `with_*` builder.
-- `G12`: a bare program name, such as the adapter's `cargo` fallback, is
-  resolved through the inherited `PATH`.
-- `G13`: the trait is `CommandRunner::run(&CommandSpec)`. ADR-0014's
-  Consequences already anticipate 4.4.1 changing this signature and updating
-  every caller in the same change, so `EP-M2` does that without a supersession.
-
-`EP-M1` is additive and preserves `G1` to `G13`. Under `Fail`, the kernel
-retains up to the limit in the chunk that crosses it, where #257 dropped that
-chunk. The difference is unobservable, because `G4` returns no output on
-overflow.
-
-### Callers that later milestones must migrate
-
-These are all on `main`:
-
-- `crates/cargo-theorem/src/workspace/cargo_adapter.rs`, through
-  `CargoMetadataSource::load` (`runner.run(&spec)`), `map_command_error` (it
-  matches every `CommandError` variant and has a `_` arm), `check_exit`, and
-  `metadata_command`.
-- `crates/cargo-theorem/src/workspace/mod.rs`, through `resolve_selection`
-  and its doc example.
-- The test doubles that implement `CommandRunner`:
-  - `RecordingRunner` in
-    `crates/cargo-theorem/src/workspace/cargo_adapter_tests.rs`;
-  - `FixtureRunner` in `crates/cargo-theorem/src/workspace/span_tests.rs`;
-  - `PinnedToolchainRunner` in
-    `crates/cargo-theorem/tests/workspace_resolution/rustup.rs`;
-  - `Never` in the doc example in `crates/theoremc-runner/src/lib.rs`;
-  - the doc examples in `cargo_adapter.rs`.
-- `crates/cargo-theorem/tests/common/workspace_fixture.rs`, which constructs
-  `SystemCommandRunner`.
-- Every construction goes through `CommandSpec::new`, `CommandOutput::new`, or
-  `CapturedStream::new`, because the types are `#[non_exhaustive]`. Additive
-  fields therefore migrate nobody; signature changes migrate all of the above.
-
-### Interfaces and module layout, reconciled
-
-- Keep #257's flat modules (`spec.rs`, `output.rs`, `error.rs`, `stream.rs`,
-  `system.rs`) and add files beside them: `capture.rs` (`EP-M1`); `request.rs`,
-  `protected.rs`, `binding_kernel.rs`, `cancel.rs` (`EP-M2`); `backend/`
-  (`EP-M3`); `test_support/` and the fake-tool shim (`EP-M4`). roadmap 4.4.2
-  restructures `system.rs` and `stream.rs` only when its changes would push a
-  file past 400 lines, and keeps the `SystemCommandRunner` name.
-- Keep `CommandSpec`'s field types (`PathBuf`, `OsString`) and builder.
-  UTF-8 and absolute-path rules apply where providers construct specs
-  (`EP-M3`), not to every runner caller.
-- Keep `CommandError`'s variants. `EP-M2` adds `ProtectedInput`,
-  `UnsupportedDelivery`, and `CancelledBeforeStart`. roadmap 4.4.2 replaces
-  `TimedOut` only through the approved `G6` supersession.
-- `CapturedStream` keeps its public fields. `EP-M1` adds `head_bytes`,
-  `from_bookends`, `head()`, and `tail()`.
-- The `process.run` span (`G10`) already exists. `D10` is reconciled below:
-  new fields are added to that span only, and no metrics.
-
-### Verification obligations, reconciled
-
-- #257 has a `Truncate` property test and no `Fail` property test. `EP-M1`'s
-  kernel proof and oracle tests now cover all three policies, and the existing
-  `truncation_keeps_the_final_bytes` property stays as a regression check.
-- ADR-0014 states "No Verus proof and no Kani harness is added". ADR-0016
-  records that 4.4.1 introduces the first Verus proof, for the capture kernel.
-- #257's fifteen `system_tests.rs` cases and three `span_tests.rs` cases are
-  regression evidence for `G1` to `G10`. They stay green, unchanged, through
-  `EP-M4`. roadmap 4.4.2 updates only the cases whose guarantee an approved
-  supersession changes (for example, `a_deadline_kills_and_reaps_the_child`
-  under `G6`).
-- `rstest` is a dev-dependency of the runner, but #257 does not use it.
-  Earlier sections' `rstest` tables remain the plan.
-
-### JSON stream-isolation handoff, reconciled with #260 and the parser
-
-- The program seam is the injected `CARGO` variable
-  (`CargoProgram::from_env`). There is no stub `cargo` on `PATH`. The
-  end-to-end test sets `CARGO` on the child `cargo-theorem` process's
-  environment, which falls under the AGENTS.md subprocess exemption.
-- The stub's stdout is valid metadata input: the `virtual_workspace.json`
-  fixture, rewritten to a temporary workspace with real member manifests, and
-  with the stdout marker placed inside its top-level `metadata` object (which
-  `cargo_metadata` keeps as `workspace_metadata`, and which the snapshot
-  translation drops). A bare marker outside the document would make
-  `serde_json::from_str` reject the trailing bytes, so it is not used.
-- On success the adapter discards stderr, apart from `stderr_bytes_seen` and
-  `stderr_truncated`. The capture-side assertion is therefore made by the
-  in-process companion test, and by the end-to-end test only as "absent from
-  the transcript".
-- On failure, the merged adapter copies the last 4 KiB of the child's stderr
-  into the diagnostic's `arguments.stderr_excerpt` (`WorkspaceMetadataFailed`).
-  A stderr marker therefore reaches the CLI's stderr inside the single JSON
-  diagnostic. This conflicts with "markers stay out of the CLI transcript" and
-  is maintainer question Q1.
-- [#260]'s plan was written before #257 merged. It claims ADR-0014 (now
-  ADR-0017, per `D24`), and it proposes `ExitClass`, `DiagnosticCode`, and
-  `Diagnostic` types that `crates/cargo-theorem/src/diagnostic.rs` already
-  provides on `main`. `EP-H1` therefore names envelope behaviour (fields,
-  streams, exit classes), not #260's planned type names, and is re-checked when
-  #260 rebases.
+Out of scope for every 4.4 task named above: `theoremc.toml` intent,
+`theoremc.lock`, the backend cache, `BackendRegistry`, and `backend` commands
+(4.4.3); Kani and Verus providers (4.4.4, 4.4.5); `backend run` (4.4.6); run
+records and file-backed sinks (6.x); metrics (4.5.4).
 
 ## Constraints
 
 - Implementation begins only after the user explicitly approves this plan.
-- Preserve the runner contract that 4.2.1 delivers (the runner sections of
-  its ADR-0014 and its ADR-0015 cleanup guarantee): `Fail` keeps the prefix and
-  fails the run on overflow, `Truncate` keeps the most recent bytes, and
-  existing callers in `crates/cargo-theorem/src/workspace/` keep compiling.
-  [#257] merged as `5367a19`; implementation branches start from `main`.
-- The `crates/theoremc-runner` crate must not depend on `cargo-theorem`,
-  Clap, `ortho_config`, `cargo-orthohelp`, terminal rendering, or any
-  process-global configuration (cargo-theorem-cli-design.md §5; the
-  `cargo theorem` application-boundary section, §3.8, of
-  `docs/developers-guide.md`).
-- No production code in `theoremc-runner` may read the process environment
-  (already denied by `clippy.toml`), change or read the current directory, rely
-  on `PATH` lookup by the operating system, or use `static` mutable state,
-  `thread_local!`, global registries, or process-wide signal handlers.
-  Environment values reach providers only as an injected `EnvironmentSnapshot`
-  value.
-- `std::process` may appear only in `crates/theoremc-runner/src/process/` and
-  in the fake-tool sources; providers never start processes themselves.
-- Providers construct UTF-8 argument vectors only. No API may accept a whole
-  command line as one string, and production code never invokes `sh -c` or
-  another shell. Tests may launch `/bin/sh` as an ordinary argv program only to
-  set a signal disposition the fake tool cannot set without `unsafe` (see
-  `D18`).
-- Protected inputs never enter argv, the child environment, `Debug` output,
-  `Display` output, serde serialization, error messages, or test snapshots
-  (cargo-theorem-cli-design.md §§11.3, 16).
-- Captured stdout and stderr are each bounded by at most 16 MiB retained bytes,
-  configurable only downwards (cargo-theorem-cli-design.md §8.6).
-- `unsafe_code` is forbidden workspace-wide, including in binary targets.
-  Process-group signalling, non-reaping waits, polling, and non-blocking pipes
-  use safe `rustix` APIs.
-- The process adapter is Unix-only (`#[cfg(unix)]`), matching the Linux-only
-  CI. If Windows support becomes a requirement, stop and escalate.
-- Every file stays below 400 lines (AGENTS.md); Clippy thresholds from
-  `clippy.toml` apply (`too-many-arguments-threshold = 4`,
-  `too-many-lines-threshold = 70`, `cognitive-complexity-threshold = 9`).
-- Every module starts with `//!`; every public item has `///` docs with an
-  example where meaningful; lints are silenced only with item-scoped
-  `#[expect(..., reason = ...)]`.
-- Out of scope: `theoremc.toml` backend intent, `theoremc.lock`, the backend
-  cache and its locks, `BackendRegistry` and `backend list`/`get` (all 4.4.3),
-  executing install plans (4.4.3), Kani and Verus providers (4.4.4, 4.4.5), run
-  records and the ledger (6.x), file-backed output sinks (6.x), tracing spans
-  and metrics (4.5.4).
-- Do not modify completed ExecPlans under `docs/execplans/`.
-- Marking the 4.4.1 checkbox is a non-structural roadmap edit; structural
-  roadmap edits would need `mapsplice` (`docs/developers-guide.md` §3.9).
-- Verus files contain no `assume`, `admit`, `#[verifier::external_body]`, or
-  other trusted bodies on proved items.
+- Guarantees `G1` to `G13` of the merged 4.2.1 runner hold at every commit of
+  4.4.1. The only interface change to existing items is the
+  `CommandRunner::run` signature migration (`G13`), with every caller updated
+  in the same commit and no compatibility shim. ADR-0014 anticipated it.
+- `crates/theoremc-runner` must not depend on `cargo-theorem`, Clap,
+  `ortho_config`, `cargo-orthohelp`, or terminal rendering (design §5; ADR-0014
+  "Placement").
+- No code in `crates/theoremc-runner/src` reads or mutates the process
+  environment, reads or changes the current directory, or holds `static mut`,
+  `thread_local!`, `OnceLock`, or `LazyLock` state. Providers and fakes receive
+  environment values only through an injected `EnvironmentSnapshot`. The child
+  process still inherits its parent's environment (`G3`) until roadmap 4.4.2.
+- `std::process::Command` is constructed only in
+  `crates/theoremc-runner/src/system.rs` (true on `main`). Code under
+  `src/backend/` and `src/test_support/` never names `std::process` or
+  `crate::system`. `output.rs` keeps its existing use of
+  `std::process::ExitStatus`.
+- Commands are argument vectors. No new API accepts a whole command line as one
+  string, and production code never invokes a shell. Tests may use `/bin/sh`
+  scripts as test children, as [#257]'s `system_tests.rs` does.
+- Protected values never appear in a command's argv or environment, in the
+  `Debug` or `Display` rendering of any type this crate defines, in error text,
+  in the `process.run` span, or in snapshots. The runner cannot stop a child
+  from echoing an input it received into its own output; see
+  `INV-secret-silent` and `AXIOM-child-echo`.
+- Providers plan commands with absolute UTF-8 program paths and UTF-8
+  arguments, and their limits do not exceed `MAX_RETAINED_BYTES` (`D32`). The
+  runner itself keeps accepting bare program names and `OsString` arguments
+  (`G12`, `G1`).
+- `unsafe_code` stays forbidden. Platform support does not change: types and
+  tests that are Unix-only on `main` stay Unix-only, and nothing becomes
+  Unix-only.
+- Every file stays below 400 lines; `clippy.toml` thresholds apply (four
+  arguments, 70 lines, cognitive complexity 9). Every module starts with `//!`;
+  every public item has `///` documentation with an example where meaningful;
+  lints are silenced only with item-scoped `#[expect(..., reason = ...)]`.
+- Verus files contain no `assume`, `admit`, or `#[verifier::external_body]` on
+  proved items.
+- Completed ExecPlans are not modified. Marking the 4.4.1 checkbox is a
+  non-structural roadmap edit; structural roadmap edits use `mapsplice`
+  semantics.
+- The ADR for this task is ADR-0016; [#260] uses ADR-0017 (`D24`).
 
 ## Tolerances (exception triggers)
 
@@ -301,126 +184,110 @@ git diff --numstat 5367a198fbb4ee45f9a7326bf71a1ed5c1816114 -- . \
   ':(exclude)docs/execplans/4-4-1-backend-provider-contract.md'
 ```
 
-Whole-file classification; each file counts in exactly one category:
+Classify whole files (`D36`):
 
-- Code: `*.rs` files (production, tests, fake tool, and Verus proofs), the
-  `Makefile`, and test data under `crates/*/tests/`.
-- Configuration: `Cargo.toml` files, `Cargo.lock`,
-  `.github/workflows/*.yml`, `.config/nextest.toml`, `.gitignore`, and
-  `tools/verus/VERSION` and `tools/verus/SHA256SUMS`.
-- Documentation: `*.md` and `*.feature` files other than this ExecPlan.
+- Code: `*.rs` files (production, tests, `test_support`, and Verus mirrors),
+  `*.feature` files, test data and `insta` snapshots, and the `Makefile`.
+- Configuration: `Cargo.toml` files, `Cargo.lock`, `.github/workflows/*.yml`,
+  `.config/nextest.toml`, `.gitignore`, `tools/verus/VERSION`, and
+  `tools/verus/SHA256SUMS`.
+- Documentation: `docs/**/*.md` except this ExecPlan, and
+  `tools/verus/README.md`.
 
-Budgets are net lines (additions minus deletions). Each category is enforced
-independently, and spare capacity in one never offsets another. The limits
-apply per pull request and cumulatively.
+Limits are net lines (additions minus deletions), per category, per pull
+request and cumulatively. Spare capacity in one category never offsets another.
 
 | Scope                     | Files | Code  | Configuration | Documentation |
 | ------------------------- | ----- | ----- | ------------- | ------------- |
-| PR A (`EP-M0`, `EP-M1`)   | 22    | 1,800 | 120           | 180           |
-| PR B (`EP-M2` to `EP-M4`) | 60    | 6,000 | 60            | 160           |
-| PR C (`EP-M6`)            | 12    | 150   | 10            | 650           |
-| Total                     | 90    | 7,950 | 190           | 950           |
+| PR A (`EP-M0`, `EP-M1`)   | 22    | 1,800 | 110           | 120           |
+| PR B (`EP-M2` to `EP-M4`) | 62    | 6,400 | 40            | 80            |
+| PR C (`EP-M6`)            | 10    | 150   | 10            | 700           |
+| Cumulative                | 94    | 8,350 | 160           | 900           |
 
-*Table: Per-pull-request and cumulative tolerances, net lines against
+*Table: Tolerances per pull request and in total, in net lines against
 `5367a19`.*
 
-- Interface: the only public API changes are the `theoremc-runner` additions
-  and migrations in `Reconciliation against the merged 4.2.1 runner` and
+- Interface: only the additions and the `CommandRunner::run` migration in
   `Interfaces and dependencies`, plus the `install-verus` and `verus` Make
-  targets. Any other crate's public API change stops work, except the caller
-  migrations listed in the reconciliation.
-- Guarantees: changing any of `G1` to `G13` without an approved ADR-0016
-  supersession stops work.
-- Dependencies: only those in `Interfaces and dependencies`.
-  - `tracing`, `tracing-subscriber` (dev), and `wait-timeout` are existing
-    runner dependencies. roadmap 4.4.2 may remove `wait-timeout`.
-  - Anything new beyond the listed additions stops work (for example
-    `process-wrap`, `tokio`, `mockall`, `mockable`, `nix`, `signal-hook`).
-- Verus: if a kernel proof still fails after five focused proof attempts, or
-  appears to need an `assume`, stop and record the open verification condition.
-  Apply the `D17` shape gate before counting.
+  targets. Changes to `cargo-theorem` are limited to the caller migrations
+  listed in `Context and orientation`.
+- Guarantees: any change to the behaviour that `G1` to `G13` describe stops
+  work.
+- Dependencies: only those in `Interfaces and dependencies` (`D34`). Anything
+  else stops work, for example `rustix`, `serde`, `process-wrap`, `tokio`,
+  `mockall`, `mockable`, `nix`, or `signal-hook`.
+- Verus: if a kernel proof still fails after five focused attempts, or appears
+  to need an `assume`, stop and record the open verification condition. Apply
+  the `D17` shape gate first.
 - Iterations: if a focused test still fails after five fix attempts, stop.
 - Time: if a milestone exceeds one working day of elapsed effort, stop.
-- Ambiguity: if the delivered surface must diverge from this plan in a way
-  that changes a method's inputs or outputs, stop and present options.
+- Ambiguity: if the delivered surface must diverge from
+  `Interfaces and dependencies` in a way that changes a method's inputs or
+  outputs, stop and present options.
 
-Budget survey and re-estimate. The work is incremental on [#257]'s crate:
-spawning, reaping, deadlines, pipe draining, `Fail`/`Truncate` retention,
-`ProcessExit`, and the span already exist (1,708 lines for the whole crate,
-including tests).
+Estimate. The work is incremental on [#257]'s runner. Spawning, reaping, the
+deadline, pipe draining, `Fail` and `Truncate` retention, `ProcessExit`, and the
+`process.run` span already exist. The estimate is calibrated on
+`docs/execplans/4-2-1-workspace-and-package-resolution.md`, which budgeted
+3,400 net code lines and delivered 9,663 (its `D20`). That overrun came from
+rustdoc examples on every public item (about 1,000 lines), exhaustive oracles,
+property and behavioural tests (about 4,500 lines), and fixtures and snapshots
+(about 1,800 lines). Measured ratios: about 2.5 test lines per production line,
+plus about 25 lines of example per public item.
 
-The estimate is calibrated on the most comparable plan,
-`docs/execplans/4-2-1-workspace-and-package-resolution.md`. It budgeted 3,400
-net code lines (1,350 production, 1,650 tests) and delivered 9,663 against 65
-files (limit 55); its `D20` records the breach. The causes were rustdoc
-examples on every public item (about 1,000 lines), exhaustive oracles, property
-and BDD tests (about 4,500 lines), fixtures and snapshots (about 1,800 lines),
-and 400-line file splits. That gives a measured ratio of about 2.5 test lines
-per production line, plus roughly 25 lines of rustdoc example per public item.
-Applying both:
+- `EP-M1`: production about 300 lines (`capture.rs`, additions to `spec.rs` and
+  `output.rs` with doctests, and a net-negative `stream.rs`). Tests about 750
+  (`capture_tests.rs`, bookend properties, `tests/bookend_capture.rs`,
+  `verus_mirror.rs`, the root `verus_makefile_contract.rs`). Verus about 350.
+  Makefile about 30. Total about 1,450 code lines; configuration about 80
+  (`verus.yml` 70, pins, ignore entry); documentation about 100
+  (`tools/verus/README.md` and the developers' guide proof section).
+- `EP-M2`: production about 650, tests about 900, Verus about 300, migration of
+  `cargo-theorem` callers and doubles about 150. Total about 2,000.
+- `EP-M3`: production about 1,400 (many small public types with examples),
+  tests about 700. Total about 2,100.
+- `EP-M4`: test support about 700, tests about 800, feature file about 90,
+  snapshots about 100. Total about 1,700.
+- `EP-M6`: about 100 code lines of doc-example adjustments, about 650
+  documentation lines (ADR-0016 about 300, design §12.1 about 150, developers'
+  guide about 150, layout, contents, and roadmap about 50).
 
-- `EP-M1`: about 300 production lines (`capture.rs`, the `spec.rs` and
-  `output.rs` additions with doctests, a net-negative `stream.rs`), about 750
-  test lines, about 350 Verus lines, and 30 Makefile lines; about 1,450 in
-  total.
-- `EP-M2`: about 650 production lines, about 900 test lines, about 300 Verus
-  lines, and about 150 lines of caller migration; about 2,000 in total.
-- `EP-M3`: about 1,400 production lines (many small public types with
-  examples) and about 700 test lines; about 2,100 in total.
-- `EP-M4`: about 700 lines of test support and about 900 test lines; about
-  1,600 in total.
-- `EP-M6`: documentation only, plus about 100 lines of code for doc-example
-  updates.
-
-That is about 7,250 code lines for 4.4.1. The limits carry about 10 %
-contingency in total, and more for PR A, where proof plumbing is least
-predictable. The supervision work (about 2,400 lines) moved to roadmap 4.4.2
-(`D29`) and is budgeted by that task's plan.
-
-The earlier figures in this plan (4,600, then 5,600) estimated a greenfield
-crate without rustdoc-example or test-ratio calibration. Both underestimated,
-and they are superseded. The maintainer answered the scale question by
-splitting the work (`D29`).
+Total: about 7,250 code lines against a limit of 8,350, which leaves about 15 %
+contingency. The higher contingency on PR A covers unpredictable proof
+plumbing. This plan's earlier greenfield estimates (4,600, then 5,600, then
+9,550 when it included the supervision work) are superseded; the supervision
+work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
 
 ## Risks
 
-- Risk: the pinned `rust-prover-tools` commit (`tools/rust-prover-tools/REF`,
-  `592558f7…`) or the shared `install-prover-tools` action may not support
-  Verus installation from `tools/verus/SHA256SUMS`. Severity: medium.
-  Likelihood: medium. Mitigation: `EP-M0` probes both; fallback is bumping the
-  REF in a separate commit (authorized), otherwise `make install-verus` in CI;
-  if neither works, stop.
-- Risk: a backend leaves a descendant holding stdout or stderr open, or a
-  descendant escapes the group with `setsid()`. Severity: high. Likelihood:
-  medium (sccache and job-server children are common under Cargo). Mitigation:
-  the supervision loop never blocks on a pipe; after the run bound it closes
-  its pipe ends and returns what it captured (`D13`).
-- Risk: process-group identifier reuse makes a late group signal hit an
-  unrelated process group. Severity: high. Likelihood: low but catastrophic on
-  a shared host. Mitigation: the leader is observed with a non-reaping `waitid`
-  and reaped only after the last group signal (`D14`).
+- Risk: the shared `install-prover-tools` action may not install Verus.
+  Severity: low. Likelihood: medium. Mitigation: `EP-M0` checks it. Otherwise
+  `verus.yml` runs `make install-verus`, which `EP-M0` has already shown works
+  locally with the pinned `rust-prover-tools` (`592558f7…`).
 - Risk: the Verus mirror drifts from production. Severity: high. Likelihood:
-  medium. Mitigation: production and mirror use the same data representation
-  and textually identical marked bodies, checked by a test in `make test`
-  (`D16`); the property and enumeration tests tie production to oracles
-  transcribed from the Verus specifications.
-- Risk: timing-based process tests flake on a loaded shared host, or leak
-  fake-tool processes when a test times out. Severity: medium. Likelihood:
-  medium. Mitigation: readiness files instead of sleeps, generous upper bounds
-  only, start-time-aware liveness checks, a dedicated nextest group, and a hard
-  lifetime plus parent-death check in every fake-tool sleeping mode.
-- Risk: the trait surface guessed now does not fit Kani or Verus (ADR-0006
-  §10 warns against freezing guessed traits). Severity: medium. Likelihood:
-  medium. Mitigation: the fake provider models the documented Kani and Verus
-  behaviours from `rust-prover-tools`, including Verus's probe-dependent
-  toolchain preparation; the crate is pre-1.0 with no external consumers, so
-  4.4.4 and 4.4.5 may change the traits together with every caller.
-- Risk: the cargo-theorem process loses `SIGINT` delivery to the backend,
-  because the child leads its own process group, and a crashed parent leaves
-  the backend running. Severity: medium. Likelihood: medium. Mitigation: the
-  contract states that the composition root (4.4.3) maps `SIGINT` and `SIGTERM`
-  to `CancellationSignal`; parent-death signalling needs `unsafe` `pre_exec`
-  and is a recorded residual risk for 6.x reconciliation.
+  medium. Mitigation: the representations are shared (`D17`), the textual
+  tripwire runs in `make test` (`D16`), and the oracle tests are transcribed
+  from the `spec fn`s.
+- Risk: the `CommandRunner::run` migration breaks a caller or doc example that
+  was missed. Severity: medium. Likelihood: low. Mitigation:
+  `Context and orientation` lists every caller and double on `main`.
+  `make lint` (rustdoc) and `make test` (doctests) compile all of them, and the
+  migration lands in one commit.
+- Risk: the provider traits do not fit Kani or Verus in 4.4.4 and 4.4.5
+  (ADR-0006 §10). Severity: medium. Likelihood: medium. Mitigation:
+  `FakeBackend` models the documented `rust-prover-tools` behaviours, including
+  Verus's probe-dependent toolchain preparation. The crate is pre-1.0 with no
+  external consumers, so later tasks may change the traits together with every
+  caller.
+- Risk: a child echoes a protected input into its captured output once 4.4.2
+  delivers secrets. Severity: medium. Likelihood: low for Kani and Verus.
+  Mitigation: in 4.4.1 the production runner delivers nothing (`D31`).
+  `AXIOM-child-echo` records that captures are untrusted, possibly sensitive
+  data that the runner never logs, and 4.4.2 and later tasks own any redaction
+  before persistence.
+- Risk: real-child tests flake on a loaded shared host. Severity: low.
+  Likelihood: low, because 4.4.1's child tests are short `/bin/sh` scripts with
+  no timing assertions beyond [#257]'s existing ones.
 
 ## Progress
 
@@ -439,15 +306,21 @@ splitting the work (`D29`).
 - [x] (2026-12-01) `EP-M0` Verus probe: release `0.2026.11.29.f823b28`
   installed through the pinned `rust-prover-tools` with `make install-verus`; a
   probe proof using `Vec::get`, `Vec::get_mut`, and index assignment verified
-  ("4 verified, 0 errors"). The `rustix` and action probes remain.
+  ("4 verified, 0 errors"). The action probe remains; the `rustix` probes moved
+  to roadmap 4.4.2 (`D34`).
 - [x] (2026-12-01) Rebased onto `main` at `5367a19` after [#257] merged
   (replay verified with `git range-diff`: three commits, identical patches).
   Reconciled requirements, guarantees `G1` to `G13`, caller migrations,
-  interfaces, verification, budgets, and the `EP-H1` fixture. Q1 to Q5 are open.
+  interfaces, verification, budgets, and the `EP-H1` fixture. Q1 to Q5 were
+  open then; all were answered the same day (`D26` to `D30`).
 - [x] (2026-12-01) Maintainer answers recorded (`D26` to `D30`). Roadmap 4.4.2
   was inserted for the supervision work and later 4.4 tasks renumbered. The
   plan's task references were shifted to match, except in historical revision
   notes.
+- [x] (2026-12-01) Approval-readiness pass. The plan was rewritten around
+  4.4.1's actual deliverables. Historical decisions are annotated with their
+  status, and supervision acceptance criteria are reassigned to roadmap 4.4.2.
+  `D32` to `D36` were added.
 - [ ] Plan approved by the user.
 - [ ] `EP-M0` feasibility probes.
 - [ ] `EP-M1` subprocess-output contract: bookend capture, its proof, and the
@@ -509,7 +382,8 @@ splitting the work (`D29`).
   `cargo-theorem`, which would force extraction when `run` (6.2) needs the same
   types. The crate is published with its siblings (because `cargo-theorem` will
   depend on it) but documented as an unstable pre-1.0 API in ADR-0016.
-  Date/Author: 2026-11-16, planning agent.
+  Date/Author: 2026-11-16, planning agent. Status (2026-12-01): superseded by
+  `D21`; the crate came from [#257].
 - D2. Decision: deliver the production `SystemCommandRunner` in this task, as
   the third of three stacked pull requests: PR A (`EP-M0` to `EP-M2`: crate,
   value types, kernels, Verus), PR B (`EP-M3`, `EP-M4`: traits, doubles,
@@ -524,7 +398,9 @@ splitting the work (`D29`).
   review. Amended 2026-12-01 (`D21`, `D22`): PR A is `EP-M0` and `EP-M1` (the
   capture slice), from `main` now that [#257] has merged; PR B is `EP-M2` to
   `EP-M4`; PR C is `EP-M6`. (`D29` moved the supervision work to roadmap 4.4.2,
-  which opens its own pull request.)
+  which opens its own pull request.) Status (2026-12-01): superseded in part by
+  `D29`. 4.4.1 delivers no production supervision changes. Its PRs are A
+  (`EP-M0`, `EP-M1`), B (`EP-M2` to `EP-M4`), and C (`EP-M6`).
 - D3. Decision: two contexts. `PlanningContext` is pure data (environment
   snapshot, host target, workspace root, release-source policy) passed to every
   planning method. `ProbeContext` adds the injected runner, a cancellation
@@ -558,7 +434,10 @@ splitting the work (`D29`).
   2026-12-01: supersedes `G3` and `G12`; it applies only from roadmap 4.4.2,
   and only if maintainer question Q2 approves it through ADR-0016. Until then,
   providers pass overrides through `CommandSpec::with_env` over the inherited
-  environment.
+  environment. Status (2026-12-01): in 4.4.1 this applies at the provider level
+  only: providers read an injected `EnvironmentSnapshot` and plan absolute
+  programs. Clearing the child environment is approved (`D27`) but implemented
+  by roadmap 4.4.2, so `G3` and `G12` hold throughout 4.4.1.
 - D5. Decision: any process that was started and observed returns
   `Ok(CommandOutput)`, whatever its exit; `CommandError` is reserved for
   failures that prevent a faithful observation (invalid request, binding
@@ -569,7 +448,9 @@ splitting the work (`D29`).
   `parse_run`. Native exit codes stay in data, never in the application's exit
   taxonomy (§8.4). Date/Author: 2026-11-16, planning agent. Reconciled
   2026-12-01: supersedes `G6`; it applies only from roadmap 4.4.2, and only if
-  maintainer question Q3 approves it.
+  maintainer question Q3 approves it. Status (2026-12-01): approved as `D28`
+  and implemented by roadmap 4.4.2. In 4.4.1, `G6` holds and `D33` gives the
+  interim interpretation.
 - D6. Decision: bookend capture with lazily grown buffers. Each stream retains
   the first `head_bytes` and last `tail_bytes` it produced, with
   `head_bytes + tail_bytes <= 16 MiB` (run default 4 MiB head and 12 MiB tail;
@@ -579,7 +460,9 @@ splitting the work (`D29`).
   prints its verdict last and compile errors first. §8.6's "bounded sinks
   stream … to files" applies when run directories exist (6.x); ADR-0016 records
   the reconciliation. Worst case is 32 MiB per running job. Date/Author:
-  2026-11-16, planning agent; revised after design review.
+  2026-11-16, planning agent; revised after design review. Status (2026-12-01):
+  in effect in 4.4.1 (`EP-M1`). The ceiling applies to bookend limits and to
+  provider-planned specs (`D32`), not to existing `Fail` and `Truncate` callers.
 - D7. Decision: protected inputs support one delivery mode, standard input,
   with at most one stdin-delivered input per command; any other mode is
   rejected as unsupported before process creation. Commands without a protected
@@ -588,7 +471,9 @@ splitting the work (`D29`).
   allows "a stdin-like channel"; neither Kani nor Verus needs a secret today; a
   null stdin enforces §8.1 non-interactive operation and prevents a
   background-group child stopping on terminal input. Date/Author: 2026-11-16,
-  planning agent; revised after design review.
+  planning agent; revised after design review. Status (2026-12-01):
+  declaration, binding, and validation are in 4.4.1 (`EP-M2`); stdin delivery
+  moves to roadmap 4.4.2 (`D29`, `D31`). Until then `G2` (null stdin) holds.
 - D8. Decision: Verus for the protected-input binding kernel and the bookend
   capture-accounting kernel only; exhaustive enumeration, property tests,
   parameterized tests, and process-level integration tests elsewhere. See
@@ -638,7 +523,8 @@ splitting the work (`D29`).
   possible later refinement). Date/Author: 2026-11-16, planning agent (design
   review). Reconciled 2026-12-01: this replaces [#257]'s reader threads and
   `wait-timeout` loop in roadmap 4.4.2, under the `G7` and `G8` restatement
-  listed there.
+  listed there. Status (2026-12-01): reassigned to roadmap 4.4.2 by `D29`;
+  carried forward in `Carried forward to roadmap 4.4.2`.
 - D14. Decision: observe the leader's exit with
   `rustix::process::waitid(WaitId::Pid, EXITED | NOHANG | NOWAIT)`, send every
   group signal while the leader is still an unreaped zombie, reap with
@@ -648,7 +534,8 @@ splitting the work (`D29`).
   identifiers for reuse, so a later group signal could hit an unrelated process
   group. The adapter requires that nothing else in the process reaps children
   (no `waitpid(-1)` and no ignored `SIGCHLD`); this is `AXIOM-sole-reaper`.
-  Date/Author: 2026-11-16, planning agent (design review).
+  Date/Author: 2026-11-16, planning agent (design review). Status (2026-12-01):
+  reassigned to roadmap 4.4.2 by `D29`; carried forward.
 - D15. Decision: `Termination` records how the run ended and the native status
   separately: a `StopCause` (`Completed`, `TimedOut`, `Cancelled`), the native
   `NativeStatus` (`Exited { code }` or `Signalled { signal }`), and an
@@ -662,6 +549,8 @@ splitting the work (`D29`).
   status (`INV-native-status`), removes the ambiguity of the first draft's
   `forced` flags, and does not kill daemons after a successful run unless they
   keep the pipes open. Date/Author: 2026-11-16, planning agent (design review).
+  Status (2026-12-01): reassigned to roadmap 4.4.2 by `D29`; carried forward.
+  4.4.1 keeps [#257]'s `ProcessExit` and `CommandError::TimedOut`.
 - D16. Decision: proof-to-production bridge by textual mirror. Each production
   kernel body sits between `// MIRROR-BEGIN <name>` and `// MIRROR-END <name>`
   markers, and the Verus `exec fn` body sits between the same markers. A test
@@ -689,13 +578,16 @@ splitting the work (`D29`).
   ignored signal ignored across `execve`. This is the only shell use, and only
   in tests. Rationale: the fake tool cannot ignore `SIGTERM` without `unsafe`
   or a forbidden dependency. Date/Author: 2026-11-16, planning agent (design
-  review).
+  review). Status (2026-12-01): reassigned to roadmap 4.4.2 by `D29`; 4.4.1 has
+  no forced-kill test.
 - D19. Decision: the fake tool's logic lives in
   `theoremc_runner::test_support::fake_tool::run(args) -> ExitCode`; the crate's
   `[[bin]]` target is a three-line shim, and later crates that need a fake
   executable add their own shim. Rationale: `CARGO_BIN_EXE_*` is available only
   within one package, and 4.4.4 and 4.4.5 need fake executables in their own
-  tests. Date/Author: 2026-11-16, planning agent (design review).
+  tests. Date/Author: 2026-11-16, planning agent (design review). Status
+  (2026-12-01): reassigned to roadmap 4.4.2 by `D29`. 4.4.1's process tests use
+  `/bin/sh` test children, as [#257]'s do.
 - D20. Decision: the Verus on-ramp follows the estate standard: pins and a
   README under `tools/verus/`, Make targets delegating through
   `$(PROVER_TOOLS)`, a separate `.github/workflows/verus.yml` (not
@@ -767,8 +659,8 @@ splitting the work (`D29`).
   therefore moves to roadmap 4.4.2 as an explicit amendment of ADR-0015, with
   [#257]'s `system_tests.rs` kept green or deliberately updated. Rationale: the
   capture slice must not silently change cleanup semantics that 4.2.1 has just
-  stabilized. Date/Author: 2026-12-01, planning agent.
-
+  stabilized. Date/Author: 2026-12-01, planning agent. Status (2026-12-01):
+  superseded by `D29`; the supervision work left 4.4.1 entirely.
 - D26. Decision (maintainer, Q1): option (a). In `EP-H1`, the stderr marker
   may appear in the failure transcript only as the decoded value of
   `error.arguments.stderr_excerpt` inside the single JSON diagnostic. The raw
@@ -798,7 +690,7 @@ splitting the work (`D29`).
   `D28`), so 4.4.2 implements an accepted decision. Date/Author: 2026-12-01,
   maintainer; planning agent applied it.
 - D30. Decision (maintainer, Q5): this plan's owner re-checks `EP-H1` against
-  [#260] once #260 rebases onto `main`, and updates the specification and the
+  [#260] once [#260] rebases onto `main`, and updates the specification and the
   roadmap handoff if the emitter's envelope or streams change. Date/Author:
   2026-12-01, maintainer.
 
@@ -814,242 +706,373 @@ splitting the work (`D29`).
   secret, or passes it some other way, would be worse than an explicit refusal,
   and the binding kernel and its proof do not depend on delivery. Date/Author:
   2026-12-01, planning agent (consequence of `D29`).
+- D32. Decision: the 16 MiB per-stream ceiling (`MAX_RETAINED_BYTES`) is
+  enforced where 4.4.1 introduces new limits: `StreamLimit::bookend` clamps to
+  it, and `validate_run_plan` rejects a provider-planned `CommandSpec` whose
+  limits exceed it. `StreamLimit::fail` and `StreamLimit::truncate` and
+  `CommandRequest::validate` do not enforce it. Rationale: rejecting oversized
+  limits in the runner would add a new failure for existing callers and change
+  `G11`; design §8.6 governs backend processes, and providers are the only
+  source of backend specs. Date/Author: 2026-12-01, planning agent
+  (approval-readiness pass).
+- D33. Decision: until roadmap 4.4.2 makes timeouts data, a runner failure
+  during a backend run is interpreted by one backend-neutral function,
+  `interpret_runner_failure(&BackendRunRequest, &CommandError)`. It maps
+  `TimedOut` to `Undetermined` with reason `TimedOut`, and
+  `StdoutLimitExceeded` to `Undetermined` with reason `OutputTruncated`, for
+  every requested target; any other error stays a `BackendError::Command`.
+  `BackendExecution::parse_run` keeps its `&CommandOutput` signature.
+  Rationale: providers never see an error that carries no output, and 4.4.2
+  replaces the function with `Termination` data without changing `parse_run`.
+  Date/Author: 2026-12-01, planning agent (approval-readiness pass).
+- D34. Decision: 4.4.1 adds `camino` as a runner dependency, and `rstest-bdd`,
+  `rstest-bdd-macros`, `googletest`, and `insta` as dev-dependencies. It does
+  not add `rustix` or `serde`, nor `CommandProvenance`. Rationale: `rustix`
+  serves only the supervision work (roadmap 4.4.2). Serialized provenance and
+  descriptors have no 4.4.1 consumer (`backend get` is 4.4.3, run records are
+  6.x), so the secrecy obligation is discharged against `Debug`, `Display`, and
+  error text, the renderings 4.4.1 actually has. Date/Author: 2026-12-01,
+  planning agent (approval-readiness pass).
+- D35. Decision: a request that is valid, and declares a stdin-delivered
+  protected input, fails in `SystemCommandRunner` with the distinct
+  `CommandError::ProtectedDeliveryUnavailable { name }`, never with
+  `UnsupportedDelivery`. Rationale: `UnsupportedDelivery` means "the request is
+  invalid for every runner" and must behave identically in both runners
+  (`INV-runner-parity`). The temporary adapter limitation is a different fact,
+  and callers (and 4.4.2) must be able to tell them apart. Date/Author:
+  2026-12-01, planning agent (approval-readiness pass).
+- D36. Decision: budget classification follows the 4.2.1 plan, so its measured
+  overrun stays a valid calibration. Code is `*.rs` (production, tests,
+  `test_support`, Verus mirrors), `*.feature` files, test data and `insta`
+  snapshots under `crates/*/tests/` or `src/snapshots/`, and the `Makefile`.
+  Configuration is manifests, the lockfile, workflows, nextest configuration,
+  `.gitignore`, and the Verus pin files. Documentation is `docs/**/*.md` except
+  this plan, plus `tools/verus/README.md`. This supersedes this plan's earlier
+  classification of feature files as documentation. Date/Author: 2026-12-01,
+  planning agent (approval-readiness pass).
 
 ## Open questions for the maintainer
 
-All five questions raised by the 2026-12-01 reconciliation were answered the
-same day:
+The five reconciliation questions (Q1 to Q5) were answered on 2026-12-01 and
+are recorded in `D26` to `D30`. This pass raises two new ones. Neither blocks
+implementation of 4.4.1.
 
-- Q1 (option (a)) is recorded in `D26`.
-- Q2 (approved through ADR-0016) is recorded in `D27`.
-- Q3 (approved) is recorded in `D28`.
-- Q4 (split the supervision work into roadmap 4.4.2) is recorded in `D29`.
-- Q5 (this plan's owner re-checks `EP-H1`) is recorded in `D30`.
-
-No question is open. The remaining external dependency is [#260]'s rebase
-(`D30`).
+- Q6 (roadmap dependencies): when splitting out 4.4.2, the planning agent made
+  `backend run` (4.4.6) require 4.4.2, because long proof runs need
+  cancellation and timeouts as data. Should 4.4.3 (`backend install`, `sync`,
+  and the composition root that maps `SIGINT` to the cancellation signal) also
+  require 4.4.2, so that an interrupted install cleans up its process tree? If
+  not, 4.4.3's install commands run under `G6` and `G7` (direct-child kill at
+  the deadline) until 4.4.2 lands.
+- Q7 (coordination): under the "lowest pull-request number wins" rule, [#280],
+  [#281], and [#285] would take ADR-0018, ADR-0019, and ADR-0020. Should this
+  plan's owner notify those pull requests, or does their maintainer renumber
+  them at merge time?
 
 ## Outcomes & retrospective
 
-Not started. Complete at each milestone and at the end.
+Not started. At completion, record that the users' guides were deliberately
+left unchanged (no user-visible behaviour), the state of the `EP-H1` re-check
+against [#260], and any gap between the estimate and the measured budget.
 
 ## Context and orientation
 
-Inspected base revision: first `4c059669c0503ff0cb95764283449e27128e7781`;
-reconciled against `5367a198fbb4ee45f9a7326bf71a1ed5c1816114` (see
-`Reconciliation against the merged 4.2.1 runner`) (`origin/main`). Relocate any
-symbol with `rg -n '<symbol>'`.
+Inspected revisions:
 
-Workspace. The root `Cargo.toml` declares members `crates/test-helpers`,
-`crates/theoremc-build-support`, `crates/cargo-theorem`,
-`crates/theoremc-core`, and `crates/theoremc-macros`; edition 2024;
-`rust-version = "1.89"`; strict `[workspace.lints]` (denies `unwrap_used`,
-`expect_used`, `indexing_slicing`, `missing_docs`,
-`missing_docs_in_private_items`, `cognitive_complexity`, `print_stdout`,
-`print_stderr`, `allow_attributes`, `must_use_candidate`,
-`missing_const_for_fn`; `unsafe_code = "forbid"`). `clippy.toml` disallows
-`std::env::var`, `var_os`, `vars`, `vars_os`, `set_var`, `remove_var`, and
-`set_current_dir`. The toolchain is `nightly-2026-11-16` with `-Zthreads=8` and
-`mold`. The root `Cargo.toml` already gates BDD test targets with
-`[[test]] ... required-features = ["test-support"]`, the pattern this plan
-reuses.
+- `main` at `5367a198fbb4ee45f9a7326bf71a1ed5c1816114`, the squash merge of
+  [#257] (roadmap 4.2.1, final head `a8450eeb9a7e87800912b7a464a82e42e5045736`).
+- [#260] (roadmap 4.1.4, draft) at `dd7a304ddb4436fe88a0799632b6cf0b0e173ff4`.
+  Its plan predates [#257]'s merge.
+- `cargo_metadata` 0.23.1. This plan first inspected `4c059669` (2026-11-16),
+  and was reconciled against `5367a19` on 2026-12-01.
 
-`crates/cargo-theorem` is the only application package; its only command is
-`context`, and `CONFIGURABLE_COMMAND_NAMES` in
-`crates/cargo-theorem/src/config/mod.rs` reserves `backend` as a configuration
-namespace only. This task does not edit `cargo-theorem`.
+Relocate any symbol with `rg -n '<symbol>'`.
 
-Runner from 4.2.1 (pull request [#257], merged into `main` as `5367a19`).
-`crates/theoremc-runner/src/lib.rs` declares
-`CommandRunner::run(&self, &CommandSpec) -> Result<CommandOutput, CommandError>`.
-`src/spec.rs` holds `CommandSpec` (`program`, `argv`, `current_dir`, `env`,
-`stdout`, `stderr`, `deadline`; defaults `StreamLimit::fail(16 MiB)` for stdout
-and `StreamLimit::truncate(64 KiB)` for stderr), `StreamLimit`, and
-`OverflowPolicy`. `src/stream.rs` drains each pipe on its own thread into a
-`VecDeque` (`retain_prefix` for `Fail`, `retain_tail` for `Truncate`) and
-returns `CapturedStream::new(bytes, bytes_seen, limit_bytes)`. `src/output.rs`
-defines `CapturedStream` (public `bytes`, `bytes_seen`, `bytes_retained`,
-`limit_bytes`, `truncated`), `ProcessExit`, and `CommandOutput`.
-`src/system.rs` spawns with a null stdin, waits in 25 ms slices with
-`wait-timeout`, applies a 2 s pipe grace, and reports `TimedOut`,
-`StdoutLimitExceeded`, `StderrLimitExceeded`, `StreamsHeldOpen`, and `Cleanup`
-errors; its tests in `src/system_tests.rs` use `/bin/sh` scripts as test
-children. The only production caller is
-`crates/cargo-theorem/src/workspace/cargo_adapter.rs` (`cargo metadata`),
-reached from `workspace::resolve_selection`, which no command calls yet.
+### The merged runner
 
-Existing process code on `main`. `src/arg_lowering_rustc_deadline.rs` provides
-a test-only `run_within_deadline` that polls `Child::try_wait` every 25 ms and
-kills the child on overrun. It has no cancellation, process group, or bounded
-capture, and it reaps with `try_wait`. It is a reference, not a reuse
-candidate. Every other `std::process::Command` use is in tests.
+`crates/theoremc-runner` (dependencies `thiserror`, `tracing` 0.1.44,
+`wait-timeout` 0.2.1; dev-dependencies `cap-std`, `pretty_assertions`,
+`proptest`, `rstest` (unused), `tempfile`, `tracing-subscriber`) has flat
+private modules re-exported from `src/lib.rs`:
 
-Dependencies already in `Cargo.lock`: `rustix` 1.1.5, `camino` 1.2.6, `cap-std`
-4.0.3, `insta` 1.49.0, `googletest` 0.14.4, `pretty_assertions` 1.4.1,
-`proptest` 1.12.0, `rstest` 0.28.0, `rstest-bdd` 0.6.0, `serde` 1.0.229,
-`serde_json` 1.0.154, `tempfile` 3.27.0, `thiserror` 2.0.21, `cargo_metadata`
-0.23.1. Since [#257], `theoremc-runner` depends directly on `tracing` 0.1.44 and
-`wait-timeout` 0.2.1, with `tracing-subscriber` as a dev-dependency. Absent:
-`mockable`, `mockall`, `nix`, `process-wrap`, `metrics`.
+- `spec.rs`:
+  - `OverflowPolicy { Fail, Truncate }` (`#[non_exhaustive]`, `Copy`).
+  - `StreamLimit { pub bytes, pub policy }` with `const fn fail` and
+    `const fn truncate`.
+  - `CommandSpec`, with public fields `program: PathBuf`, `argv: Vec<OsString>`,
+    `current_dir: PathBuf`, `env: Vec<(OsString, OsString)>`, `stdout`,
+    `stderr`, and `deadline`. It is built with
+    `CommandSpec::new(program, argv, current_dir)`; the defaults are
+    `StreamLimit::fail(16 MiB)`, `StreamLimit::truncate(64 KiB)`, and 30 s. The
+    builders are `with_env` (which replaces the overrides), `with_stdout`,
+    `with_stderr`, and `with_deadline`.
+- `output.rs`:
+  - `CapturedStream`, with public `bytes`, `bytes_seen`, `bytes_retained`,
+    `limit_bytes`, and `truncated`,
+    built by `CapturedStream::new(bytes, bytes_seen, limit_bytes)`.
+  - `ProcessExit::{Code, Signal}`.
+  - `CommandOutput { pub exit, pub stdout, pub stderr, pub elapsed }`, built by
+    `CommandOutput::new`.
+  - All of these are `#[non_exhaustive]`.
+- `error.rs`: `CommandError` (`#[non_exhaustive]`), with the variants `Spawn`,
+  `TimedOut`, `DeadlineUnrepresentable`, `StdoutLimitExceeded`,
+  `StderrLimitExceeded`, `StreamsHeldOpen`, `Io`, and `Cleanup`, and
+  `const fn outcome(&self) -> &'static str`.
+- `stream.rs`: one reader thread per pipe (8 KiB reads), a `VecDeque` with
+  `retain_prefix` (`Fail`) and `retain_tail` (`Truncate`), and an overflow
+  flag. Reader joins are bounded by the pipe grace; a stuck reader is detached.
+- `system.rs` (345 lines): `SystemCommandRunner`, the only production
+  `Command::new` site. It spawns with a null stdin and piped stdout and stderr,
+  adds `env` overrides to the inherited environment, polls `wait-timeout` in 25
+  ms slices against the deadline, kills and reaps the direct child within a 500
+  ms cleanup grace, applies a 2 s pipe grace, and records the `process.run`
+  span.
+- `lib.rs`:
+  `pub trait CommandRunner`, whose one method is
+  `fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError>`.
 
-Verification infrastructure. Kani is installed through `make install-kani`
-(`$(PROVER_TOOLS) kani install`) and exercised by `make kani` from
-`.github/workflows/proofs.yml`; locally the Kani BDD test is known to fail
-because of a shadow-loaded `librustc_driver`, so this plan does not rely on
-Kani. No Verus proofs, pins, or targets exist. `tools/kani/VERSION` is `0.67.0`;
-`tools/rust-prover-tools/REF` pins `592558f7183b554fc749696246984c5d7300d029`.
-The newest stable Verus release on 2026-11-16 is `0.2026.11.02.8bf68ee`; its
-`x86-linux` asset digest is
-`f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c`. Makefile
-contract tests already exist in `tests/lint_makefile_contract.rs`, which reads
-the Makefile as text; the Verus contract test follows that style.
+Tests:
 
-Prior art from `leynos/rust-prover-tools`, which the contract must host in
-4.4.4 and 4.4.5:
+- `system_tests.rs`: 15 cases, `#![cfg(unix)]`, using `/bin/sh` scripts as test
+  children.
+- `span_tests.rs`: 3 cases.
+- `output_property_tests.rs`: retention facts.
+- `stream_property_tests.rs`: `Truncate` only.
 
-- Kani: semantic-version pin; install with
-  `cargo install --locked kani-verifier --version V`, then `cargo kani setup`;
-  version check runs `<kani-command> --version` and takes the first `N.N.N`
-  match from stdout and stderr; the legacy `--kani-command` string is replaced
-  by a typed program plus argv (§12.4); proof execution curates
-  `LD_LIBRARY_PATH`, `RUSTFLAGS`, `PATH`, and `RUSTUP_TOOLCHAIN`.
-- Verus: version and `SHA256SUMS` pins; HTTPS download with a 2 GiB ceiling,
-  15 s connection timeout, and 300 s overall deadline; checksum verified before
-  extraction; directory normalization; `verus --version` may exit non-zero yet
-  report `Toolchain: <name>`; a missing toolchain is installed with
-  `rustup toolchain install` only when allowed; one proof file per invocation.
-- Cuprum, its command library: typed argv-only programs, explicit execution
-  context, its own process group when a timeout applies, `SIGTERM` then grace
-  then `SIGKILL`, non-zero exit returned as data.
+No Verus, Kani, or `rstest` use exists in the crate.
 
-Terms used in this plan:
+### Inherited guarantees
 
-- *Port*: a trait owned by the library and implemented by the outside world.
-  `CommandRunner` is a driven port.
-- *Adapter*: a concrete port implementation, such as `SystemCommandRunner`.
-- *Kernel*: a tiny, pure, dependency-free function whose contract is proved in
-  Verus.
-- *Mirror*: the Verus copy of a kernel, kept in `verus/`, because Verus
-  compiles its own files and cannot import workspace crates.
-- *Bookend capture*: retaining the first and last bytes of a stream that
-  exceeds its limit.
-- *Process group*: a POSIX set of processes signalled together; the runner
-  makes each child the leader of a new group.
-- *Run bound*: the longest time `run` may take:
-  `timeout + grace + 2 × drain + 1 s`.
+ADR-0014 (runner sections) and ADR-0015 (cleanup guarantee) record these. 4.4.1
+preserves every one at every commit.
 
-Signposts. Read before implementing: cargo-theorem-cli-design.md §§5, 8.1, 8.4,
-8.6, 11.2 ("Concurrency and task ownership"), 11.3, 11.4, 12, 16, 17, 18;
-`docs/developers-guide.md` §3.8 (the backend-integration paragraph) and its
-test conventions; `docs/reliable-testing-in-rust-via-dependency-injection.md`;
-`docs/rust-testing-with-rstest-fixtures.md`; `docs/rust-doctest-dry-guide.md`;
-`docs/complexity-antipatterns-and-refactoring-strategies.md`; ADR-0006 §10,
-ADR-0007 invariants 8 and 10, ADR-0011. `docs/theoremc-design.md` §8 (Kani) and
-`docs/theorem-file-specification.md` give backend context but impose no direct
-requirement; `docs/ortho-config/users-guide.md` matters only to the 4.4.3
-composition root. Skills: `rust-router`, `hexagonal-architecture`,
-`rust-types-and-apis`, `rust-errors`, `rust-async-and-concurrency`,
-`rust-unit-testing`, `proptest`, `verus`, `rust-verification`, `nextest`,
-`arch-decision-records`, `github-stacks`, `execplans`.
+- `G1`: argument vector only; no shell.
+- `G2`: the child's stdin is null.
+- `G3`: `CommandSpec::env` overrides are added to the inherited parent
+  environment.
+- `G4`: under `Fail`, overflow fails the run with `StdoutLimitExceeded` or
+  `StderrLimitExceeded` and returns no output.
+- `G5`: `Truncate` retains the most recent bytes and never fails.
+- `G6`: deadline expiry returns `CommandError::TimedOut` with no output.
+- `G7`: the direct child is killed and reaped. A refused signal or a failed
+  reap is `CommandError::Cleanup`. `run` returns within the deadline plus 2 s
+  plus 1 s.
+- `G8`: pipes still open 2 s after the child exits give `StreamsHeldOpen`, and
+  their reader threads are detached.
+- `G9`: native exits are `ProcessExit::Code` or `ProcessExit::Signal`.
+- `G10`: the `process.run` span records only bounded fields (program file name,
+  exit code, elapsed time, stdout byte count, stderr truncation, outcome),
+  never paths, command text, or captured bytes.
+- `G11`: the `CommandSpec::new` defaults and the `with_*` builder.
+- `G12`: a bare program name is resolved through the inherited `PATH` (the
+  4.2.1 adapter's `cargo` fallback).
+- `G13`: the trait signature `run(&CommandSpec)`. ADR-0014's Consequences
+  anticipate 4.4.1 changing it and migrating every caller in one change, which
+  `EP-M2` does; that migration is the only exception this plan makes to `G13`.
+
+Under `Fail`, the capture kernel retains up to the limit within the chunk that
+crosses it, whereas [#257] dropped that chunk. This is unobservable, because
+`G4` returns no output.
+
+### Callers that `EP-M2` migrates
+
+- `crates/cargo-theorem/src/workspace/cargo_adapter.rs`:
+  `CargoMetadataSource::load` (`runner.run(&spec)`), and the doc examples on
+  the type and its methods. `map_command_error` matches every `CommandError`
+  variant with a `_` arm, so the new variants need no change there.
+- `crates/cargo-theorem/src/workspace/mod.rs`: `resolve_selection` and its doc
+  example.
+- The `CommandRunner` doubles:
+  - `RecordingRunner` (`src/workspace/cargo_adapter_tests.rs`);
+  - `FixtureRunner` (`src/workspace/span_tests.rs`);
+  - `PinnedToolchainRunner` (`tests/workspace_resolution/rustup.rs`, which wraps
+    `SystemCommandRunner` and edits the cloned spec's `env`);
+  - the `Never` doc example in `crates/theoremc-runner/src/lib.rs`.
+- `crates/cargo-theorem/tests/common/workspace_fixture.rs` constructs
+  `SystemCommandRunner` and needs no change.
+
+All construction goes through `CommandSpec::new`, `CommandOutput::new`, and
+`CapturedStream::new`, because the types are `#[non_exhaustive]`. Additive
+fields and variants therefore migrate nobody.
+
+### Verification infrastructure
+
+- Kani runs only for generated harnesses (`make kani`,
+  `.github/workflows/proofs.yml`), and the local Kani test environment is known
+  to be broken.
+- No Verus exists on `main`. `EP-M0` showed on 2026-12-01 that
+  `make install-verus` (through the pinned `rust-prover-tools`
+  `592558f7183b554fc749696246984c5d7300d029`) installs Verus
+  `0.2026.11.29.f823b28`. The x86-linux archive digest is
+  `1cb9ec46bb68674a46697f1abb50b2471eda7bd91604cc5fca616821678acb16`. A probe
+  proof using `Vec::get`, `Vec::get_mut`, and index assignment verified ("4
+  verified, 0 errors"). The probe's pins and Make targets were not committed.
+- `tests/lint_makefile_contract.rs` reads the Makefile as text, the pattern for
+  the Verus Makefile contract test.
+- `make verus` stays out of `all`, `test`, and `lint`.
+
+### Prior art for the provider shapes
+
+`leynos/rust-prover-tools` (Python) hosts what 4.4.4 and 4.4.5 port:
+
+- Kani: a semantic-version pin;
+  `cargo install --locked kani-verifier --version V` then `cargo kani setup`; a
+  version check that takes the first `N.N.N` in stdout plus stderr; and a
+  curated child environment for proof runs.
+- Verus: version and `SHA256SUMS` pins; an HTTPS download with a 2 GiB ceiling,
+  a 15 s connect timeout, and a 300 s total deadline; checksum before
+  extraction; directory normalization. `verus --version` may exit non-zero yet
+  still report `Toolchain: <name>`. `rustup toolchain install` runs only when
+  allowed. There is one proof file per invocation.
+- No Kani concrete-playback code exists there; replay is shaped from
+  theoremc-design.md §8.5 and cargo-theorem-cli-design.md §11.4.
+
+### Terms
+
+- *Port*: a trait the library owns and adapters implement; `CommandRunner` is
+  one.
+- *Kernel*: a small, pure function whose contract Verus proves.
+- *Mirror*: the Verus copy of a kernel in `verus/`, kept textually equal to
+  production between `MIRROR` markers (`D16`).
+- *Bookend capture*: keeping the first and last bytes of a stream that exceeds
+  its limit.
+- *Interim refusal*: `SystemCommandRunner` rejecting a valid protected-input
+  request until 4.4.2 implements delivery (`D31`, `D35`).
+
+### Signposts
+
+Read these first:
+
+- cargo-theorem-cli-design.md §§5, 8.4, 8.6, 11.3, 11.4, 12, 16, 17, and 18;
+- ADR-0006 §10, ADR-0007 invariants 8 and 10, ADR-0014, and ADR-0015;
+- `docs/developers-guide.md` §3.3 (test conventions) and §3.8 (application
+  boundary and runner);
+- `docs/reliable-testing-in-rust-via-dependency-injection.md`,
+  `docs/rust-testing-with-rstest-fixtures.md`,
+  `docs/rust-doctest-dry-guide.md`, and
+  `docs/complexity-antipatterns-and-refactoring-strategies.md`.
+
+`docs/theoremc-design.md` §8 gives backend context, and
+`docs/ortho-config/users-guide.md` matters only to the 4.4.3 composition root.
+The task brief named `docs/rstest-bdd-users-guide.md`, which does not exist;
+rstest-bdd guidance is in the developers' guide and the crate documentation.
+
+Skills: `rust-router`, `hexagonal-architecture`, `rust-types-and-apis`,
+`rust-errors`, `rust-unit-testing`, `proptest`, `verus`, `rust-verification`,
+`nextest`, `arch-decision-records`, `execplans`.
 
 ## Conformance basis
 
-Upstream artefacts, inspected at `4c059669` and re-checked at `5367a19`, which
-changed design §§5, 8.6, and 12.1 and added ADR-0014 and ADR-0015 (both
-accepted) as further upstream inputs:
+Upstream artefacts, inspected at `4c059669` and re-checked at `5367a19`:
 
-- `docs/roadmap.md` task 4.4.1 and step 4.4 (requires 4.1.2, complete).
-- `docs/cargo-theorem-cli-design.md` (accepted) §§5, 8.1, 8.4, 8.6, 11.2,
-  11.3, 11.4, 12, 16, 17, 18.
-- `docs/developers-guide.md` §3.8.
-- ADR-0006 §10; ADR-0007 invariants 8 and 10; ADR-0009; ADR-0010 (all
-  accepted).
-- `AGENTS.md` Rust, testing, environment-injection, architecture, and
-  observability rules.
+- `docs/roadmap.md` 4.4.1 (requires 4.1.2, complete), and the renumbered step
+  4.4. 4.4.2 is the supervision work; 4.4.3 covers intent, lock, cache, and
+  commands; 4.4.4 is Kani; 4.4.5 is Verus; 4.4.6 is `backend run`.
+- `docs/cargo-theorem-cli-design.md` (accepted) §§5, 8.4, 8.6, 11.3, 11.4, 12,
+  16, and 18.
+- ADR-0006 §10, ADR-0007 invariants 8 and 10, ADR-0009, ADR-0010, ADR-0014, and
+  ADR-0015 (all accepted).
+- `docs/developers-guide.md` §§3.3 and 3.8, and `AGENTS.md`.
 
-There is no separate Terms of Reference; step 4.4's idea statement plays that
-role.
+There is no separate Terms of Reference document; step 4.4's idea statement
+serves that purpose.
 
-Requirements:
+Requirements, with their status on `main` and the part 4.4.1 delivers:
+
+| Requirement               | Status on `main` | Delivered by 4.4.1                                                                                | Carried to                         |
+| ------------------------- | ---------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `REQ-capabilities`        | Missing          | Provider traits for every capability (`EP-M3`), exercised by the fake (`EP-M4`)                   | —                                  |
+| `REQ-separation`          | Missing          | Lifecycle, execution, and replay traits (`EP-M3`)                                                 | —                                  |
+| `REQ-argv-only`           | Satisfied (`G1`) | Provider UTF-8 argument types, and the argument-vector property test (`EP-M3`, `EP-M4`)           | —                                  |
+| `REQ-one-runner`          | Partial          | `CommandRequest`, shared validation, cancellation-before-start, shared doubles (`EP-M2`, `EP-M4`) | Cancelling running children: 4.4.2 |
+| `REQ-protected`           | Missing          | Declarations, channel, proved binding, rejection before spawn, interim refusal (`EP-M2`)          | stdin delivery: 4.4.2              |
+| `REQ-bounded`             | Partial          | Bookend policy, ceiling for new limits, proved kernel, real-child test (`EP-M1`)                  | File-backed sinks: 6.x             |
+| `REQ-native-status`       | Partial (`G9`)   | Preserved; `interpret_runner_failure` for timeouts (`D33`)                                        | Timeouts as data: 4.4.2            |
+| `REQ-owned-termination`   | Partial (`G7`)   | Preserved unchanged                                                                               | Process groups: 4.4.2              |
+| `REQ-no-global`           | Partial          | Providers and fakes read no process-global state (`EP-M4`)                                        | Child environment isolation: 4.4.2 |
+| `REQ-library-boundary`    | Satisfied        | Dependency fitness test (`EP-M1`)                                                                 | —                                  |
+| `REQ-capability-declared` | Missing          | Descriptors and `validate_provider` (`EP-M3`)                                                     | —                                  |
+| `REQ-evidence-status`     | Missing          | ADR-0007 outcome statuses and reasons (`EP-M3`)                                                   | —                                  |
+| `REQ-supply-chain`        | Missing          | HTTPS-only `InstallPlan::validate` and download limits as data (`EP-M3`)                          | Executing plans: 4.4.3             |
+| `REQ-json-isolation`      | Missing          | Test specification and roadmap handoff (`EP-H1`)                                                  | Test lands with 4.2.4 (`D23`)      |
+
+*Table: Requirements, their status on `main` at `5367a19`, and their 4.4.1
+deliverables.*
+
+The requirement statements:
 
 - `REQ-capabilities`: providers expose discovery, release resolution, install
-  planning, health checks, argument-vector run planning, run-result parsing,
-  and replay planning (roadmap 4.4.1; design §12.1).
-- `REQ-separation`: lifecycle concerns stay separate from execution and replay
-  (developers-guide §3.8; design §12.1).
-- `REQ-argv-only`: commands are argument vectors; shell strings are
-  inexpressible (roadmap 4.4.1; design §§12.1, 16).
+  planning, health checks, argument-vector run planning, result parsing, and
+  replay planning (roadmap 4.4.1; design §12.1).
+- `REQ-separation`: lifecycle concerns are kept separate from execution and
+  replay (developers' guide §3.8).
+- `REQ-argv-only`: commands are argument vectors, and shell strings are
+  inexpressible (design §§12.1, 16).
 - `REQ-one-runner`: one injected runner owns process creation, timeouts,
-  cancellation, bounded capture, and test doubles (roadmap 4.4.1).
-- `REQ-protected`: protected inputs bind exactly once; missing, extra,
-  duplicate, and unsupported references are rejected before process creation;
-  secrets never render or persist (design §§11.3, 12.1, 16, 18).
-- `REQ-bounded`: each stream retains at most 16 MiB, lowerable only, and
-  records the four accounting fields (design §8.6).
-- `REQ-native-status`: native exit codes and signals are preserved as data
-  (design §8.4).
+  cancellation, bounded capture, and test doubles (roadmap 4.4.1). 4.4.1
+  delivers the injected request, cancellation-before-start, and the doubles.
+  Cancelling a running child is roadmap 4.4.2.
+- `REQ-protected`: protected inputs bind exactly once. Missing, extra,
+  duplicate, and unsupported references are rejected before process creation.
+  Secrets never enter argv, the environment, renderings, or error text (design
+  §§11.3, 12.1, 16, 18).
+- `REQ-bounded`: backend streams retain at most 16 MiB each and record the four
+  accounting fields (design §8.6).
+- `REQ-native-status`: native exit codes and signals are data, never the
+  application's exit taxonomy (design §8.4).
 - `REQ-owned-termination`: timeouts and cancellation stop the owned process
-  group after a bounded grace period, within a stated overall budget (design
-  §11.2; AGENTS.md).
+  tree within a stated budget (design §11.2). This is preserved in 4.4.1 and
+  delivered in 4.4.2.
 - `REQ-no-global`: a fake provider exercises every capability without
   process-global state (roadmap 4.4.1 success criterion).
-- `REQ-library-boundary`: no application dependencies in the runner crate
-  (design §5; ADR-0009).
-- `REQ-capability-declared`: descriptors declare capabilities, including the
-  suite-versus-proof-file distinction (design §§12.1, 12.6; ADR-0007 inv. 8).
-- `REQ-evidence-status`: parsed outcomes use ADR-0007's six terminal statuses
-  with reasons, never a flattened verdict (ADR-0007 inv. 10).
-- `REQ-json-isolation`: a command that runs a child and emits JSON writes
-  exactly one JSON document to stdout and nothing to stderr on success, and
-  exactly one JSON diagnostic to stderr and nothing to stdout on failure; the
-  child's output reaches only the runner's captures (roadmap 4.1.4; design
-  §8.2).
+- `REQ-library-boundary`: the runner has no application dependencies (design
+  §5; ADR-0009; ADR-0014).
+- `REQ-capability-declared`: descriptors declare capabilities, including suite
+  versus proof-file execution (design §§12.1, 12.6; ADR-0007 invariant 8).
+- `REQ-evidence-status`: outcomes use ADR-0007's six terminal statuses with
+  reasons (ADR-0007 invariant 10).
 - `REQ-supply-chain`: release sources are HTTPS unless a test-only source is
-  injected; downloads carry size and time bounds (design §16).
+  injected, and downloads carry size and time bounds (design §16).
+- `REQ-json-isolation`: a command that runs a child and emits JSON produces
+  exactly one JSON document on stdout and nothing on stderr on success. On
+  failure it produces exactly one JSON diagnostic on stderr and nothing on
+  stdout. Child output reaches the runner's captures, and nowhere in the
+  transcript except as the decoded value of the diagnostic's
+  `error.arguments.stderr_excerpt` field on failure (roadmap 4.1.4; design §8.2;
+  `D26`).
 
-Gaps: `GAP-no-crate`, `GAP-no-port`, `GAP-no-verus`, and `GAP-illustrative-api`
-(design §12.1 is explicitly illustrative).
+Gaps closed by 4.4.1: `GAP-no-port` (no provider contract or request type),
+`GAP-no-verus` (no Verus pins, targets, or proofs), and `GAP-illustrative-api`
+(design §12.1 is illustrative).
 
 Trace:
 
 ```plaintext
-roadmap 4.4.1 -> REQ-capabilities, REQ-separation -> EP-M3, EP-M4 -> backend/*_tests.rs, backend_provider_contract_bdd
-roadmap 4.4.1 -> REQ-argv-only -> satisfied on main (system_tests) -> EP-M3 provider arguments, 4.4.2 argv tests
-roadmap 4.4.1 -> REQ-one-runner -> EP-M2 (request, cancel), EP-M4 (doubles), 4.4.2 -> runner_contract (both runners)
-design 11.3,16,18 -> REQ-protected -> EP-M2, EP-M4, 4.4.2 -> verus/protected_binding.rs, runner_contract
+roadmap 4.4.1 -> REQ-capabilities, REQ-separation -> EP-M3, EP-M4 -> provider_validation_tests, backend_provider_contract_bdd
+roadmap 4.4.1 -> REQ-argv-only -> G1 on main; EP-M3 argument types; EP-M4 -> runner_contract::argv_round_trip
+roadmap 4.4.1 -> REQ-one-runner -> EP-M2, EP-M4 -> request_tests, runner_contract (both runners)
+design 11.3,16,18 -> REQ-protected -> EP-M2, EP-M4 -> verus/protected_binding.rs, binding_kernel_tests, runner_contract
 design 8.6 -> REQ-bounded -> EP-M1 -> verus/capture_accounting.rs, capture_tests, tests/bookend_capture.rs
-design 8.4 -> REQ-native-status -> partially on main (ProcessExit) -> 4.4.2 (G6 supersession, Q3) -> native_status tests
-design 11.2 -> REQ-owned-termination -> partially on main (ADR-0015) -> 4.4.2 -> process-group timeout, cancel, drain tests
-roadmap 4.4.1 success -> REQ-no-global -> EP-M4 (4.4.2 child environment per Q2) -> backend_provider_contract_bdd, no_global_state
-design 5, ADR-0009 -> REQ-library-boundary -> satisfied on main -> EP-M1 dependency_boundary fitness test
+design 8.4 -> REQ-native-status -> G9 on main; EP-M3 (D33) -> outcome_tests::runner_failures
+roadmap 4.4.1 success -> REQ-no-global -> EP-M4 -> backend_provider_contract_bdd, no_global_state
+design 5, ADR-0014 -> REQ-library-boundary -> EP-M1 -> dependency_boundary
 design 12.1, 12.6 -> REQ-capability-declared -> EP-M3 -> provider_validation_tests
-ADR-0007 inv. 10 -> REQ-evidence-status -> EP-M3, EP-M4 -> fake parse_run scenarios
+ADR-0007 inv. 10 -> REQ-evidence-status -> EP-M3, EP-M4 -> outcome_tests, BDD parse scenarios
 design 16 -> REQ-supply-chain -> EP-M3 -> install_plan_tests
-GAP-no-verus -> EP-M0, EP-M1 -> make verus, verus_makefile_contract, verus_mirror
-roadmap 4.1.4 -> REQ-json-isolation -> EP-H1 (lands with 4.2.4; Q1, Q5) -> cargo-theorem/tests/subprocess_output_isolation.rs
-GAP-illustrative-api -> EP-M6 -> design §12.1 rewrite, ADR-0016
+ADR-0014, ADR-0015 -> G1..G13 -> every milestone -> system_tests, span_tests, cargo-theorem suites unchanged
+GAP-no-verus -> EP-M0, EP-M1, EP-M2 -> make verus, verus_makefile_contract, verus_mirror
+roadmap 4.1.4 -> REQ-json-isolation -> EP-H1 spec (4.4.1); test lands with 4.2.4 -> cargo-theorem/tests/subprocess_output_isolation.rs
+GAP-illustrative-api -> EP-M6 -> design §12.1, ADR-0016
 ```
 
 ## Verification plan
 
 ### Abstract model
 
-The contract has three independently reasoned parts.
-
-Protected-input binding. A command declares a finite sequence
-`D = [d_0 … d_{n-1}]` of protected references, each with a public name and a
-delivery mode. The channel supplies a finite sequence of distinct keys
-`S = [s_0 … s_{m-1}]` (distinct by construction, because the channel is a map).
-Keys are opaque and compared only for equality. `bind(D, S)` returns either a
-mapping `p : 0..n -> 0..m` with `S[p(i)] = key(D[i])`, or a fault naming one
-witness. Precondition: `S` has no duplicates (a type invariant of the channel).
-Binding is otherwise total. Delivery-mode validation (only `Stdin`, at most
-one) is a separate, finite check.
-
-Capture accounting. A stream is a finite sequence of chunks `c_0 … c_{k-1}`
-whose concatenation is `C`. Limits are natural numbers `h` (head) and `t`
-(tail) with `h + t <= L_max = 16 MiB`. After consuming all chunks the account
-holds `seen`, `head`, and `tail`:
+Capture accounting. A stream is a finite sequence of chunks `c_0 … c_{k-1}`,
+whose concatenation is `C`. The limits are natural numbers `h` (head) and `t`
+(tail). After consuming the chunks, the account holds `seen`, `head`, and
+`tail`:
 
 ```plaintext
 seen      = min(|C|, u64::MAX)
@@ -1057,261 +1080,254 @@ truncated = |C| > h + t
 retained  = C                                   if not truncated
           = C[0 .. h] ++ C[|C| - t .. |C|]        if truncated
 bytes_retained = |retained|,  limit_bytes = h + t
+Fail = (h = limit, t = 0);  Truncate = (h = 0, t = limit);  Bookend = (h = head_bytes, t = limit - head_bytes)
 ```
 
-Process supervision. The adapter is a state machine
-`Running -> Terminating -> Killing -> Draining -> Reaping`, plus
-`Running -> Draining` on a normal leader exit. Events are leader exit (observed
-without reaping), deadline expiry, cancellation, grace expiry, drain expiry,
-and pipe end-of-file. The pure decision function
-`next_action(state, observations) -> Action` owns every transition; the
-operating-system effects are tested end to end.
+Protected-input binding. A spec declares a finite sequence
+`D = [d_0 … d_{n-1}]` of references, each with a public name and a delivery
+mode. The channel supplies keys `S = [s_0 … s_{m-1}]`, which are distinct
+because the channel is a map that rejects duplicate insertion. `bind(D, S)`
+returns either a bijection `p` with `S[p(i)] = key(D[i])`, or a fault naming
+one witness. The precondition, that `S` is distinct, is a type invariant of the
+channel. Delivery-mode validation (only `Stdin`, at most one per command) is a
+separate, finite check.
+
+Request validation. `CommandRequest::validate` is the composition
+`cancellation-not-raised ∧ delivery-modes-valid ∧ bind(D, S) = Ok`. It runs
+before any process is created. Its result decides the request's fate in both
+runners. A valid request with `n > 0` is then refused by `SystemCommandRunner`
+(`D35`) and recorded by `ScriptedCommandRunner`.
 
 ### Invariants and lemmas
 
-- `INV-bind-exact` (REQ-protected): given distinct `S`, `bind` returns
+- `INV-capture-accounting` (`REQ-bounded`): the capture specification holds
+  after every prefix of chunks, for every policy.
+- `INV-streams-separate` (`REQ-bounded`): through `SystemCommandRunner`, bytes
+  a child writes to stdout appear only in `CommandOutput::stdout`, and bytes it
+  writes to stderr only in `CommandOutput::stderr`. Each stream has its own
+  accounting fields and head split.
+- `INV-ceiling` (`REQ-bounded`): `StreamLimit::bookend` never yields more than
+  `MAX_RETAINED_BYTES`, and `validate_run_plan` rejects any provider-planned
+  spec whose stdout or stderr limit exceeds it (`D32`).
+- `INV-bind-exact` (`REQ-protected`): given distinct `S`, `bind` returns
   `Ok(p)` if and only if keys in `D` are pairwise distinct and
-  `set(D) = set(S)`; when it returns `Ok(p)`, `p` is a bijection between `0..n`
-  and `0..m` with `S[p(i)] = key(D[i])`.
-- `INV-bind-witness` (REQ-protected): each fault carries a genuine witness:
-  `DuplicateDeclared { first, second }` has `first < second` and equal keys in
-  `D`; `Missing { index }` has `key(D[index])` absent from `S`;
-  `Extra { index }` has `S[index]` absent from `D`. Faults are checked in that
-  order, so the reported fault is deterministic.
-- `INV-bind-before-spawn` (REQ-protected): when request validation fails
-  (binding, delivery mode, limits, or cancellation already raised), no process
-  is created.
-- `INV-capture-accounting` (REQ-bounded): the capture specification holds
-  after every prefix of chunks.
-- `INV-limits-lower-only` (REQ-bounded): no `CaptureLimits` value exceeds
-  16 MiB in total; `ExecutionLimits` requires a finite timeout and caps `grace`
-  at 30 s and `drain` at 10 s.
-- `INV-argv-preserved` (REQ-argv-only): the child observes exactly
-  `[program, argv…]` byte for byte for any UTF-8 argument content, including
-  whitespace, quotes, `$`, `;`, `*`, backslashes, and newlines.
-- `INV-env-exact` (REQ-no-global): the child observes exactly
-  `CommandSpec::environment` and the requested working directory, and a null
-  standard input when no protected input is declared.
-- `INV-secret-silent` (REQ-protected): for every protected value `v`, the
-  bytes of `v` appear in none of the `Debug`, `Display`, or serde renderings or
-  error text of any contract type, nor in the child's argv or environment;
-  `CommandProvenance` records environment variable names only.
-- `INV-native-status` (REQ-native-status): the native exit code or signal is
-  reported verbatim in `Termination::status` for every stop cause.
-- `INV-cause-precedence` (REQ-native-status): the stop cause is `Completed`
-  exactly when the leader's exit was observed before the runner sent a signal.
-- `INV-bounded-return` (REQ-owned-termination): `run` returns within the run
-  bound for any child behaviour, including descendants that hold pipes open or
-  leave the group, and within one cancellation tick plus `grace + drain + 1 s`
-  after cancellation.
-- `INV-group-reaped` (REQ-owned-termination): after `run` returns from a
-  timeout, cancellation, or terminated drain, no live process remains in the
-  owned group, and the leader has been reaped.
-- `INV-no-stray-signal` (REQ-owned-termination): the runner never signals a
-  process group whose leader it has already reaped.
-- `INV-capability-honesty` (REQ-capability-declared): `validate_provider`
-  accepts a provider only when declared run targets and `execution()` agree and
-  replay implies suite execution; every planning method returns
+  `set(D) = set(S)`. In that case `p` is a bijection with `S[p(i)] = key(D[i])`.
+- `INV-bind-witness` (`REQ-protected`): each kernel fault carries a genuine
+  witness, and each public `BindingFault` is a faithful projection of it:
+  - the kernel's `DuplicateDeclared { first, second }` has equal keys at
+    positions `first < second` in `D`, and
+    `BindingFault::DuplicateDeclared { name }` names declaration `second`;
+  - the kernel's `Missing { index }` has `key(D[index])` absent from `S`, and
+    `BindingFault::Missing { name }` names declaration `index`;
+  - the kernel's `Extra { index }` has `S[index]` absent from `D`, and
+    `BindingFault::Extra { position }` reports `index`.
+
+  Faults are checked in that order. Public faults never carry a reference.
+- `INV-validate-before-spawn` (`REQ-protected`, `REQ-one-runner`): if
+  `validate` fails, no process is created and the runner returns that error.
+- `INV-runner-parity` (`REQ-one-runner`): for every request,
+  `ScriptedCommandRunner` and `SystemCommandRunner` return the identical error
+  when `validate` fails. When `validate` succeeds, they diverge only as `D35`
+  defines.
+- `INV-delivery-refused` (`REQ-protected`): `SystemCommandRunner` returns
+  `ProtectedDeliveryUnavailable { name }` for every valid request that declares
+  a protected input, without creating a process.
+- `INV-secret-silent` (`REQ-protected`): for every protected value `v`, the
+  bytes of `v` appear in none of the `Debug` or `Display` renderings of any
+  type this crate defines, error text, the `process.run` span, the scripted
+  runner's records, or the argv and environment of any spec. This is a
+  guarantee about what the runner and contract types emit. It cannot cover
+  output that a child produces from an input it received (`AXIOM-child-echo`).
+- `INV-argv-preserved` (`REQ-argv-only`): the child observes exactly the spec's
+  argument vector, byte for byte, for UTF-8 arguments containing whitespace,
+  quotes, `$`, `;`, `*`, backslashes, and newlines.
+- `INV-guarantees` (all): `G1` to `G13` hold after every milestone.
+- `INV-capability-honesty` (`REQ-capability-declared`): `validate_provider`
+  accepts a provider only when its declared run targets and `execution()`
+  agree, and when replay implies suite execution. Every planning method returns
   `BackendError::Unsupported` for an undeclared capability or run target.
-- `INV-runner-parity` (REQ-one-runner): `ScriptedCommandRunner` and
-  `SystemCommandRunner` reject exactly the same invalid requests with the same
-  errors.
-- `INV-isolation` (REQ-no-global): two independent contexts used concurrently
-  produce the same results as when used sequentially.
-- `INV-streams-separate` (REQ-bounded): through `SystemCommandRunner`, bytes
-  a child writes to stdout appear only in `CommandOutput::stdout` and bytes it
-  writes to stderr only in `CommandOutput::stderr`, each with its own
-  `bytes_seen`, `bytes_retained`, `limit_bytes`, `truncated`, and head split.
-- `INV-json-isolation` (REQ-json-isolation): the complete raw stdout and
-  stderr of the command-line process, on success and on failure, have the
-  shapes in `REQ-json-isolation`, and neither contains the child's markers.
-- `INV-https-only` (REQ-supply-chain): an install plan containing a
-  `LocalArchive` source fails validation against the production
-  `ReleaseSourcePolicy`.
+- `INV-runner-failure-mapping` (`REQ-native-status`):
+  `interpret_runner_failure` maps `TimedOut` and `StdoutLimitExceeded` to
+  `Undetermined` outcomes for every requested target, with reasons `TimedOut`
+  and `OutputTruncated`, and maps every other error to `BackendError::Command`
+  (`D33`).
+- `INV-https-only` (`REQ-supply-chain`): `InstallPlan::validate` rejects a
+  `LocalArchive` or non-HTTPS source under the production `ReleaseSourcePolicy`.
+- `INV-isolation` (`REQ-no-global`): two independent providers with different
+  injected environments, run concurrently on separate threads, produce the same
+  results as when run sequentially.
+- `INV-json-isolation` (`REQ-json-isolation`, handed off): the raw transcript
+  shapes of `REQ-json-isolation` hold. With the
+  `error.arguments.stderr_excerpt` value removed from the failure diagnostic,
+  neither child marker occurs in the transcript.
 
-Lemmas (Verus; treat the decomposition as provisional):
+Lemmas proved in Verus (the decomposition is provisional):
 
-- `L-bind-sound`: `bind(D, S) = Ok(p)` implies the bijection property.
-- `L-bind-complete`: distinct `D` with `set(D) = set(S)` implies `Ok`.
+- `L-capture-init`: the empty account meets the capture specification for the
+  empty stream.
+- `L-capture-step`: if the account meets the specification for `c_0 … c_{k-1}`,
+  it meets it for `c_0 … c_k` after `push(c_k)`. With `L-capture-init`, this
+  gives `INV-capture-accounting` by induction.
+- `L-bind-sound`: if `bind(D, S) = Ok(p)`, then `p` has the bijection property.
+- `L-bind-complete`: if `D` is distinct and `set(D) = set(S)`, then
+  `bind(D, S)` returns `Ok`.
 - `L-bind-faults`: every `Err` satisfies `INV-bind-witness`.
-- `L-capture-init`: the empty account meets the specification for the empty
-  stream.
-- `L-capture-step`: if the account meets the specification for
-  `c_0 … c_{k-1}`, it meets it for `c_0 … c_k` after `push(c_k)`. With
-  `L-capture-init`, induction yields `INV-capture-accounting`.
 
 ### Axioms (trusted, not verified here)
 
-- `AXIOM-execve-argv`: on Unix, `std::process::Command` passes program and
-  arguments to `execve` without shell interpretation (Rust standard library
-  documentation). Exercised by `INV-argv-preserved` tests.
-- `AXIOM-env-clear`: `Command::env_clear` then `envs` yields exactly the
-  listed variables (std documentation). Exercised by `INV-env-exact` tests.
-- `AXIOM-process-group`: `CommandExt::process_group(0)` makes the child a new
-  group leader before `exec`; `rustix::process::kill_process_group` signals
-  every member that has not left the group (POSIX `setpgid`, `kill(2)`).
-- `AXIOM-pgid-pinned`: a process or group identifier is not reused while an
-  unreaped zombie holds it (POSIX). Basis for `INV-no-stray-signal`.
-- `AXIOM-sole-reaper`: nothing else in the process calls `waitpid(-1)` or sets
-  `SIGCHLD` to `SIG_IGN`. Documented precondition of `SystemCommandRunner`.
-- `AXIOM-group-containment`: Kani, Verus, Cargo, and Rustup descendants
-  normally stay in the group; escape is tolerated by `D13` but not contained.
-- `AXIOM-sigignore-exec`: an ignored signal stays ignored across `execve`
-  (POSIX). Basis for `D18`.
-- `AXIOM-sigpipe`: Rust binaries ignore `SIGPIPE`, so writing to a closed pipe
-  returns `EPIPE` (Rust runtime documentation).
-- `AXIOM-monotonic`: `std::time::Instant` is monotonic.
+- `AXIOM-execve-argv`: on Unix, `std::process::Command` passes the program and
+  arguments to `execve` without shell interpretation (Rust standard library).
+  It is exercised by the `INV-argv-preserved` test.
+- `AXIOM-env-overlay`: `Command::envs` adds variables to the inherited
+  environment (std). This is the basis of `G3`.
+- `AXIOM-pipe-separation`: a child's file descriptors 1 and 2 are distinct
+  pipes under `Stdio::piped()` (std). This is the basis of
+  `INV-streams-separate`, which is exercised end to end.
+- `AXIOM-child-echo`: the runner cannot constrain what a child writes. A
+  backend that echoes a protected input it received would place it in a
+  capture. Captures are therefore untrusted, possibly sensitive data that the
+  runner never logs (`G10`). No 4.4.1 production path delivers a protected input
+  (`D31`). Roadmap 4.4.2 restates this axiom when it adds delivery, and later
+  persistence tasks own redaction.
+- `AXIOM-cargo-metadata-parse`: `cargo_metadata` 0.23.1 `Metadata::parse` uses
+  `serde_json::from_str` without `deny_unknown_fields`, so a top-level
+  `metadata` object is accepted as `workspace_metadata`, and trailing
+  non-whitespace is rejected. This is the basis of the `EP-H1` fixture.
 - `AXIOM-verus`: Verus and Z3 are sound for the proved fragment.
 
 ### Methods per obligation
 
-- Obligation: `INV-bind-exact`, `INV-bind-witness` (`L-bind-*`).
-  Method: Verus proof of the mirrored kernel; exhaustive enumeration of the
-  production kernel against an oracle transcribed from the Verus `spec fn`s;
-  named `rstest` cases for readability. Rationale: callers can build
-  declaration lists and channels of any length, and the kernel is the security
-  gate before spawning; Verus gives the unbounded guarantee, enumeration gives
-  exhaustive coverage of small shapes. Domain: all finite `D` and distinct `S`
-  (Verus); every `D` with `|D| <= 3` and every distinct `S` with `|S| <= 3`
-  over a three-symbol alphabet (enumeration, about 1,600 pairs). Artefact:
-  `verus/protected_binding.rs`;
-  `crates/theoremc-runner/src/command/binding_kernel.rs` and
-  `binding_kernel_tests.rs`. Evidence: `make verus` reports zero errors;
-  `cargo nextest run -p theoremc-runner --all-features binding_kernel` passes.
-  Non-vacuity: the enumeration counts outcome classes in local variables and
-  asserts each class (`Ok`, `DuplicateDeclared`, `Missing`, `Extra`) occurs;
-  Verus witness lemmas show each antecedent is inhabited (a two-element
-  permutation and one input per fault); a seeded fault (dropping the
-  duplicate-declared scan) must fail both `make verus` and the enumeration,
-  then be reverted.
-- Obligation: `INV-bind-before-spawn`, `INV-runner-parity`.
-  Method: one `rstest` runner-contract suite parameterized over both runners.
-  Domain: missing, extra, duplicate, unsupported-mode, two-stdin, limits above
-  cap, and already-cancelled requests. Artefact:
-  `crates/theoremc-runner/tests/runner_contract.rs`. Evidence: identical errors
-  from both runners; for the process runner the fake tool's `touch-marker` mode
-  leaves no marker. Non-vacuity: a valid request creates the marker.
-- Obligation: `INV-capture-accounting` (`L-capture-*`).
-  Method: Verus proof of the mirrored account; property test of the production
-  account against an oracle transcribed from the specification; process-level
-  flood tests. Domain: all chunk sequences and limits (Verus); generated chunk
-  sequences with totals below, equal to, one above, and far above `h + t`, with
-  small limits including `h = 0` and `t = 0` (proptest, 512 cases). Artefact:
-  `verus/capture_accounting.rs`;
-  `crates/theoremc-runner/src/command/capture_kernel.rs` and tests.
-  Non-vacuity: a manual `TestRunner` loop classifies cases into local counters
-  and asserts the equality and one-over boundaries both occur; a seeded
-  off-by-one in tail eviction must fail both proof and property test.
-- Obligation: `INV-limits-lower-only`.
-  Method: `rstest` table at, below, and above each cap.
-- Obligation: `INV-argv-preserved`, `INV-env-exact`.
-  Method: property test spawning the fake tool's `echo-context` mode, which
-  writes argv, environment, working directory, and whether stdin is null as
-  NUL-separated records. Domain: up to eight UTF-8 arguments of up to 32 bytes
-  from an alphabet weighted towards shell metacharacters and whitespace; 64
-  cases with `max_shrink_iters = 64`. Non-vacuity: a named case with `"a b"`,
-  `"$(touch x)"`, and `"; exit 1"` arrives intact and creates no `x`.
-- Obligation: `INV-secret-silent`.
-  Method: property test over random 16-byte secrets placed in declarations,
-  channels, outputs, and errors, checking `Debug`, `Display`, and `serde_json`;
-  `insta` snapshots of redacted renderings (see test strategy); process test
-  that the secret reaches the child's stdin and nowhere else. Non-vacuity: a
-  negative control renders an unredacted copy in the test module and shows the
-  check fails.
-- Obligation: `INV-native-status`, `INV-cause-precedence`.
-  Method: `rstest` table running the fake tool with exit codes 0, 1, 2, and 101
-  and self-signalling with `SIGTERM` and `SIGKILL`; timeout and cancellation
-  cases assert the native status is carried.
-- Obligation: supervision decisions.
-  Method: exhaustive `rstest` table over the Cartesian product of state ×
-  {leader exited, not} × {cancelled, not} × {before, at, after} for each
-  relevant deadline × {pipes open, closed}; proptest that a later clock never
-  un-expires a deadline. Rationale: the function is finite, so enumeration is
-  exhaustive; Kani is not used (see the formal verification decision).
-- Obligation: `INV-bounded-return`, `INV-group-reaped`, `INV-no-stray-signal`.
-  Method: process integration tests: a cooperative sleeper (graceful timeout);
-  the `D18` `SIGTERM`-ignoring sleeper cancelled after its readiness file
-  appears (forced path); a leader that exits while a grandchild holds stdout
-  open (drain path); a grandchild that leaves the group with `setsid` via the
-  test-only shell wrapper (bounded return without containment). Evidence: `run`
-  returns within its documented bound plus 5 s slack; a process counts as gone
-  when `/proc/<pid>` is absent, is in state `Z`, or has a different start time
-  than recorded; no non-zombie process in `/proc` carries the owned group
-  identifier. Non-vacuity: each test first asserts the grandchild is alive.
-- Obligation: `INV-capability-honesty`.
-  Method: `rstest` cases with honest and dishonest providers defined in the
-  test module, and a case per undeclared run target.
-- Obligation: `INV-isolation`, `REQ-no-global`.
-  Method: the BDD scenario running two fake providers with different
-  environments on two threads, compared with sequential runs; a fitness test
-  scanning `crates/theoremc-runner/src` (excluding `*_tests.rs` and comments)
-  for `std::env`, `static mut`, `thread_local!`, `OnceLock`, `LazyLock`,
-  `set_current_dir`, and `std::process` outside `src/process/` and the fake
-  tool.
-- Obligation: `INV-streams-separate`.
-  Method: integration tests through `SystemCommandRunner` with a `/bin/sh` test
-  child (the convention of [#257]'s `system_tests.rs`) that writes `OUT-HEAD`,
-  filler, and `OUT-TAIL` to stdout and `ERR-HEAD`, filler, and `ERR-TAIL` to
-  stderr, interleaved. Cases: both streams within their limits (each capture
-  equals its stream byte for byte, `truncated` false); both over bookend limits
-  (heads start with the head markers, tails end with the tail markers,
-  `bytes_seen` exact, `bytes_retained = limit_bytes`, `truncated` true); stdout
-  over and stderr within, and the reverse. Artefact:
-  `crates/theoremc-runner/tests/bookend_capture.rs`. Non-vacuity: every case
-  asserts each marker is absent from the other stream's capture; a seeded fault
-  that swaps the two pipes must fail.
-- Obligation: `INV-json-isolation` (handed off; see `EP-H1`).
-  Method: end-to-end test of the `cargo-theorem` binary with a cleared
-  environment and a real child run by the production `SystemCommandRunner`.
-- Obligation: `INV-https-only`.
-  Method: `rstest` table over plans with HTTPS, HTTP, and local sources under
+- `INV-capture-accounting` (`L-capture-*`):
+  - Method: a Verus proof of the mirrored kernel, plus a property test of the
+    production kernel against an oracle transcribed from the `spec fn`
+    (concatenate the chunks, then slice).
+  - Domain: all chunk sequences and limits (Verus); generated sequences of up
+    to six chunks of up to six bytes, with `h` and `t` in `0..6` (proptest, 512
+    cases).
+  - Artefacts: `verus/capture_accounting.rs`;
+    `crates/theoremc-runner/src/capture.rs` and `capture_tests.rs`; bookend
+    cases in `stream_property_tests.rs`.
+  - Non-vacuity: the property test tallies the below, equal, one-over, and
+    far-over boundaries in a local `RefCell` and requires all four to occur. A
+    seeded off-by-one in the ring wrap must fail both the proof and the
+    property test.
+- `INV-streams-separate`:
+  - Method: integration tests through `SystemCommandRunner` with `/bin/sh`
+    children that write interleaved `OUT-HEAD`, filler, and `OUT-TAIL` to
+    stdout, and `ERR-HEAD`, filler, and `ERR-TAIL` to stderr.
+  - Cases: both streams within their bookend limits (byte-exact captures,
+    `truncated` false); both over (heads start with the head markers, tails end
+    with the tail markers, `bytes_seen` exact, `bytes_retained` equal to
+    `limit_bytes`); and one stream over with the other within, both ways round.
+  - Artefact: `crates/theoremc-runner/tests/bookend_capture.rs`.
+  - Non-vacuity: every case asserts each marker is absent from the other
+    capture. A seeded swap of the two pipes in a test-only wrapper must fail.
+- `INV-ceiling`: an `rstest` table at, below, and above the ceiling for
+  `bookend`, and `validate_run_plan` cases.
+- `INV-bind-exact`, `INV-bind-witness` (`L-bind-*`):
+  - Method: a Verus proof of the mirrored kernel, plus exhaustive enumeration
+    of the production kernel against an oracle transcribed from the `spec fn`s.
+  - Domain: every `D` with `|D| <= 3` and every distinct `S` with `|S| <= 3`,
+    over a three-symbol alphabet.
+  - Artefacts: `verus/protected_binding.rs`; `src/binding_kernel.rs` and
+    `binding_kernel_tests.rs`.
+  - Non-vacuity: the enumeration counts each outcome class (`Ok`,
+    `DuplicateDeclared`, `Missing`, `Extra`) in local variables and requires
+    each to occur. Verus witness lemmas inhabit each antecedent. A seeded
+    removal of the duplicate scan must fail both.
+- `INV-validate-before-spawn`, `INV-runner-parity`, `INV-delivery-refused`:
+  - Method: one `rstest` runner-contract suite, parameterized over both runners.
+  - Cases: missing, extra, duplicate, unsupported mode, two stdin declarations,
+    an already-raised cancellation signal, a valid request with no protected
+    input, and a valid request with one.
+  - Artefact: `crates/theoremc-runner/tests/runner_contract.rs`
+    (`required-features = ["test-support"]`).
+  - Evidence: identical errors from both runners for the invalid cases. For the
+    valid protected request, `ProtectedDeliveryUnavailable` from the production
+    runner and a recorded execution in the scripted runner.
+  - Non-vacuity: every case's spec runs `/bin/sh -c 'touch "$1"' sh <marker>`.
+    For each rejected case the marker must be absent, and the valid unprotected
+    case must create it.
+- `INV-secret-silent`:
+  - Method: a property test over random 16-byte secrets placed in channels,
+    declarations, requests, errors, and scripted records, checking every
+    `Debug` and `Display` rendering and the captured span fields (with
+    `tracing-subscriber`, as `span_tests.rs` does). It is backed by `insta`
+    snapshots of redacted renderings.
+  - Non-vacuity: a negative control renders an unredacted copy in the test
+    module and shows the check fails.
+- `INV-argv-preserved`:
+  - Method: a property test through `SystemCommandRunner` whose child is
+    `/bin/sh -c 'printf "%s\0" "$@"' sh <args>`.
+  - Domain: up to eight UTF-8 arguments of up to 32 bytes, weighted towards
+    shell metacharacters and whitespace (64 cases, `max_shrink_iters = 64`).
+  - Non-vacuity: a named case with `"$(touch x)"` and `"; exit 1"` arrives
+    intact and creates no `x`.
+- `INV-guarantees`: [#257]'s `system_tests.rs`, `span_tests.rs`, property tests,
+  and the `cargo-theorem` workspace suites run unchanged after every milestone.
+  The only edits allowed are the mechanical `CommandRequest` migration of test
+  doubles in `EP-M2`, and that commit's message names every edited test.
+- `INV-capability-honesty`: `rstest` cases with honest and dishonest providers
+  defined in the test module, plus one case per undeclared run target.
+- `INV-runner-failure-mapping`: an `rstest` table over every `CommandError`
+  variant.
+- `INV-https-only`: an `rstest` table over HTTPS, HTTP, and local sources under
   the production and test policies.
+- `INV-isolation`, `REQ-no-global`:
+  - The behavioural scenario "Independent providers do not share state".
+  - A fitness test, `crates/theoremc-runner/tests/no_global_state.rs`. It reads
+    the crate's `src` through `cap_std`, ignoring `*_tests.rs` files and
+    comments, and fails on `std::env`, `set_current_dir`, `static mut`,
+    `thread_local!`, `OnceLock`, and `LazyLock` anywhere. It also fails on
+    `std::process::Command` outside `system.rs`, and on `std::process` or
+    `crate::system` under `backend/` or `test_support/`. All of these pass on
+    `main` today, so the test forbids nothing that 4.2.1 permits.
+- `INV-json-isolation`: by `EP-H1`'s test, in 4.2.4's pull request.
 
 ### Test strategy notes
 
 Assertions use `googletest` matchers for structured values (`matches_pattern!`
-for `Termination`, `BindingFault`, and `BackendError`; `elements_are!` for
-recorded command lists) and `pretty_assertions::assert_eq` for whole
-`CommandSpec` and `InstallPlan` comparisons. `insta` snapshots cover outputs
-whose shape is a contract consumed later: `CommandProvenance` JSON, redacted
-`Debug` of a spec with a protected declaration, `Display` of every
-`CommandError` and `BackendError` variant, the fake provider's `InstallPlan`,
-the success scenario's recorded command list, and `BackendDescriptor` JSON
-(which `backend get` consumes in 4.4.3). Snapshots contain no paths from the
-host: tests build specs under fixed absolute fixture paths such as `/opt/fake`.
-Every assertion carries a diagnostic message. No end-to-end CLI test is added,
-because no command-line behaviour changes; the process-level tests are the
-end-to-end tests for the runner boundary.
+for `CommandError`, `BindingFault`, `BackendError`, and outcomes;
+`elements_are!` for recorded command lists) and `pretty_assertions::assert_eq`
+for whole specs and plans. Every assertion carries a diagnostic message.
+
+`insta` snapshots cover:
+
+- the `Display` of every new `CommandError` and every `BackendError` variant;
+- the redacted `Debug` of a request with a protected declaration and channel;
+- the fake provider's `InstallPlan`;
+- the success scenario's recorded command list.
+
+Snapshots use fixed fixture paths such as `/opt/fake`.
+
+No CLI end-to-end test is added, because no command-line behaviour changes. The
+real-child tests are the end-to-end tests for the runner boundary.
 
 ### Formal verification decision
 
 Verus is warranted for two kernels:
 
-1. Protected-input binding is the security gate before a process starts: a
-   wrong answer runs a command without its credential or binds a secret to the
-   wrong declaration. Callers may build declaration lists and channels of any
-   length, so the property is unbounded even though `D7` limits stdin delivery
-   to one input.
-2. Bookend capture accounting is the contract behind four persisted fields in
-   design §8.6 and behind every parser's view of truncated output; it is an
-   inductive property over unbounded chunk sequences.
+- Protected-input binding is the security gate before a process starts.
+  Declaration lists and channels have unbounded length, even though `D7` limits
+  delivery to one stdin input per command.
+- Bookend capture accounting underlies four persisted fields (design §8.6) and
+  every parser's view of truncated output. It is an inductive property over
+  unbounded chunk sequences.
 
-Verus is not warranted for the supervision state machine (its risk lies in
-operating-system behaviour, which a model proof would not discharge; the finite
-decision function is enumerated exhaustively and the effects are tested end to
-end), value-type validation (finite partitions), argv preservation (a platform
-axiom tested end to end), or provider validation (finite). Kani is not used:
-the repository runs Kani only for generated harnesses, the local Kani test
-environment is known to be broken, and the interesting kernel cases need
-unbounded lengths.
+Verus is not warranted for:
 
-The bridge between proof and production is `D16` and `D17`. Tests continue to
-own every observable behaviour; the proofs own only the two semantic
-properties, and proof obligations that shaped the API (binding faults in
-declaration order, the channel-as-map precondition, the bookend representation)
-are recorded in design §12.1 and ADR-0016, not only in `verus/`.
+- request validation beyond binding, provider validation, or
+  `interpret_runner_failure`, which are finite partitions covered by tables;
+- argument-vector preservation, which is a platform axiom tested end to end.
 
-### Suggested BDD features
+Kani is not used: the repository runs Kani only for generated harnesses, and
+the kernels' interesting cases need unbounded lengths. The bridge is `D16`
+(textual mirror tripwire in `make test`) and `D17` (shared representations).
+Tests own all observable behaviour, and the proof-shaped decisions (fault
+order, the channel-as-map precondition, the ring representation) are recorded
+in design §12.1 and ADR-0016.
+
+### Behavioural feature
 
 Path:
 `crates/theoremc-runner/tests/features/backend_provider_contract.feature`, run
@@ -1330,16 +1346,16 @@ Feature: Backend provider contract
   Scenario: A fake provider exercises every capability without process-global state
     When the caller exercises each capability in order
     Then each capability produces the expected outcome:
-      | capability   | outcome                        | recorded command      |
-      | discover     | installation at /opt/fake      | /opt/fake/bin/fake    |
-      | resolve      | release 1.2.3                  |                       |
-      | plan_install | download, extract, normalize   |                       |
-      | check        | healthy                        | /opt/fake/bin/fake    |
-      | prepare      | toolchain step                 |                       |
-      | plan_run     | proof-file command             |                       |
-      | parse_run    | one target proved              |                       |
-      | plan_replay  | playback command               |                       |
-      | parse_replay | playback artefact              |                       |
+      | capability       | outcome                         | recorded command   |
+      | discover         | installation at /opt/fake       | /opt/fake/bin/fake |
+      | resolve          | release 1.2.3                   |                    |
+      | plan_install     | download, extract, normalize    |                    |
+      | check            | healthy, toolchain missing      | /opt/fake/bin/fake |
+      | plan_preparation | toolchain step                  |                    |
+      | plan_run         | proof-file command              |                    |
+      | parse_run        | one target proved               |                    |
+      | plan_replay      | playback command                |                    |
+      | parse_replay     | playback artefact               |                    |
     And every recorded command uses an absolute program and the injected environment
 
   Scenario: Independent providers do not share state
@@ -1352,10 +1368,10 @@ Feature: Backend provider contract
     When the caller discovers the installation
     Then discovery fails with error code "backend.not_installed"
 
-  Scenario: A timed-out run is parsed as undetermined
-    Given the scripted runner stops the run on timeout after partial output
-    When the caller parses the run output
-    Then the target outcome is "undetermined" with reason "timed_out"
+  Scenario: A run that exceeds its deadline is reported as undetermined
+    Given the scripted runner reports that the run exceeded its deadline
+    When the caller interprets the runner failure
+    Then every requested target is "undetermined" with reason "timed_out"
 
   Scenario: A command with a missing protected input is rejected before any process is created
     Given a run plan that declares the protected input "token"
@@ -1372,330 +1388,331 @@ Feature: Backend provider contract
 ```
 
 Links: `REQ-no-global`, `REQ-capabilities`, `REQ-evidence-status`,
-`REQ-protected`, `REQ-capability-declared`; milestone `EP-M4`.
+`REQ-native-status`, `REQ-protected`, `REQ-capability-declared`; milestone
+`EP-M4`.
 
 ## Plan of work
 
-### `EP-M0` feasibility probes (prototype, scratch deleted afterwards)
+Pull requests are opened from `main`, in order: PR A (`EP-M0`, `EP-M1`), PR B
+(`EP-M2` to `EP-M4`, stacked on PR A with `gh stack`), and PR C (`EP-M6`,
+stacked on PR B). Commit after each green step.
 
-Questions: can the pinned `rust-prover-tools` install and run Verus; does the
-shared `install-prover-tools` action accept `tools: verus`; and do the needed
-`rustix` APIs (`process::kill_process_group`, `process::waitid` with
-`WaitIdOptions::NOWAIT`, `event::poll`, non-blocking pipe configuration) exist
-in 1.1.5 with the features chosen, compile at Rust 1.89, and need no `unsafe`?
+### `EP-M0` feasibility probes
 
-1. Create `tools/verus/VERSION` and `tools/verus/SHA256SUMS`, re-reading the
-   digest from the GitHub releases API at implementation time and using the
-   newest non-rolling release if a newer one exists. The values on 2026-11-16
-   are:
+Two questions:
 
-   ```plaintext
-   tools/verus/VERSION:
-   0.2026.11.02.8bf68ee
+1. Does the pinned `rust-prover-tools` install Verus here? This is already
+   answered yes; see `Context and orientation`.
+2. Does the shared `install-prover-tools` action, at the commit pinned in
+   `.github/workflows/proofs.yml`, accept `tools: verus`?
 
-   tools/verus/SHA256SUMS:
-   f3a0119292df8855e4435da8130bee1873b0e6a60c306accf81a08ea687bba3c  verus-0.2026.11.02.8bf68ee-x86-linux.zip
-   ```
+Read the action's inputs to answer the second. If it does not, `verus.yml` runs
+`make install-verus` instead. Record the result in `Artefacts and notes`.
 
-2. Add `.verus/` to `.gitignore`, add the Make targets from `Concrete steps`,
-   then install Verus and verify a trivial lemma kept under `/tmp`:
-
-   ```bash
-   make install-verus
-   make verus VERUS_PROOF_FILE=/tmp/verus-probe/probe.rs
-   ```
-
-3. Read the `install-prover-tools` action at the commit pinned in
-   `.github/workflows/proofs.yml` and record whether it supports Verus.
-4. In a scratch crate under `/tmp`, exercise the four `rustix` APIs and run
-   `cargo +1.89 check`.
-
-Go: all succeed; keep the pins, ignore entry, and targets for `EP-M1`. No-go on
-Verus: bump `tools/rust-prover-tools/REF` to a commit that supports
-`verus install` and retry once, else stop. No-go on the action: the workflow
-uses `make install-verus`. No-go on `rustix`: stop and escalate. Record
-transcripts in `Artefacts and notes`.
+Probes for process groups, non-reaping waits, polling, and non-blocking pipes
+belong to roadmap 4.4.2 and are not run here.
 
 ### `EP-M1` subprocess-output contract: bookend capture and its proof
 
-Assigned: `REQ-bounded`, `INV-capture-accounting`, `L-capture-*`,
-`INV-streams-separate`, `INV-limits-lower-only` (bookend), `GAP-no-verus`,
-`D22`. Pull request A, branched from `main` at `5367a19`.
+Assigned: `REQ-bounded`, `REQ-library-boundary`, `INV-capture-accounting`,
+`INV-streams-separate`, `INV-ceiling` (bookend part), `L-capture-*`,
+`GAP-no-verus`, `D22`.
 
-1. Proof sketch first: write `verus/runner_contract.rs` (the root, with
-   `mod` declarations) and `verus/capture_accounting.rs` containing the capture
-   `spec fn`s and the `L-capture-init` and `L-capture-step` statements only; run
-   `make verus` and record the open goals.
-2. Red: add `crates/theoremc-runner/src/capture_tests.rs` (named `rstest`
-   cases, plus a property test against an oracle transcribed from the `spec fn`
-   that concatenates the chunks and slices head and tail, with a classification
-   that requires the below, equal, one-over, and far-over boundaries to occur),
-   bookend cases in `src/stream_property_tests.rs`, doctests for the new
-   `StreamLimit` and `CapturedStream` items, and `tests/bookend_capture.rs` from
-   `INV-streams-separate`. They fail to compile.
-3. Green: add `src/capture.rs` with `CaptureAccount::{new, seen, push, finish}`
-   and `ordered_tail` between `MIRROR` markers, using `Vec::get` and
-   `Vec::get_mut` (which the `EP-M0` probe showed Verus accepts) and the `D17`
-   ring representation. In `src/spec.rs` add
-   `OverflowPolicy::Bookend { head_bytes }`, `MAX_RETAINED_BYTES`,
-   `StreamLimit::bookend`, `StreamLimit::backend_default`, and a crate-private
-   `retention()` that maps each policy to a head and tail size. In
-   `src/output.rs` add `CapturedStream::head_bytes`, `from_bookends`, `head()`,
-   and `tail()`; `new` keeps its meaning (everything is head). Replace
-   `Retention`, `retain_prefix`, and `retain_tail` in `stream.rs` with the
-   kernel, keeping the `Fail` overflow signal. `system.rs` is unchanged.
+1. Proof sketch first. Write `verus/runner_contract.rs` (the root, with `mod`
+   declarations) and `verus/capture_accounting.rs`, containing the `spec fn`s
+   and the statements of `L-capture-init` and `L-capture-step`, with empty or
+   failing proof bodies. Run `make verus` and record the open goals.
+2. Red. Add `src/capture_tests.rs`, bookend cases in
+   `src/stream_property_tests.rs`, doctests for the new items,
+   `tests/bookend_capture.rs`, and `tests/dependency_boundary.rs`. The last
+   reads the crate manifest through `cap_std` and fails if it names
+   `ortho_config`, `cargo-orthohelp`, `clap`, or `cargo-theorem`. Run
+   `cargo nextest run -p theoremc-runner --all-features` and expect compile
+   failures.
+3. Green, in `crates/theoremc-runner`:
+   - Add `src/capture.rs` with `CaptureAccount::{new, seen, push, finish}` and
+     `ordered_tail`. Put the bodies between `MIRROR` markers, use `Vec::get` and
+     `Vec::get_mut`, and use a `Vec<u8>` ring with an explicit write position.
+   - In `src/spec.rs`, add `OverflowPolicy::Bookend { head_bytes }`,
+     `MAX_RETAINED_BYTES`, `StreamLimit::bookend`,
+     `StreamLimit::backend_default`, and the crate-private `retention()`.
+   - In `src/output.rs`, add `CapturedStream::head_bytes`, `from_bookends`,
+     `head()`, and `tail()`. `new` keeps its meaning: everything is head.
+   - In `src/stream.rs`, replace `Retention`, `retain_prefix`, and
+     `retain_tail` with the kernel, keeping the `Fail` overflow signal.
+   - Do not change `system.rs`.
 4. Mirror each marked body into `verus/capture_accounting.rs`, adding only
    `// ghost` lines, and discharge the lemmas. Apply the `D17` shape gate
    before counting proof attempts.
-5. Add `crates/theoremc-runner/tests/verus_mirror.rs`, the root
-   `tests/verus_makefile_contract.rs`, `tools/verus/VERSION`,
-   `tools/verus/SHA256SUMS`, `tools/verus/README.md`, the `.verus/` ignore
-   entry, the `install-verus` and `verus` targets with the locked `PROVER_TOOLS`
-   (`D20`), and `.github/workflows/verus.yml`.
-6. Run the seeded-fault controls (an off-by-one in the ring wrap, and swapped
-   pipes) and revert them.
+5. Add the on-ramp:
+   - `tools/verus/VERSION` (`0.2026.11.29.f823b28`, or the newest non-rolling
+     release at implementation time) and `tools/verus/SHA256SUMS`;
+   - `tools/verus/README.md`;
+   - the `.verus/` ignore entry;
+   - the `install-verus` and `verus` targets, with `PROVER_TOOLS` locked to the
+     pinned source and a command-line-only contract seam (`D20`). Confirm
+     `make -n install-kani` still expands to the pinned source;
+   - `crates/theoremc-runner/tests/verus_mirror.rs`;
+   - the root `tests/verus_makefile_contract.rs`, which checks for non-empty
+     pins, a checksum row that names the archive, recipes that delegate through
+     `$(PROVER_TOOLS)` without `curl`, `unzip`, `sha256sum`, or
+     `rustup toolchain install`, and a recorded dry run through the seam;
+   - `.github/workflows/verus.yml`, triggered by pull requests that touch
+     `verus/**`, `tools/verus/**`, `tools/rust-prover-tools/**`,
+     `crates/theoremc-runner/src/capture.rs`,
+     `crates/theoremc-runner/src/binding_kernel.rs`, or the workflow, and
+     weekly.
+6. Add the developers' guide's Verus section (the proof inventory, the mirror
+   rule, and `make verus`).
+7. Run the seeded-fault controls (a ring-wrap off-by-one, and swapped pipes in
+   a test-only wrapper) and revert them.
 
-### `EP-M2` protected inputs and request validation
+### `EP-M2` protected inputs, cancellation signal, and request validation
 
-Assigned: `INV-bind-exact`, `INV-bind-witness`, `INV-limits-lower-only`,
-`INV-secret-silent`, `L-bind-*`.
+Assigned: `REQ-protected`, `REQ-one-runner` (request and
+cancellation-before-start), `INV-bind-exact`, `INV-bind-witness`,
+`INV-validate-before-spawn`, `INV-delivery-refused`, `INV-secret-silent`,
+`L-bind-*`, `G13` migration, `D31`, `D35`.
 
-Extend [#257]'s `CommandSpec` with protected-input declarations (a name and a
-delivery mode). Add `ProtectedInputChannel` (a map), `CommandRequest`
-(`CommandRequest::new(&spec)` with `with_inputs` and `with_cancellation`), and
-`CommandRequest::validate`. Add the binding kernel `binding_kernel::bind_keys`
-between `MIRROR` markers, with `verus/protected_binding.rs`, the exhaustive
-enumeration tests, the redaction property test, and the snapshots. Migrate
-`CommandRunner::run` to take `&CommandRequest` and update every caller in the
-same commit, including `crates/cargo-theorem/src/workspace/cargo_adapter.rs`
-and its test doubles. Add no compatibility shim: the crate is pre-1.0 and
-internal.
+1. Proof sketch first: `verus/protected_binding.rs` with the binding `spec fn`s
+   and the `L-bind-*` statements.
+2. Red: `src/binding_kernel_tests.rs` (enumeration and named cases),
+   `src/request_tests.rs` (validation order, cancellation-before-start, and the
+   interim refusal), and `src/redaction_tests.rs` (the secrecy property, a
+   negative control, and snapshots).
+3. Green: add these flat modules to `crates/theoremc-runner/src`:
+   - `protected.rs`: `ProtectedInputName`, `ProtectedInputRef`,
+     `ProtectedValue` (with a redacted `Debug`, and no `Display`, `Clone`, or
+     serialization), `DeliveryMode::Stdin`, `ProtectedInputDeclaration`, and
+     `ProtectedInputChannel`, a `BTreeMap` whose `insert` rejects a duplicate
+     reference;
+   - `binding_kernel.rs`: `bind_keys` between `MIRROR` markers;
+   - `cancel.rs`: `CancellationSignal` (`Clone`, an `Arc<AtomicBool>`, with
+     `cancel()` and `is_cancelled()`);
+   - `request.rs`: `CommandRequest` and `CommandRequest::validate`.
+4. Also in green:
+   - Extend `CommandSpec` with the `protected_inputs` field and
+     `with_protected_input`.
+   - Extend `CommandError` with `ProtectedInput(BindingFault)`,
+     `UnsupportedDelivery { name }`, `ProtectedDeliveryUnavailable { name }`,
+     and `CancelledBeforeStart`, each with an `outcome()` name.
+   - Change `CommandRunner::run` to take `&CommandRequest<'_>`.
+     `SystemCommandRunner` calls `validate` first, refuses a valid request that
+     declares a protected input with `ProtectedDeliveryUnavailable`, and
+     otherwise runs exactly as before.
+5. In the same commit, migrate every caller and double listed in
+   `Context and orientation` to `CommandRequest::new(&spec)`.
+6. Mirror `bind_keys` into `verus/protected_binding.rs` and discharge the
+   lemmas; run the seeded-fault control.
+7. If `system.rs` would exceed 400 lines, extract its cleanup helpers into a
+   flat sibling module (`system_cleanup.rs`) in a separate refactoring commit,
+   with the existing tests unchanged.
 
-### `EP-M3` provider traits, contexts, and provider validation
+### `EP-M3` provider traits, contexts, and validation
 
 Assigned: `REQ-capabilities`, `REQ-separation`, `REQ-capability-declared`,
-`REQ-evidence-status`, `REQ-supply-chain`, `INV-capability-honesty`,
-`INV-https-only`.
+`REQ-evidence-status`, `REQ-supply-chain`, `REQ-argv-only` (provider types),
+`INV-capability-honesty`, `INV-ceiling` (plan part),
+`INV-runner-failure-mapping`, `INV-https-only`, `D33`.
 
-Create the `backend` module with the types and traits in
-`Interfaces and dependencies`. Red: `src/backend/provider_validation_tests.rs`,
-`install_plan_tests.rs`, and `outcome_tests.rs` with in-test providers. Green:
-implement `validate_provider`, `InstallPlan::validate`, and the outcome types.
+Create `crates/theoremc-runner/src/backend/` with the types and traits in
+`Interfaces and dependencies`. Red:
 
-### `EP-M4` scripted runner, fake provider, contract suite, success scenario
+- `backend/provider_validation_tests.rs`;
+- `backend/install_plan_tests.rs`;
+- `backend/outcome_tests.rs`, including `runner_failures`;
+- `backend/plan_validation_tests.rs`.
 
-Assigned: `REQ-no-global`, `REQ-one-runner` (doubles), `INV-isolation`,
-`INV-runner-parity` (scripted half).
+They use providers defined in the test modules. Green: implement
+`validate_provider`, `validate_run_plan`, `InstallPlan::validate`,
+`interpret_runner_failure`, and the value types.
 
-Create `src/test_support/` (`#[cfg(feature = "test-support")]`):
-`ScriptedCommandRunner` (expected-command matchers with scripted
-`Result<CommandOutput, CommandError>` replies; calls `CommandRequest::validate`
-first; records each executed `CommandSpec`; `verify()` returns `Result` listing
-unmatched or leftover expectations), `FakeBackend` (all capabilities; discovery
-probes `<FAKE_HOME>/bin/fake --version`; preparation emits a toolchain step
-when the health report says the toolchain is missing; `parse_run` maps
-termination and a simple line protocol on stdout to `TargetOutcome`s; replay
-plans and parses a playback command whose artefact is a file under the run
-directory), and `FakeBackend::without_replay`.
+### `EP-M4` doubles, fake provider, contract suite, and the success scenario
 
-Red: the feature file and `tests/backend_provider_contract_bdd.rs`,
-`tests/runner_contract.rs` (both runners, for every validation case; `D31`), and
-`tests/no_global_state.rs`. Green: implement the doubles. The roadmap success
-criterion is met when the first scenario passes. Open stacked PR B.
+Assigned: `REQ-no-global`, `REQ-one-runner` (doubles), `INV-runner-parity`,
+`INV-isolation`, `INV-argv-preserved`.
 
-### `EP-M5` supervision changes to `SystemCommandRunner` (moved to roadmap 4.4.2)
+Create `src/test_support/` (`#[cfg(feature = "test-support")]`) with:
 
-This milestone is out of scope for 4.4.1 (`D29`). It is kept here as the
-carried-forward scope and the approved supersessions (`D27`, `D28`) for the
-roadmap 4.4.2 ExecPlan, which should start from this text.
+- `ScriptedCommandRunner`. It calls `CommandRequest::validate` first. It
+  records each validated request's spec and the names of its bound protected
+  inputs, never their values. It replies with a scripted
+  `Result<CommandOutput, CommandError>` per expected command. `verify()` returns
+  `Result`, listing unmatched or leftover expectations.
+- `FakeBackend`, with every capability, built from an injected
+  `EnvironmentSnapshot`:
+  - discovery probes `<FAKE_HOME>/bin/fake --version` through the probe
+    context's runner;
+  - `check` reports a missing toolchain, and preparation then plans a toolchain
+    step;
+  - `parse_run` maps a simple line protocol on stdout to `TargetOutcome`s;
+  - replay plans and parses a playback command with one expected artefact.
+- `FakeBackend::without_replay`.
 
-Assigned: `REQ-one-runner`, `REQ-owned-termination`, `REQ-protected` (delivery),
-`REQ-bounded` (pumping), `INV-argv-preserved`, `INV-env-exact`,
-`INV-native-status`, `INV-cause-precedence`, `INV-bounded-return`,
-`INV-group-reaped`, `INV-no-stray-signal`, `INV-runner-parity` (process half).
+Red:
 
-Supersessions proposed in this milestone. Each needs an approved ADR-0016
-amendment of ADR-0014 or ADR-0015 before its code lands, and each updates the
-4.2.1 adapter and its tests in the same change:
+- the feature file and `tests/backend_provider_contract_bdd.rs`;
+- `tests/runner_contract.rs` (both runners, plus `argv_round_trip`);
+- `tests/no_global_state.rs`.
 
-- `G3` and `G12`, if maintainer question Q2 approves `D4`: the child
-  environment is cleared, programs are absolute, and the 4.2.1 adapter supplies
-  `PATH`, `HOME`, and Rustup variables from its injected environment.
-- `G6`, if maintainer question Q3 approves `D5`: timeouts and cancellations
-  return `Termination` data with native status. `map_command_error` and
-  `check_exit` in `cargo_adapter.rs` move the `cargo.timed_out` mapping to the
-  new shape.
-- `G7` and `G8` are strengthened rather than weakened: the owned process
-  group, `SIGTERM`, grace, then `SIGKILL`; non-reaping waits (`D14`); and the
-  single-thread poll loop that abandons pipes at the run bound (`D13`). The run
-  bound and the `StreamsHeldOpen` wording are restated in ADR-0016, and
-  `wait-timeout` is removed.
-
-Guarantees not listed here (`G1`, `G2`, `G4`, `G5`, `G9`, `G10`, `G11`, `G13`
-as migrated in `EP-M2`) stay unchanged. #257's `system_tests.rs` cases stay
-green, except those whose guarantee an approved supersession changes. Each such
-case is updated in the same commit and named in the commit message.
-
-Amend ADR-0015's guarantee (`D25`) and restructure [#257]'s `src/system.rs` and
-`src/stream.rs` into `src/process/` (`#[cfg(unix)]`): `mod.rs`
-(`SystemCommandRunner`, `impl CommandRunner`), `spawn.rs` (`env_clear`, `envs`,
-`current_dir`, `process_group(0)`, piped stdout and stderr, piped or null
-stdin; non-blocking pipe ends), `guard.rs` (owns `Child` and group identifier;
-kills and reaps on drop), `supervise.rs` (the `D13` poll loop; reads 64 KiB
-chunks into each `CaptureAccount`; writes the protected input; records pipe
-errors on the stream), `decide.rs` (pure `next_action`), and `signal.rs`
-(`kill_process_group` with `TERM`, `CONT`, and `KILL`, mapping `ESRCH` to
-"gone"; `waitid` with `NOWAIT`). Add `src/test_support/fake_tool.rs` and the
-`src/bin/fake_tool.rs` shim (`[[bin]] name = "theoremc-runner-fake-tool"`,
-`required-features = ["test-support"]`) with modes `echo-context`,
-`exit <code>`, `signal <name>`, `sleep <ms>`, `ready-then-sleep <file> <ms>`,
-`flood <stream> <bytes>`, `spawn-lingering-grandchild <pid-file>`,
-`read-stdin`, and `touch-marker <path>`. Every sleeping mode exits after at
-most 30 s and when its parent process changes.
-
-Red: `tests/process_runner.rs` with submodules under `tests/process_runner/`,
-and the process half of `tests/runner_contract.rs`; declare both test targets
-with `required-features = ["test-support"]`; add the `process-runner` nextest
-group (`max-threads = 2`, filter
-`binary(=process_runner) | binary(=runner_contract)`). Green: implement the
-adapter. Refactor until every function is within the Clippy thresholds. Roadmap
-4.4.2 opens its own pull request.
+Declare the new test targets with `required-features = ["test-support"]`.
+Green: implement the doubles. The roadmap success criterion is met when the
+first scenario passes.
 
 ### `EP-H1` handoff: JSON stream-isolation regression test (lands with 4.2.4)
 
-Assigned: `REQ-json-isolation`, `INV-json-isolation`, `D23`. This plan owns the
-test, but it is committed in the integration pull request of roadmap 4.2.4 (or
-4.2.3, if that lands first), because that is the first change in which a
-command runs a child through the production runner behind the 4.1.4 JSON
-emitter. It was reconciled against `main` at `5367a19` and [#260] at `dd7a304`.
+Assigned: `REQ-json-isolation`, `INV-json-isolation`, `D23`, `D26`, `D30`.
+
+4.4.1 delivers this specification and the roadmap handoff, which are already on
+this branch. The test is committed and must pass in the integration pull
+request of roadmap 4.2.4 (or 4.2.3, if that lands first), the first change in
+which a command runs a child through the production runner behind the 4.1.4
+JSON emitter. Neither that test nor [#260]'s implementation is a completion
+criterion of 4.4.1.
 
 Test file: `crates/cargo-theorem/tests/subprocess_output_isolation.rs`. It runs
 the `cargo-theorem` binary (`CARGO_BIN_EXE_cargo-theorem`) with a cleared
-environment, as `crates/cargo-theorem/tests/entry_points/process.rs` does. Only
-the variables the command needs are set, plus `CARGO=<stub path>`. The adapter
-reads `CARGO` through the injected environment (`CargoProgram::from_env`), so
-the real `cargo metadata` call site runs the stub through `SystemCommandRunner`.
+environment, as `crates/cargo-theorem/tests/entry_points/process.rs` does. It
+sets only what the command needs, plus `CARGO=<stub path>`. The adapter reads
+`CARGO` through the injected environment (`CargoProgram::from_env`), so the real
+`cargo metadata` call site runs the stub through `SystemCommandRunner`.
 
-Fixture. A temporary workspace holds a real root `Cargo.toml` and one real
-member manifest, so the pre-spawn manifest checks in `cargo_adapter.rs` pass.
-The stub is a test-only `/bin/sh` script (the convention of
-`crates/theoremc-runner/src/system_tests.rs`). On the success path it prints
-`crates/cargo-theorem/tests/data/metadata/virtual_workspace.json`, rewritten at
-test time:
+Fixture: a temporary workspace with a real root manifest and one real member
+manifest, so the adapter's pre-spawn checks pass. The stub is a test-only
+`/bin/sh` script.
 
-- `workspace_root`, `target_directory`, and every `manifest_path` point at the
-  temporary workspace;
-- the top-level `"metadata": null` becomes
-  `"metadata": {"theoremc_test_marker": "THEOREMC-CHILD-STDOUT-<nonce>"}`.
+- On the success path it prints
+  `crates/cargo-theorem/tests/data/metadata/virtual_workspace.json`, rewritten
+  at test time:
+  - `workspace_root`, `target_directory`, and every `manifest_path` point into
+    the temporary workspace;
+  - the top-level `"metadata": null` becomes
+    `{"theoremc_test_marker": "THEOREMC-CHILD-STDOUT-<nonce>"}`.
 
-`cargo_metadata` 0.23.1 parses with `serde_json::from_str` and keeps that
-object as `workspace_metadata`, which the snapshot translation ignores. The
-document therefore stays valid parser input, and nothing follows it. Before
-exiting, the stub writes `THEOREMC-CHILD-STDERR-<nonce>` to stderr. On the
-failure path it writes both markers and exits 101. The nonce is generated per
-test.
+  The document stays valid parser input, with nothing after it
+  (`AXIOM-cargo-metadata-parse`). The stub then writes
+  `THEOREMC-CHILD-STDERR-<nonce>` to stderr.
+- On the failure path it writes both markers and exits 101.
+- The nonce is generated per test.
 
 Assertions on the complete raw byte streams of the `cargo-theorem` process:
 
-1. Success (`check` in JSON mode): exit code 0; stdout holds exactly one JSON
-   document (a `serde_json::StreamDeserializer` yields one value, then end of
-   input, with only trailing whitespace allowed), and it is the 4.1.4 success
-   envelope (`schema_version`, `kind`, `command`, `status`, `result`); stderr
-   is empty; neither marker occurs in stdout or stderr.
-2. Failure: the `project_state` exit class (4) that `workspace.metadata_failed`
-   maps to in `crates/cargo-theorem/src/diagnostic.rs`; stdout is empty; stderr
-   holds exactly one JSON document, the 4.1.4 diagnostic envelope; the stdout
-   marker occurs nowhere. The stderr marker is handled as maintainer question
-   Q1 decides. The default is (a): it may appear only as the decoded value of
-   `error.arguments.stderr_excerpt`, and the raw transcript with that one
-   field's value removed contains neither marker.
+1. Success, with `check` in JSON mode:
+   - the exit code is 0;
+   - stdout holds exactly one JSON document, the 4.1.4 success envelope. A
+     `serde_json::StreamDeserializer` yields one value, then end of input, with
+     only trailing whitespace allowed;
+   - stderr is empty;
+   - neither marker occurs in stdout or stderr.
+2. Failure:
+   - the exit code is the `project_state` class (4), to which
+     `workspace.metadata_failed` maps in
+     `crates/cargo-theorem/src/diagnostic.rs`;
+   - stdout is empty;
+   - stderr holds exactly one JSON document, the 4.1.4 diagnostic envelope;
+   - the stderr marker appears only as (part of) the decoded value of
+     `error.arguments.stderr_excerpt` (`D26`). After that field's value is
+     removed from the parsed document and the stream, the transcript contains
+     neither marker, and the stdout marker never occurs at all.
 3. Capture side: an in-process companion test in the same file drives
    `workspace::resolve_selection` with a `MapEnv` carrying `CARGO`, and with
-   `SystemCommandRunner` wrapped in a recording runner that keeps each returned
+   `SystemCommandRunner` wrapped in a recording runner that keeps each
    `CommandOutput`. It asserts that the stdout marker is only in
-   `stdout.bytes`, the stderr marker only in `stderr.bytes`, and each
+   `stdout.bytes`, the stderr marker is only in `stderr.bytes`, and each
    `bytes_seen` equals the stub's output length.
 
 Non-vacuity:
 
-- A control in the same file runs the stub directly and asserts both markers
-  appear on its own streams, so a silent stub cannot make the test pass.
-- A seeded fault that gives the child the parent's stderr (`Stdio::inherit()`
-  in a test-only runner wrapper) must fail assertion 1.
+- a control runs the stub directly and sees both markers on its own streams;
+- a seeded fault that gives the child the parent's stderr, in a test-only
+  runner wrapper, must fail assertion 1.
 
-Dependencies on [#260]: the envelope field names, the single-document rule, and
-the stream assignment come from #260's Purpose section. Its planned type names
-are not used, because #260 must first reconcile with the merged `diagnostic.rs`
-(maintainer question Q5).
-
-Roadmap record (already in this plan's branch): 4.2.4 carries this test, and
-4.1.4 points to it.
+Reconciliation with [#260] (`D30`): the test names envelope behaviour (the
+fields `schema_version`, `kind`, `command`, `status`, and `result` or `error`;
+one document per stream; the exit classes), not [#260]'s planned type names.
+[#260]'s plan predates the [#257] merge and proposes types that `diagnostic.rs`
+already provides. In `EP-M6`, this plan's owner re-checks this section against
+[#260]'s then-current head. If [#260] has not rebased by then, the owner
+records that in `Outcomes & retrospective`, and the re-check remains their
+obligation, tracked by the 4.2.4 roadmap bullet. In neither case does it block
+4.4.1.
 
 ### `EP-M6` documentation, ADR, and roadmap closure
 
 Assigned: `GAP-illustrative-api`.
 
-1. Write
-   `docs/adrs/adr-0014-backend-provider-contract-and-command-runner-port.md`
-   recording `D2` to `D25` (with `D1` superseded by `D21`), the Verus decision,
-   the sans-I/O alternative, the in-memory capture to file-sink path, the
-   `SIGINT` responsibility of the composition root, the parent-death residual
-   risk, and the crate's unstable pre-1.0 status.
-2. Rewrite cargo-theorem-cli-design.md §12.1 to describe the delivered
-   traits, contexts, `CommandRequest`, `Termination`, bookend capture, run
-   bound, environment policy, protected-input binding semantics, and the proof
-   obligations that shaped them, citing ADR-0016.
-3. Update `docs/developers-guide.md` §3.8 with the `theoremc-runner`
-   component architecture and reuse policy, the Verus proof inventory and
-   mirror rule, `make install-verus` and `make verus`, the `process-runner`
-   nextest group, and the fake-tool shim pattern; correct the `rstest-bdd`
-   version.
-4. Update `docs/repository-layout.md` (the runner's capture kernel, `verus/`,
-   `tools/verus/`) and `docs/contents.md` (ADR-0016).
-5. Leave `docs/users-guide.md` and `docs/cargo-theorem-cli-users-guide.md`
-   unchanged, because no user-facing behaviour changes; record that in
-   `Outcomes & retrospective`.
-6. Tick roadmap 4.4.1 only after every acceptance item passes.
+1. Write `docs/adrs/adr-0016-backend-provider-contract-and-bookend-capture.md`,
+   following the style guide. It records:
+   - the decisions in effect: `D3`, `D4` (provider level), `D6`, `D7`, `D8`,
+     `D9`, `D11`, `D12`, `D16`, `D17`, `D20` to `D24`, and `D26` to `D36`;
+   - the approved supersessions that roadmap 4.4.2 implements (`D27`: `G3` and
+     `G12`; `D28`: `G6`);
+   - the strongest rejected alternative (sans-I/O providers, from `D3`);
+   - that 4.4.1 adds the repository's first Verus proofs, amending ADR-0014's
+     "No Verus proof" statement.
 
-Stale-claim search, excluding completed ExecPlans:
+   It amends ADR-0014 and ADR-0015. Add amendment notes to both, rather than
+   rewriting them.
+2. Rewrite cargo-theorem-cli-design.md §12.1 to describe the delivered
+   contract, citing ADR-0016 and the proof-shaped decisions. Label what roadmap
+   4.4.2 changes.
+3. Update `docs/developers-guide.md` §3.8: the provider contract, its reuse
+   policy (`Interfaces and dependencies`), the interim refusal, the
+   test-support doubles, and the runner-contract suite. Correct the
+   `rstest-bdd` version to 0.6.0.
+4. Update `docs/repository-layout.md` (`verus/`, `tools/verus/`, and the
+   runner's new modules) and `docs/contents.md` (ADR-0016).
+5. Leave the users' guides unchanged, and record why in
+   `Outcomes & retrospective`.
+6. Re-check `EP-H1` against [#260] (`D30`).
+7. Tick roadmap 4.4.1 only after every acceptance item passes.
+
+Search for stale claims (excluding completed plans):
 
 ```bash
-rg -n 'illustrative rather than a frozen|CommandRunner|theoremc-runner' docs \
-  --glob '!docs/execplans/*'
+rg -n 'illustrative rather than a frozen|ProtectedInputChannel|4\.4\.1 extends' docs --glob '!docs/execplans/*'
 ```
 
 ## Milestones and plateaus
 
-- `EP-M0`: probe results recorded; pins, ignore entry, and targets kept, or
-  the plan blocked. Recovery: delete scratch under `/tmp`. Compatibility: none.
-- `EP-M1`: bookend capture delivered through the existing adapter and
-  proved. Acceptance: the three gates, `make verus`, and [#257]'s runner and
-  `cargo-theorem` tests unchanged and green. Recovery: revert the milestone
-  commits. Compatibility: none (an additive variant and field on a
-  `#[non_exhaustive]` enum and struct). End of PR A.
-- `EP-M2`: binding kernel proved; requests validated; every runner caller
-  migrated in the same change. Acceptance: the three gates plus `make verus`;
-  the forbidden-construct search below prints nothing. Recovery: revert.
-  Compatibility: none.
-- `EP-H1`: committed with 4.2.4 (or 4.2.3); acceptance is that pull
-  request's gates with the new test passing and its seeded fault rejected.
-- `EP-M3`: traits, contexts, and validation tested with in-test providers.
-  Acceptance: the three gates. Compatibility: none.
-- `EP-M4`: roadmap success criterion met. Acceptance: the three gates and the
-  BDD scenarios. Compatibility: none. End of PR B.
-- `EP-M5`: not delivered by 4.4.1 (`D29`); see roadmap 4.4.2.
-- `EP-M6`: documents reconciled; roadmap ticked. Acceptance: `make fmt`,
-  `make markdownlint`, `make nixie`, `make spelling`, the three gates, and
-  `make verus`. Compatibility: none. End of PR C.
+Each milestone ends with `make check-fmt`, `make lint`, and `make test`
+passing, plus `make verus` from `EP-M1` onwards. `G1` to `G13` hold at every
+milestone; the conformance check at each boundary confirms it, along with the
+trace links and the absence of unapproved interfaces or dependencies.
 
-At each boundary record: requirements satisfied, design still followed,
-upstream assumptions valid, no unapproved interface or dependency, no trust
-boundary or persisted-format change, and trace links current.
+- `EP-M0`:
+  - Outcome: the action's Verus support is recorded.
+  - Recovery: nothing to undo.
+- `EP-M1`:
+  - Outcome: bookend capture is delivered and proved; every [#257] test is
+    unchanged and green.
+  - Compatibility: none needed. The new variant and field are additive on
+    `#[non_exhaustive]` types.
+  - Ends PR A.
+- `EP-M2`:
+  - Outcome: binding is proved; requests are validated; every caller is
+    migrated in one commit; the production runner refuses delivery.
+  - Recovery: revert the milestone; PR A stays valid.
+- `EP-M3`:
+  - Outcome: the provider contract is tested with in-test providers.
+- `EP-M4`:
+  - Outcome: the roadmap success criterion is met, and the contract suite
+    passes for both runners.
+  - Ends PR B.
+- `EP-H1`:
+  - Outcome: the specification is complete in this plan and the roadmap.
+  - Execution: in 4.2.4's pull request.
+- `EP-M6`:
+  - Outcome: the documents are reconciled and the roadmap is ticked. Its
+    acceptance also includes `make fmt`, `make markdownlint`, `make nixie`, and
+    `make spelling`.
+  - Ends PR C.
 
 ## Concrete steps
 
-Working directory: the repository root. Use `set -o pipefail` and log each
-gate; run gates sequentially, delegating full runs to the `scrutineer` agent:
+Working directory: the repository root. Run the gates sequentially with
+`set -o pipefail`, logging each one, and delegate full runs to the `scrutineer`
+agent:
 
 ```bash
 set -o pipefail
@@ -1708,12 +1725,7 @@ make markdownlint 2>&1 | tee /tmp/markdownlint-theoremc-$BR.out
 make nixie 2>&1 | tee /tmp/nixie-theoremc-$BR.out
 make spelling 2>&1 | tee /tmp/spelling-theoremc-$BR.out
 make verus 2>&1 | tee /tmp/verus-theoremc-$BR.out
-```
-
-`make verus` applies from `EP-M1`. Forbidden-construct search for proofs:
-
-```bash
-rg -n '\b(assume|admit)\s*\(|external_body' verus/
+rg -n '\b(assume|admit)\s*\(|external_body' verus/   # must print nothing
 ```
 
 Focused commands:
@@ -1727,324 +1739,384 @@ Proof: make verus                                                    -> "verific
 Planned Makefile changes (recipes use tabs):
 
 ```makefile
-override PROVER_TOOLS_SOURCE := git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF)
-ifeq ($(origin PROVER_TOOLS_CONTRACT_TEST),command line)
+override PROVER_TOOLS_REF := $(strip $(shell awk '/^ref:/ { print $$2; exit }' tools/rust-prover-tools/REF))
+ifeq ($(origin PROVER_TOOLS_CONTRACT_TEST)$(origin PROVER_TOOLS),command linecommand line)
 else
-override PROVER_TOOLS := $(UV) tool run --python 3.14 --from $(PROVER_TOOLS_SOURCE) prover-tools
+override PROVER_TOOLS := $(UV) tool run --python 3.14 \
+	--from git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF) prover-tools
 endif
 VERUS_PROOF_FILE ?= verus/runner_contract.rs
 VERUS_FLAGS ?=
 
-install-verus: ## Install the pinned Verus release
+install-verus: ## Install the pinned Verus release into .verus/
 	$(PROVER_TOOLS) verus install --repo-root .
 
-verus: ## Verify the runner kernels with Verus
+verus: ## Verify the runner kernels with Verus (requires install-verus)
 	$(PROVER_TOOLS) verus run --repo-root . --proof-file "$(VERUS_PROOF_FILE)" $(VERUS_FLAGS)
 ```
 
-`make verus` stays out of `make all`, `make test`, and `make lint`, like
-`make kani`. Stacked pull requests use the `github-stacks` skill. Commit after
-each milestone, gated as above, using the repository's commit-message format
-and attribution line.
-
 ## Validation and acceptance
 
-- `cargo nextest run -p theoremc-runner --all-features` passes; the scenario
-  "A fake provider exercises every capability without process-global state"
-  fails before `EP-M4` and passes after.
-- `make verus` reports every lemma verified with zero errors; the
-  forbidden-construct search prints nothing; `verus_mirror` fails if a marked
-  production body is edited without its mirror (checked once by a temporary
-  edit, then reverted).
-- Forced cancellation: the `SIGTERM`-ignoring fake tool, cancelled after its
-  readiness file appears, with 2 s grace, yields `StopCause::Cancelled`,
-  `Escalation::Forced`, and `NativeStatus::Signalled { signal: 9 }` within 10
-  s; its grandchild is gone.
-- Drain: a leader that exits 0 while a grandchild holds stdout open, with
-  1 s drain, yields `StopCause::Completed`, `NativeStatus::Exited { code: 0 }`,
-  and `DrainOutcome::DescendantsTerminated` within 6 s.
-- Flood: `flood stdout 20000000` with run defaults yields
-  `bytes_seen = 20000000`, `bytes_retained = 16777216`,
-  `limit_bytes = 16777216`, `truncated = true`, and retained bytes equal to the
-  first 4 MiB and last 12 MiB of the generated stream.
-- Binding: a missing protected input yields
+4.4.1 is complete when all of the following hold. None of them requires roadmap
+4.4.2, or the `EP-H1` test passing.
+
+- `cargo nextest run -p theoremc-runner --all-features` passes. The scenario "A
+  fake provider exercises every capability without process-global state" fails
+  before `EP-M4` and passes after.
+- `make verus` reports every lemma verified with zero errors, and the
+  forbidden-construct search prints nothing. `verus_mirror` fails when a marked
+  production body is edited without its mirror; check this once with a
+  temporary edit, then revert it.
+- A bookend test with a 16-byte head and a 16-byte tail, whose child writes
+  4,096 bytes to each stream, reports `bytes_seen = 4096`,
+  `bytes_retained = 32`, `limit_bytes = 32`, and `truncated = true` on both
+  streams. Each `head()` starts with its stream's head marker, each `tail()`
+  ends with its stream's tail marker, and no marker appears in the other
+  stream's capture.
+- A request missing a declared protected input returns
   `CommandError::ProtectedInput(BindingFault::Missing { name: "token" })` from
-  both runners, and the marker file is absent.
+  both runners, and no marker file is created. A valid request declaring
+  `token` returns `ProtectedDeliveryUnavailable { name: "token" }` from
+  `SystemCommandRunner`, with no marker file, and is recorded by
+  `ScriptedCommandRunner`.
+- Every test that existed on `main` at `5367a19` passes, edited only by the
+  recorded `CommandRequest` migration.
 - `make check-fmt`, `make lint`, `make test`, `make markdownlint`,
   `make nixie`, and `make spelling` pass.
-
-Quality criteria: tests as above; verification obligations discharged as in
-`Methods per obligation`; no Clippy, rustdoc, or Whitaker findings; no
-performance target beyond the run bound; security review through the
-`INV-secret-silent`, `INV-https-only`, and `INV-no-stray-signal` evidence.
+- `EP-H1`'s specification and the roadmap handoff are present and re-checked
+  (`D30`).
 
 ## Idempotence and recovery
 
-Each milestone is one or more commits that can be reverted alone; the stack can
-be rebased with `gh stack`. `make install-verus` reuses an existing
-installation. Process tests create files only under `tempfile` directories, and
-fake tools exit on their own within 30 s. Seeded faults and the tripwire check
-are temporary edits: revert them with `git restore <file>` and delete any
-`proptest-regressions` file they create.
+Each milestone is one or more commits that can be reverted alone. The stacked
+pull requests are rebased with `gh stack rebase` after the boundary checks of
+the `github-stacks` skill. `make install-verus` reuses an existing
+installation. Process tests write only under `tempfile` directories. Seeded
+faults and the tripwire check are temporary edits: revert them with
+`git restore` and delete any `proptest-regressions` file they create.
 
 ## Artefacts and notes
 
-Reconnaissance (2026-11-16, revision `4c059669`): the Verus release query,
-`Cargo.lock` survey, `rust-prover-tools` behaviour summary, and the expert
-panel's findings are reflected above. Probe transcripts and red, green, and
-seeded-fault evidence are added here during implementation.
+- 2026-12-01, `EP-M0` evidence:
+  - `make install-verus` reported "Installed Verus 0.2026.11.29.f823b28".
+  - The probe proof (`Vec::get`, `Vec::get_mut`, and index assignment, with
+    `final(v)` postconditions) reported "verification results:: 4 verified, 0
+    errors".
+  - Verus requires `final(...)` rather than a bare mutable reference in
+    postconditions.
+- The prototype bookend-capture patch, written before the plan was approved and
+  never committed, is kept outside the repository at
+  `/tmp/4-4-1-bookend-capture-prototype.patch`. It may inform `EP-M1`, but it
+  is not evidence.
 
 ## Interfaces and dependencies
 
-Existing package `crates/theoremc-runner` (from [#257]; `D21`). The items below
-are additions to it; where a signature below differs from [#257]'s (for example
-`CommandRunner::run` taking `&CommandRequest` instead of `&CommandSpec`),
-`EP-M2` migrates every caller in one change. Package facts: edition 2024,
-`rust-version = "1.89"`, `[lints] workspace = true`,
-`features = { test-support = [] }`, published with its siblings and documented
-as unstable.
+### Normative for 4.4.1
 
-Dependencies (caret requirements):
+Package `crates/theoremc-runner`, existing since [#257]. Unless named below,
+its flat modules, public types, field types, and builders stay exactly as on
+`main`.
 
-- `thiserror` (workspace), `camino = "1.2.2"`, `serde` (workspace) for
-  `CommandProvenance` and descriptor serialization.
-- Unix-only `rustix` under `[target.'cfg(unix)'.dependencies]` as
-  `rustix = { version = "1.1.5", features = ["process", "event", "pipe"] }`,
-  adjusted to the exact feature set `EP-M0` confirms.
-- Dev: `rstest = "0.28.0"`, `rstest-bdd = "0.6.0"`,
-  `rstest-bdd-macros = "0.6.0"`, `googletest = "0.14.3"`,
-  `pretty_assertions = "1.4.1"`, `proptest = "1.11.0"`, `insta = "1.47.2"`,
-  `serde_json` (workspace), `tempfile = "3.27.0"`,
-  `cap-std = { version = "4.0.2", features = ["fs_utf8"] }`.
+Additions:
 
-Module layout (each file under 400 lines):
+- `camino = "1.2.2"` as a dependency.
+- Dev-dependencies: `rstest-bdd = "0.6.0"`, `rstest-bdd-macros = "0.6.0"`,
+  `googletest = "0.14.3"`, and `insta = "1.47.2"`.
+- The feature `test-support = []`.
+- `[[test]]` entries with `required-features = ["test-support"]` for
+  `runner_contract`, `backend_provider_contract_bdd`, and `no_global_state`.
+
+No `rustix`, `serde`, or `[[bin]]` target (`D34`).
+
+The final module layout (all flat, as `D21` requires):
 
 ```plaintext
 crates/theoremc-runner/src/
-  lib.rs
-  command/{mod, spec, environment, protected, binding_kernel, capture_kernel,
-           limits, request, output, cancel, runner, error, provenance}.rs
-  backend/{mod, identity, descriptor, context, request, release, install,
-           health, outcome, lifecycle, execution, replay, provider, error}.rs
-  process/{mod, spawn, guard, supervise, decide, signal}.rs
-  test_support/{mod, scripted_runner, fake_backend, fake_tool}.rs
-  bin/fake_tool.rs
+  lib.rs, error.rs, output.rs, spec.rs, stream.rs, system.rs   (existing)
+  capture.rs                                                    (EP-M1)
+  protected.rs, binding_kernel.rs, cancel.rs, request.rs        (EP-M2)
+  backend/{mod, identity, descriptor, context, release, install,
+           health, outcome, lifecycle, execution, replay, provider,
+           validate, error}.rs                                  (EP-M3)
+  test_support/{mod, scripted_runner, fake_backend}.rs           (EP-M4)
+verus/runner_contract.rs, verus/capture_accounting.rs, verus/protected_binding.rs
 ```
 
-Where a sketch below differs from `main` (for example, `CommandSpec` field
-types, or `CapturedStream::tail` returning a slice on `main`'s extended type),
-`Reconciliation against the merged 4.2.1 runner` governs. Signatures that must
-exist at the end. Names and inputs are normative; private fields may grow if
-recorded in `Decision log`.
+Runner additions (`EP-M1`, `EP-M2`):
 
 ```rust
-pub trait CommandRunner: Send + Sync {
+pub const MAX_RETAINED_BYTES: usize = 16 * 1024 * 1024;
+
+#[non_exhaustive]
+pub enum OverflowPolicy { Fail, Truncate, Bookend { head_bytes: usize } }
+
+impl StreamLimit {
+    pub const fn bookend(head_bytes: usize, tail_bytes: usize) -> Self; // clamps head + tail to the ceiling
+    pub const fn backend_default() -> Self;                             // 4 MiB head, 12 MiB tail
+}
+
+impl CapturedStream {                       // existing public fields kept; adds `pub head_bytes: u64`
+    pub fn from_bookends(head: Vec<u8>, tail: Vec<u8>, bytes_seen: u64, limit_bytes: u64) -> Self;
+    pub fn head(&self) -> &[u8];
+    pub fn tail(&self) -> &[u8];
+}
+
+impl CommandSpec {                          // adds `pub protected_inputs: Vec<ProtectedInputDeclaration>`
+    pub fn with_protected_input(self, declaration: ProtectedInputDeclaration) -> Self;
+}
+
+pub struct ProtectedInputDeclaration {
+    pub name: ProtectedInputName,
+    pub input_ref: ProtectedInputRef,
+    pub delivery: DeliveryMode,
+}
+#[non_exhaustive] pub enum DeliveryMode { Stdin }
+pub struct ProtectedInputChannel { /* BTreeMap<ProtectedInputRef, ProtectedValue> */ }
+impl ProtectedInputChannel {
+    pub fn insert(&mut self, input_ref: ProtectedInputRef, value: ProtectedValue) -> Result<(), ChannelError>;
+}
+pub struct ProtectedValue { /* bytes; redacted Debug; no Display, Clone, or Serialize */ }
+
+#[derive(Clone)] pub struct CancellationSignal { /* Arc<AtomicBool> */ }
+impl CancellationSignal { pub fn cancel(&self); pub fn is_cancelled(&self) -> bool; }
+
+pub struct CommandRequest<'a> { /* spec, Option<&channel>, Option<&cancellation> */ }
+impl<'a> CommandRequest<'a> {
+    pub fn new(spec: &'a CommandSpec) -> Self;
+    pub fn with_inputs(self, inputs: &'a ProtectedInputChannel) -> Self;
+    pub fn with_cancellation(self, cancellation: &'a CancellationSignal) -> Self;
+    pub fn validate(&self) -> Result<ValidatedRequest<'a>, CommandError>; // cancellation, modes, then binding
+}
+
+pub trait CommandRunner {
     fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError>;
 }
 
-/// Built with `CommandRequest::new(&spec)` and `with_inputs`, `with_limits`,
-/// `with_cancellation`; later tasks add sink and spawn-observer setters.
-pub struct CommandRequest<'a> { /* spec, inputs, limits, cancellation */ }
-impl CommandRequest<'_> {
-    pub fn validate(&self) -> Result<BoundRequest<'_>, CommandError>;
+// CommandError gains (existing variants unchanged):
+//   ProtectedInput(BindingFault)                       -- invalid for every runner
+//   UnsupportedDelivery { name: ProtectedInputName }   -- invalid for every runner
+//   ProtectedDeliveryUnavailable { name: ProtectedInputName } -- SystemCommandRunner only, until 4.4.2 (D35)
+//   CancelledBeforeStart                                -- invalid for every runner
+#[non_exhaustive]
+pub enum BindingFault {
+    DuplicateDeclared { name: ProtectedInputName },
+    Missing { name: ProtectedInputName },
+    Extra { position: usize },
 }
+```
 
-pub struct CommandSpec {
-    program: ProgramPath,                       // absolute, UTF-8
-    argv: Vec<PublicArgument>,                  // UTF-8, public only
-    working_directory: Utf8PathBuf,             // absolute
-    environment: CommandEnvironment,            // the child's whole environment
-    protected_inputs: Vec<ProtectedInputDeclaration>, // name + DeliveryMode
-}
+Provider contract (`EP-M3`, `src/backend/`):
 
-pub struct Termination {
-    pub cause: StopCause,         // Completed | TimedOut | Cancelled
-    pub status: NativeStatus,     // Exited { code } | Signalled { signal }
-    pub escalation: Escalation,   // None | Graceful | Forced
-}
-
-pub struct CommandOutput {
-    pub termination: Termination,
-    pub stdout: CapturedStream,
-    pub stderr: CapturedStream,
-    pub elapsed: Duration,
-    pub delivery: DeliveryOutcome, // NotRequested | Written | Incomplete { kind } | Abandoned
-    pub drain: DrainOutcome,       // Clean | DescendantsTerminated | PipesAbandoned
-}
-
-impl CapturedStream {
-    pub fn bytes_seen(&self) -> u64;
-    pub fn bytes_retained(&self) -> u64;
-    pub fn limit_bytes(&self) -> u64;
-    pub fn is_truncated(&self) -> bool;
-    pub fn head(&self) -> &[u8];
-    pub fn tail(&self) -> Vec<u8>;
-    pub fn read_error(&self) -> Option<io::ErrorKind>;
-}
-
+```rust
 pub trait BackendProvider: Send + Sync {
     fn descriptor(&self) -> &BackendDescriptor;
     fn lifecycle(&self) -> &dyn BackendLifecycle;
     fn execution(&self) -> Option<&dyn BackendExecution>;
     fn replay(&self) -> Option<&dyn BackendReplay>;
-    fn capabilities(&self) -> CapabilitySet; // provided: declared + derived
+    fn capabilities(&self) -> CapabilitySet { /* declared plus Replay derived from replay() */ }
 }
 
 pub trait BackendLifecycle: Send + Sync {
-    fn discover(&self, probe: &ProbeContext<'_>, request: &DiscoveryRequest)
-        -> Result<Installation, BackendError>;
+    fn discover(&self, probe: &ProbeContext<'_>, request: &DiscoveryRequest) -> Result<Installation, BackendError>;
     fn resolve(&self, request: &VersionRequest) -> Result<ResolvedRelease, BackendError>;
     fn plan_install(&self, request: &InstallRequest<'_>) -> Result<InstallPlan, BackendError>;
-    fn check(&self, probe: &ProbeContext<'_>, installation: &Installation)
-        -> Result<HealthReport, BackendError>;
-    fn plan_preparation(&self, request: &PreparationRequest<'_>)
-        -> Result<InstallPlan, BackendError>;
+    fn check(&self, probe: &ProbeContext<'_>, installation: &Installation) -> Result<HealthReport, BackendError>;
+    fn plan_preparation(&self, request: &PreparationRequest<'_>) -> Result<InstallPlan, BackendError>;
 }
 
 pub trait BackendExecution: Send + Sync {
-    fn plan_run(&self, planning: &PlanningContext<'_>, installation: &Installation,
-        request: &BackendRunRequest) -> Result<RunPlan, BackendError>;
-    fn parse_run(&self, request: &BackendRunRequest, output: &CommandOutput)
-        -> Result<BackendRunResult, BackendError>;
+    fn plan_run(&self, planning: &PlanningContext<'_>, installation: &Installation, request: &BackendRunRequest)
+        -> Result<RunPlan, BackendError>;
+    fn parse_run(&self, request: &BackendRunRequest, output: &CommandOutput) -> Result<BackendRunResult, BackendError>;
 }
 
 pub trait BackendReplay: Send + Sync {
-    fn plan_replay(&self, planning: &PlanningContext<'_>, installation: &Installation,
-        request: &ReplayRequest) -> Result<RunPlan, BackendError>;
-    fn parse_replay(&self, request: &ReplayRequest, output: &CommandOutput)
-        -> Result<ReplayResult, BackendError>;
+    fn plan_replay(&self, planning: &PlanningContext<'_>, installation: &Installation, request: &ReplayRequest)
+        -> Result<RunPlan, BackendError>;
+    fn parse_replay(&self, request: &ReplayRequest, output: &CommandOutput) -> Result<ReplayResult, BackendError>;
 }
 
 pub fn validate_provider(provider: &dyn BackendProvider) -> Result<(), ProviderContractError>;
-```
+pub fn validate_run_plan(plan: &RunPlan) -> Result<(), BackendError>; // absolute program, UTF-8 args, limits <= ceiling
+pub fn interpret_runner_failure(request: &BackendRunRequest, error: &CommandError)
+    -> Result<BackendRunResult, BackendError>;                         // D33; replaced by Termination data in 4.4.2
 
-Supporting shapes (sketches; field names are normative, visibility is private
-unless shown):
-
-```rust
 pub struct PlanningContext<'a> {
-    environment: &'a EnvironmentSnapshot,
-    host: HostTarget,
-    workspace_root: &'a Utf8Path,
-    sources: &'a ReleaseSourcePolicy,
+    environment: &'a EnvironmentSnapshot, host: HostTarget, workspace_root: &'a Utf8Path, sources: &'a ReleaseSourcePolicy,
 }
-// Holds &PlanningContext, &dyn CommandRunner, &CancellationSignal, and probe
-// ExecutionLimits (default 30 s timeout, 64 KiB capture).
-pub struct ProbeContext<'a> { /* ... */ }
-
-// The typed Kani command override and Verus configured binary (§§12.4-12.5).
-pub struct DiscoveryRequest {
-    configured_program: Option<ProgramPath>,
-    managed_root: Option<Utf8PathBuf>,
-}
-
-// Exact versions only; "latest" is a future ReleaseIndex port (4.4.3).
-pub struct VersionRequest { version: BackendVersion, checksums: ChecksumPins }
-
-pub struct ResolvedRelease {
-    backend: BackendId,
-    version: BackendVersion,
-    artefacts: BTreeMap<HostTarget, ReleaseArtefact>,
-    required_toolchain: Option<ToolchainName>,
-}
+pub struct ProbeContext<'a> { planning: &'a PlanningContext<'a>, runner: &'a dyn CommandRunner,
+                              cancellation: Option<&'a CancellationSignal> }
+pub struct EnvironmentSnapshot { /* BTreeMap<String, String>; program_candidates(name) -> Vec<Utf8PathBuf> */ }
+pub struct DiscoveryRequest { configured_program: Option<Utf8PathBuf>, managed_root: Option<Utf8PathBuf> }
+pub struct VersionRequest { version: BackendVersion, checksums: ChecksumPins }           // exact versions only
+pub struct ResolvedRelease { backend: BackendId, version: BackendVersion,
+                             artefacts: BTreeMap<HostTarget, ReleaseArtefact>,
+                             required_toolchain: Option<ToolchainName> }
 pub struct ReleaseArtefact { source: ReleaseSource, sha256: Sha256Digest }
-pub enum ReleaseSource {
-    Https(HttpsUrl),
-    LocalArchive(Utf8PathBuf),
-    CargoCrate { name: CrateName, version: BackendVersion },
-}
-
-pub struct InstallRequest<'a> {
-    release: &'a ResolvedRelease,
-    planning: &'a PlanningContext<'a>,
-    staging_root: &'a Utf8Path,
-}
-pub struct PreparationRequest<'a> {
-    installation: &'a Installation,
-    health: &'a HealthReport,
-    planning: &'a PlanningContext<'a>,
-    policy: PreparationPolicy,
-}
-
-// Step paths are relative to the staging root.
-pub struct InstallPlan(Vec<InstallStep>);
-impl InstallPlan {
-    pub fn validate(&self, sources: &ReleaseSourcePolicy) -> Result<(), BackendError>;
-}
-pub enum InstallStep {
-    Download { artefact: ReleaseArtefact, limits: DownloadLimits },
-    Extract { archive: Utf8PathBuf, destination: Utf8PathBuf },
-    Normalize { expected_root: Utf8PathBuf },
-    Command(CommandSpec),
-}
+pub enum ReleaseSource { Https(HttpsUrl), LocalArchive(Utf8PathBuf),
+                         CargoCrate { name: CrateName, version: BackendVersion } }
+pub struct InstallRequest<'a> { release: &'a ResolvedRelease, planning: &'a PlanningContext<'a>,
+                                staging_root: &'a Utf8Path }
+pub struct PreparationRequest<'a> { installation: &'a Installation, health: &'a HealthReport,
+                                    planning: &'a PlanningContext<'a>, policy: PreparationPolicy }
+pub struct InstallPlan(Vec<InstallStep>);   // validate(&ReleaseSourcePolicy); paths relative to the staging root
+pub enum InstallStep { Download { artefact: ReleaseArtefact, limits: DownloadLimits },
+                       Extract { archive: Utf8PathBuf, destination: Utf8PathBuf },
+                       Normalize { expected_root: Utf8PathBuf }, Command(CommandSpec) }
 pub struct DownloadLimits { max_bytes: u64, connect_timeout: Duration, total_timeout: Duration }
-
-pub struct HealthReport {
-    probes: Vec<HealthProbe>,
-    required_toolchain: Option<RequiredToolchain>, // { name, present }
-    status: HealthStatus,
-}
-
-pub struct BackendRunRequest {
-    target: RunTarget,
-    arguments: Vec<BackendArgument>,
-    limits: ExecutionLimits,
-}
+pub struct HealthReport { probes: Vec<HealthProbe>, required_toolchain: Option<RequiredToolchain>,
+                          status: HealthStatus }
+pub struct BackendRunRequest { target: RunTarget, arguments: Vec<BackendArgument> }
 pub enum RunTarget { Suite { harnesses: Vec<HarnessName> }, ProofFile(Utf8PathBuf) }
-pub enum BackendArgument {
-    Public { name: ArgumentName, value: PublicArgument },
-    ProtectedSecret { name: ProtectedInputName, input_ref: ProtectedInputRef },
-}
+pub enum BackendArgument { Public { name: ArgumentName, value: String },
+                           ProtectedSecret { name: ProtectedInputName, input_ref: ProtectedInputRef } }
 pub struct RunPlan { command: CommandSpec, artefacts: Vec<ExpectedArtefact> }
-
 pub struct BackendRunResult { outcomes: Vec<TargetOutcome>, partial: bool }
-pub struct TargetOutcome {
-    native_target: NativeTarget,
-    status: ProofStatus,
-    reason: Option<StatusReason>,
-}
-// ADR-0007 terminal statuses.
-pub enum ProofStatus { Proved, Falsified, Unreachable, Undetermined, Unsupported, ExecutionError }
+pub struct TargetOutcome { native_target: NativeTarget, status: ProofStatus, reason: Option<StatusReason> }
+pub enum ProofStatus { Proved, Falsified, Unreachable, Undetermined, Unsupported, ExecutionError } // ADR-0007
 pub enum StatusReason { ResourceExhaustion, TimedOut, Cancelled, OutputTruncated }
-
-// thiserror; large payloads boxed; closed reason enums; truncation is a
-// partial result, never an error.
-pub enum BackendError {
-    Unsupported { capability: Capability },
-    NotInstalled { reason: NotInstalledReason },
-    InvalidRequest { reason: InvalidRequestReason },
-    UnsupportedHost { host: HostTarget },
-    Interrupted { cause: StopCause },
-    UnexpectedOutput { reason: OutputReason },
-    Command(Box<CommandError>),
-}
-impl BackendError {
-    pub fn code(&self) -> BackendErrorCode; // stable dotted strings, e.g. backend.not_installed
-}
-
-// Faults carry the public ProtectedInputName, never the reference. Error text
-// names programs by file name only, never argument or environment values.
-pub enum CommandError {
-    InvalidRequest { reason: InvalidRequestReason },
-    ProtectedInput(BindingFault),
-    UnsupportedDelivery { name: ProtectedInputName },
-    CancelledBeforeStart,
-    Spawn { kind: io::ErrorKind, raw_os_error: Option<i32> },
-    Signal { kind: io::ErrorKind },
-    Reap { kind: io::ErrorKind },
-}
+pub enum Capability { Install, Preparation, SuiteExecution, ProofFileExecution, Replay }
+pub enum BackendError { Unsupported { capability: Capability }, NotInstalled { reason: NotInstalledReason },
+                        InvalidRequest { reason: InvalidRequestReason }, UnsupportedHost { host: HostTarget },
+                        UnexpectedOutput { reason: OutputReason }, Command(Box<CommandError>) }
+impl BackendError { pub fn code(&self) -> BackendErrorCode; } // stable dotted strings, e.g. "backend.not_installed"
 ```
 
-Reuse policy (copied into the developers' guide): `theoremc-runner` owns every
-backend process start. Providers depend on the `backend` and `command` modules
-and never import `process` or `std::process`. The composition root (the
-`cargo-theorem` binary, from 4.4.3) builds `SystemCommandRunner`,
-`EnvironmentSnapshot`, `ReleaseSourcePolicy::https_only()`, and the provider
-set once, maps `SIGINT` and `SIGTERM` to the shared `CancellationSignal`, and
-passes references down. Other crates use `test_support` doubles only from tests
-and obtain fake executables through their own `fake_tool` shim. A second
-process-spawning abstraction in production code anywhere in the workspace
-violates this design.
+These shapes are normative: names, inputs, outputs, and the variants listed.
+Field visibility follows the crate's convention: `#[non_exhaustive]` with
+public fields for data the runner returns, and private fields with constructors
+for validated request types. Field lists may grow if the change is recorded in
+the `Decision log`.
+
+Test support (`EP-M4`, feature `test-support`): `ScriptedCommandRunner`
+(`expect`, `run`, `recorded`, `verify`),
+`FakeBackend::new(EnvironmentSnapshot)`, and
+`FakeBackend::without_replay(EnvironmentSnapshot)`.
+
+Reuse policy (copied into the developers' guide in `EP-M6`):
+
+- `theoremc-runner` owns every backend process start, and `SystemCommandRunner`
+  is the only production adapter.
+- Providers depend on `backend` and the runner's request and output types. They
+  never touch `std::process` or `crate::system`, and they pass every planned
+  spec through `validate_run_plan`.
+- The composition root (the `cargo-theorem` binary, from roadmap 4.4.3) builds
+  the runner, `EnvironmentSnapshot`, `ReleaseSourcePolicy::https_only()`, and
+  the providers once.
+- Other crates use `test_support` only from tests.
+
+### Anticipated roadmap 4.4.2 extensions (not delivered by 4.4.1)
+
+These are recorded so that 4.4.2 can plan against them. No 4.4.1 test,
+criterion, or interface depends on them.
+
+- `CommandOutput` gains three fields, and `CommandError::TimedOut` is
+  retired. `interpret_runner_failure` is replaced by interpreting
+  `Termination`, and `parse_run` keeps its signature. The new fields are
+  sketched below.
+
+  ```rust,ignore
+  termination: Termination {
+      cause: StopCause,        // Completed | TimedOut | Cancelled
+      status: NativeStatus,    // Exited { code } | Signalled { signal }
+      escalation: Escalation,  // None | Graceful | Forced
+  },
+  delivery: DeliveryOutcome,   // NotRequested | Written | Incomplete { kind } | Abandoned
+  drain: DrainOutcome,         // Clean | DescendantsTerminated | PipesAbandoned
+  ```
+
+- Per-request supervision limits with `grace` (up to 30 s) and `drain` (up to
+  10 s), giving the run bound `deadline + grace + 2 × drain + 1 s`.
+- `SystemCommandRunner` delivers a stdin protected input and stops returning
+  `ProtectedDeliveryUnavailable`.
+- `system.rs` and `stream.rs` are restructured around the single-thread poll
+  loop, in flat modules or a `process/` submodule as that plan decides.
+  `wait-timeout` is removed, and `rustix` is added.
+- The fake-tool executable (`D18`, `D19`).
+
+## Carried forward to roadmap 4.4.2
+
+This section is the starting specification for roadmap 4.4.2's ExecPlan ("Own
+backend process trees in the command runner"). It holds the scope, decisions,
+and verification obligations this plan developed before `D29` split them out.
+4.4.1 implements none of it.
+
+Approved contract changes, recorded in ADR-0016, which 4.4.2 implements and
+records as ADR-0016 amendments to ADR-0014 and ADR-0015:
+
+- `D27`, superseding `G3` and `G12`: the runner clears the child environment
+  and applies exactly the spec's environment. Programs must be absolute. The
+  4.2.1 `cargo metadata` adapter must then supply `PATH`, `HOME`, and Rustup
+  variables from its injected environment, and must resolve `cargo` to an
+  absolute path, for example with `EnvironmentSnapshot::program_candidates`.
+- `D28`, superseding `G6`: timeouts and cancellations return `Termination` data
+  with the native status and partial captures. `map_command_error` and
+  `check_exit` in `crates/cargo-theorem/src/workspace/cargo_adapter.rs` move the
+  `cargo.timed_out` mapping to the new shape. [#257]'s
+  `a_deadline_kills_and_reaps_the_child` and related tests are updated in the
+  same commit.
+- `G2` changes only for requests with a protected input, which get a piped
+  stdin.
+- `G7` and `G8` are strengthened, not weakened:
+  - the owned process group: `SIGTERM`, `SIGCONT`, grace, then `SIGKILL`;
+  - exit observed with a non-reaping
+    `rustix::process::waitid(…, EXITED | NOHANG | NOWAIT)`;
+  - every group signal sent while the leader is an unreaped zombie, with
+    `ESRCH` treated as "gone";
+  - the leader reaped last, with a guard that kills and reaps on early return;
+  - a single-thread `rustix::event::poll` loop over non-blocking pipes, which
+    abandons pipes at the run bound instead of detaching threads.
+
+Decisions to carry: `D5`, `D13`, `D14`, `D15`, `D18`, and `D19`, with the
+precedence rule that the cause is `Completed` exactly when the leader's exit
+was observed before any signal. Also carry the drain policy: after a normal
+exit, signal the group only if the pipes stay open past `drain`.
+
+Invariants to discharge:
+
+- `INV-env-exact`: the child sees exactly the spec's environment and working
+  directory.
+- `INV-native-status`: the native status is kept for every stop cause.
+- `INV-cause-precedence`.
+- `INV-bounded-return`: within the run bound, including when descendants hold
+  pipes or call `setsid`.
+- `INV-group-reaped`: no live group member after a timeout, a cancellation, or
+  a terminated drain.
+- `INV-no-stray-signal`: a reaped group is never signalled.
+- `INV-delivery`: a stdin secret reaches the child and nothing else. Restate
+  `AXIOM-child-echo`.
+
+Method: process integration tests with the fake tool, using readiness files
+instead of sleeps, liveness checks that treat a missing `/proc` entry, a
+zombie, or a changed start time as gone, a nextest `process-runner` group with
+`max-threads = 2`, and fake tools that exit within 30 s or when their parent
+changes. Add an exhaustive `rstest` table for the pure `next_action` decision
+function. The forced-kill path is tested through
+`/bin/sh -c 'trap "" TERM; exec "$0" "$@"'`.
+
+Axioms to carry:
+
+- `AXIOM-process-group`;
+- `AXIOM-pgid-pinned`: no identifier reuse while a zombie holds it;
+- `AXIOM-sole-reaper`: nothing else calls `waitpid(-1)` or ignores `SIGCHLD`;
+- `AXIOM-group-containment`;
+- `AXIOM-sigignore-exec`;
+- `AXIOM-sigpipe`;
+- `AXIOM-env-clear`;
+- `AXIOM-monotonic`.
+
+Probes: the safety and availability at Rust 1.89 of `rustix` 1.1.5's
+`process::kill_process_group`, `process::waitid` with `NOWAIT`, `event::poll`,
+and non-blocking pipe configuration.
+
+Risks: process-group identifier reuse; descendants that hold pipes open or
+escape the group; flaky timing tests on shared hosts; the loss of `SIGINT`
+delivery to a child in its own process group, which makes the composition root
+responsible for mapping `SIGINT` and `SIGTERM` to the cancellation signal; and
+parent death, which needs `unsafe` `pre_exec` and stays a residual risk.
+
+Budget guidance: about 2,400 net code lines (900 production, 300 fake tool,
+1,200 tests), calibrated as in this plan's `Tolerances`.
 
 ## Revision note
 
@@ -2079,7 +2151,7 @@ violates this design.
     every milestone preserves unless an approved ADR-0016 supersession
     applies;
   - the exact caller-migration list;
-  - an interface and module-layout reconciliation that keeps #257's types and
+  - an interface and module-layout reconciliation that keeps [#257]'s types and
     flat modules;
   - re-estimated budgets calibrated on 4.2.1's measured overrun, now per pull
     request;
@@ -2099,6 +2171,34 @@ violates this design.
   requires it. Task references in this plan's body were shifted to the new
   numbering. 4.4.1 no longer supersedes any inherited guarantee. Budgets fell
   to about 7,950 code lines, with PR C reduced to documentation.
+
+- 2026-12-01: approval-readiness pass after `D26` to `D31`. The plan body was
+  rewritten around 4.4.1's actual deliverables:
+  - new `Scope` section;
+  - purpose and success criteria restricted to `EP-M0` to `EP-M4`, the
+    `EP-H1` specification, and `EP-M6`;
+  - every supervision obligation (process groups, non-reaping waits,
+    cancelling running children, stdin delivery, environment isolation,
+    timeouts as data, and the fake tool) moved to
+    `Carried forward to roadmap 4.4.2`;
+  - interfaces split into the normative 4.4.1 surface over [#257]'s flat
+    modules and labelled 4.4.2 extensions;
+  - constraints and the fitness test corrected so that they permit `G1` to
+    `G13`;
+  - runner-contract parity and the interim refusal made precise (`D35`);
+  - the secrecy guarantee scoped against child echo (`AXIOM-child-echo`);
+  - `REQ-json-isolation` aligned with `D26`;
+  - the `EP-H1` re-check made non-blocking;
+  - the ADR file named
+    `adr-0016-backend-provider-contract-and-bookend-capture.md`;
+  - supervision probes and the `rustix` and `serde` dependencies dropped
+    (`D34`);
+  - budget classification aligned with 4.2.1 (`D36`) and budgets
+    re-estimated at 8,350 code lines cumulative.
+
+  The decision log, surprises, and earlier revision notes are preserved, with
+  status annotations. `D32` to `D36` were added; Q6 and Q7 are new and do not
+  block.
 
 [#257]: https://github.com/leynos/theoremc/pull/257
 [#260]: https://github.com/leynos/theoremc/pull/260
