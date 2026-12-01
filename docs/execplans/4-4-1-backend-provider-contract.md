@@ -32,7 +32,7 @@ lands, that crate also provides:
    run as an argument vector, parses a run's output into per-target proof
    outcomes, and plans and parses a counterexample replay. A *provider* is the
    backend-specific implementation of those traits (for example, the Kani
-   provider that roadmap task 4.4.3 will write).
+   provider that roadmap task 4.4.4 will write).
 2. A *command runner port*: one injected `CommandRunner` trait that is the only
    way provider-driven code starts a process. It owns timeouts, cancellation,
    bounded capture of standard output and standard error, and delivery of
@@ -79,7 +79,7 @@ the JSON emitter, roadmap task 4.2.4 (`check`). `EP-H1` specifies that test,
 and the roadmap records the handoff.
 
 No user-visible command changes in this task. `cargo theorem` gains no new
-subcommand (`backend` commands arrive in 4.4.2), so the users' guides need no
+subcommand (`backend` commands arrive in 4.4.3), so the users' guides need no
 behavioural update; `EP-M6` records this explicitly.
 
 ## Reconciliation against the merged 4.2.1 runner
@@ -97,22 +97,22 @@ written on 2026-12-01 against these exact revisions:
 
 ### Requirement status on `main`
 
-| Requirement               | Status on `main`          | Evidence                                                                                    | Remaining work                                                             |
-| ------------------------- | ------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `REQ-argv-only`           | Satisfied                 | `CommandSpec` holds `program` and `argv: Vec<OsString>`; `system.rs` spawns without a shell | Providers build UTF-8 arguments (`EP-M3`)                                  |
-| `REQ-library-boundary`    | Satisfied                 | Runner depends on `thiserror`, `tracing`, `wait-timeout` only (ADR-0014 "Placement")        | Keep: `EP-M1` dependency fitness test                                      |
-| `REQ-native-status`       | Partial                   | `ProcessExit::{Code, Signal}`; `TimedOut` is an error that discards the status              | Timed-out and cancelled runs keep native status (`EP-M5`, supersedes `G6`) |
-| `REQ-bounded`             | Partial                   | `CapturedStream` records the four fields; `Fail` and `Truncate` only; no 16 MiB ceiling     | Bookend policy, ceiling, proved kernel (`EP-M1`)                           |
-| `REQ-one-runner`          | Partial                   | One runner with a deadline and capture; no cancellation; no shared test double              | Cancellation (`EP-M2` types, `EP-M5` behaviour); shared doubles (`EP-M4`)  |
-| `REQ-owned-termination`   | Partial                   | Direct child killed and reaped within deadline + 2.5 s (ADR-0015); no process group         | Own process group, grace, non-reaping waits (`EP-M5`)                      |
-| `REQ-protected`           | Missing                   | `CommandSpec` has no protected inputs; stdin is always null                                 | `EP-M2`                                                                    |
-| `REQ-no-global`           | Partial                   | Spec carries explicit env overrides, but the child inherits the parent environment          | Fake provider (`EP-M4`); environment policy is a maintainer question (Q2)  |
-| `REQ-capabilities`        | Missing                   | No provider traits                                                                          | `EP-M3`                                                                    |
-| `REQ-separation`          | Missing                   | No provider traits                                                                          | `EP-M3`                                                                    |
-| `REQ-capability-declared` | Missing                   | No descriptors                                                                              | `EP-M3`                                                                    |
-| `REQ-evidence-status`     | Missing                   | No outcome types                                                                            | `EP-M3`                                                                    |
-| `REQ-supply-chain`        | Missing                   | No install plans                                                                            | `EP-M3`                                                                    |
-| `REQ-json-isolation`      | Missing (structural only) | No command runs a child; #260's D5 plans a structural fence                                 | `EP-H1`, landing with 4.2.4; maintainer question Q1                        |
+| Requirement               | Status on `main`          | Evidence                                                                                    | Remaining work                                                                                                                     |
+| ------------------------- | ------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `REQ-argv-only`           | Satisfied                 | `CommandSpec` holds `program` and `argv: Vec<OsString>`; `system.rs` spawns without a shell | Providers build UTF-8 arguments (`EP-M3`)                                                                                          |
+| `REQ-library-boundary`    | Satisfied                 | Runner depends on `thiserror`, `tracing`, `wait-timeout` only (ADR-0014 "Placement")        | Keep: `EP-M1` dependency fitness test                                                                                              |
+| `REQ-native-status`       | Partial                   | `ProcessExit::{Code, Signal}`; `TimedOut` is an error that discards the status              | Timed-out and cancelled runs keep native status (roadmap 4.4.2, supersedes `G6`)                                                   |
+| `REQ-bounded`             | Partial                   | `CapturedStream` records the four fields; `Fail` and `Truncate` only; no 16 MiB ceiling     | Bookend policy, ceiling, proved kernel (`EP-M1`)                                                                                   |
+| `REQ-one-runner`          | Partial                   | One runner with a deadline and capture; no cancellation; no shared test double              | Cancellation (`EP-M2` types, roadmap 4.4.2 behaviour); shared doubles (`EP-M4`)                                                    |
+| `REQ-owned-termination`   | Partial                   | Direct child killed and reaped within deadline + 2.5 s (ADR-0015); no process group         | Own process group, grace, non-reaping waits (roadmap 4.4.2)                                                                        |
+| `REQ-protected`           | Missing                   | `CommandSpec` has no protected inputs; stdin is always null                                 | Binding and validation (`EP-M2`); stdin delivery in roadmap 4.4.2, with `SystemCommandRunner` refusing delivery until then (`D31`) |
+| `REQ-no-global`           | Partial                   | Spec carries explicit env overrides, but the child inherits the parent environment          | Fake provider (`EP-M4`); environment policy is a maintainer question (Q2)                                                          |
+| `REQ-capabilities`        | Missing                   | No provider traits                                                                          | `EP-M3`                                                                                                                            |
+| `REQ-separation`          | Missing                   | No provider traits                                                                          | `EP-M3`                                                                                                                            |
+| `REQ-capability-declared` | Missing                   | No descriptors                                                                              | `EP-M3`                                                                                                                            |
+| `REQ-evidence-status`     | Missing                   | No outcome types                                                                            | `EP-M3`                                                                                                                            |
+| `REQ-supply-chain`        | Missing                   | No install plans                                                                            | `EP-M3`                                                                                                                            |
+| `REQ-json-isolation`      | Missing (structural only) | No command runs a child; #260's D5 plans a structural fence                                 | `EP-H1`, landing with 4.2.4; maintainer question Q1                                                                                |
 
 *Table: Requirement status against `main` at `5367a19`.*
 
@@ -120,7 +120,7 @@ written on 2026-12-01 against these exact revisions:
 
 Every intermediate milestone preserves these, unless an ADR-0016 amendment that
 the maintainer has approved supersedes one explicitly. The plan proposes
-supersessions only in `EP-M5`, and each is listed there.
+supersessions only in roadmap 4.4.2, and each is listed there.
 
 - `G1`: argument vector only; no shell (ADR-0014 technical requirements).
 - `G2`: the child's stdin is null.
@@ -181,14 +181,14 @@ These are all on `main`:
 - Keep #257's flat modules (`spec.rs`, `output.rs`, `error.rs`, `stream.rs`,
   `system.rs`) and add files beside them: `capture.rs` (`EP-M1`); `request.rs`,
   `protected.rs`, `binding_kernel.rs`, `cancel.rs` (`EP-M2`); `backend/`
-  (`EP-M3`); `test_support/` and the fake-tool shim (`EP-M4`). `EP-M5`
+  (`EP-M3`); `test_support/` and the fake-tool shim (`EP-M4`). roadmap 4.4.2
   restructures `system.rs` and `stream.rs` only when its changes would push a
   file past 400 lines, and keeps the `SystemCommandRunner` name.
 - Keep `CommandSpec`'s field types (`PathBuf`, `OsString`) and builder.
   UTF-8 and absolute-path rules apply where providers construct specs
   (`EP-M3`), not to every runner caller.
 - Keep `CommandError`'s variants. `EP-M2` adds `ProtectedInput`,
-  `UnsupportedDelivery`, and `CancelledBeforeStart`. `EP-M5` replaces
+  `UnsupportedDelivery`, and `CancelledBeforeStart`. roadmap 4.4.2 replaces
   `TimedOut` only through the approved `G6` supersession.
 - `CapturedStream` keeps its public fields. `EP-M1` adds `head_bytes`,
   `from_bookends`, `head()`, and `tail()`.
@@ -204,7 +204,7 @@ These are all on `main`:
   records that 4.4.1 introduces the first Verus proof, for the capture kernel.
 - #257's fifteen `system_tests.rs` cases and three `span_tests.rs` cases are
   regression evidence for `G1` to `G10`. They stay green, unchanged, through
-  `EP-M4`. `EP-M5` updates only the cases whose guarantee an approved
+  `EP-M4`. roadmap 4.4.2 updates only the cases whose guarantee an approved
   supersession changes (for example, `a_deadline_kills_and_reaps_the_child`
   under `G6`).
 - `rstest` is a dev-dependency of the runner, but #257 does not use it.
@@ -281,8 +281,8 @@ These are all on `main`:
   example where meaningful; lints are silenced only with item-scoped
   `#[expect(..., reason = ...)]`.
 - Out of scope: `theoremc.toml` backend intent, `theoremc.lock`, the backend
-  cache and its locks, `BackendRegistry` and `backend list`/`get` (all 4.4.2),
-  executing install plans (4.4.2), Kani and Verus providers (4.4.3, 4.4.4), run
+  cache and its locks, `BackendRegistry` and `backend list`/`get` (all 4.4.3),
+  executing install plans (4.4.3), Kani and Verus providers (4.4.4, 4.4.5), run
   records and the ledger (6.x), file-backed output sinks (6.x), tracing spans
   and metrics (4.5.4).
 - Do not modify completed ExecPlans under `docs/execplans/`.
@@ -314,12 +314,12 @@ Budgets are net lines (additions minus deletions). Each category is enforced
 independently, and spare capacity in one never offsets another. The limits
 apply per pull request and cumulatively.
 
-| Scope                     | Files | Code   | Configuration | Documentation |
-| ------------------------- | ----- | ------ | ------------- | ------------- |
-| PR A (`EP-M0`, `EP-M1`)   | 22    | 1,800  | 120           | 180           |
-| PR B (`EP-M2` to `EP-M4`) | 60    | 6,000  | 60            | 160           |
-| PR C (`EP-M5`, `EP-M6`)   | 30    | 2,800  | 60            | 650           |
-| Total                     | 100   | 10,000 | 220           | 950           |
+| Scope                     | Files | Code  | Configuration | Documentation |
+| ------------------------- | ----- | ----- | ------------- | ------------- |
+| PR A (`EP-M0`, `EP-M1`)   | 22    | 1,800 | 120           | 180           |
+| PR B (`EP-M2` to `EP-M4`) | 60    | 6,000 | 60            | 160           |
+| PR C (`EP-M6`)            | 12    | 150   | 10            | 650           |
+| Total                     | 90    | 7,950 | 190           | 950           |
 
 *Table: Per-pull-request and cumulative tolerances, net lines against
 `5367a19`.*
@@ -333,7 +333,7 @@ apply per pull request and cumulatively.
   supersession stops work.
 - Dependencies: only those in `Interfaces and dependencies`.
   - `tracing`, `tracing-subscriber` (dev), and `wait-timeout` are existing
-    runner dependencies. `EP-M5` may remove `wait-timeout`.
+    runner dependencies. roadmap 4.4.2 may remove `wait-timeout`.
   - Anything new beyond the listed additions stops work (for example
     `process-wrap`, `tokio`, `mockall`, `mockable`, `nix`, `signal-hook`).
 - Verus: if a kernel proof still fails after five focused proof attempts, or
@@ -369,16 +369,18 @@ Applying both:
   examples) and about 700 test lines; about 2,100 in total.
 - `EP-M4`: about 700 lines of test support and about 900 test lines; about
   1,600 in total.
-- `EP-M5`: about 900 net production lines replacing threaded readers and
-  `wait-timeout`, about 300 lines of fake tool, and about 1,200 test lines;
-  about 2,400 in total.
+- `EP-M6`: documentation only, plus about 100 lines of code for doc-example
+  updates.
 
-That is about 9,550 code lines; the limits carry about 5 % contingency at the
-total and more for PR A, where proof plumbing is least predictable.
+That is about 7,250 code lines for 4.4.1. The limits carry about 10 %
+contingency in total, and more for PR A, where proof plumbing is least
+predictable. The supervision work (about 2,400 lines) moved to roadmap 4.4.2
+(`D29`) and is budgeted by that task's plan.
 
 The earlier figures in this plan (4,600, then 5,600) estimated a greenfield
 crate without rustdoc-example or test-ratio calibration. Both underestimated,
-and they are superseded. The scale is maintainer question Q4.
+and they are superseded. The maintainer answered the scale question by
+splitting the work (`D29`).
 
 ## Risks
 
@@ -412,11 +414,11 @@ and they are superseded. The scale is maintainer question Q4.
   medium. Mitigation: the fake provider models the documented Kani and Verus
   behaviours from `rust-prover-tools`, including Verus's probe-dependent
   toolchain preparation; the crate is pre-1.0 with no external consumers, so
-  4.4.3 and 4.4.4 may change the traits together with every caller.
+  4.4.4 and 4.4.5 may change the traits together with every caller.
 - Risk: the cargo-theorem process loses `SIGINT` delivery to the backend,
   because the child leads its own process group, and a crashed parent leaves
   the backend running. Severity: medium. Likelihood: medium. Mitigation: the
-  contract states that the composition root (4.4.2) maps `SIGINT` and `SIGTERM`
+  contract states that the composition root (4.4.3) maps `SIGINT` and `SIGTERM`
   to `CancellationSignal`; parent-death signalling needs `unsafe` `pre_exec`
   and is a recorded residual risk for 6.x reconciliation.
 
@@ -442,6 +444,10 @@ and they are superseded. The scale is maintainer question Q4.
   (replay verified with `git range-diff`: three commits, identical patches).
   Reconciled requirements, guarantees `G1` to `G13`, caller migrations,
   interfaces, verification, budgets, and the `EP-H1` fixture. Q1 to Q5 are open.
+- [x] (2026-12-01) Maintainer answers recorded (`D26` to `D30`). Roadmap 4.4.2
+  was inserted for the supervision work and later 4.4 tasks renumbered. The
+  plan's task references were shifted to match, except in historical revision
+  notes.
 - [ ] Plan approved by the user.
 - [ ] `EP-M0` feasibility probes.
 - [ ] `EP-M1` subprocess-output contract: bookend capture, its proof, and the
@@ -451,7 +457,7 @@ and they are superseded. The scale is maintainer question Q4.
 - [ ] `EP-M3` provider traits, contexts, and provider validation.
 - [ ] `EP-M4` scripted runner, fake provider, runner-contract suite, and the
   success scenario (end of PR B; roadmap criterion met).
-- [ ] `EP-M5` `SystemCommandRunner` production adapter.
+- [ ] `EP-M5` moved to roadmap 4.4.2 (`D29`).
 - [ ] `EP-M6` documentation, ADR, and roadmap closure (end of PR C).
 
 ## Surprises & discoveries
@@ -507,17 +513,18 @@ and they are superseded. The scale is maintainer question Q4.
 - D2. Decision: deliver the production `SystemCommandRunner` in this task, as
   the third of three stacked pull requests: PR A (`EP-M0` to `EP-M2`: crate,
   value types, kernels, Verus), PR B (`EP-M3`, `EP-M4`: traits, doubles,
-  success scenario), PR C (`EP-M5`, `EP-M6`: adapter, documentation, roadmap).
-  Rationale: the roadmap says the injected runner owns timeouts, cancellation,
-  and stream capture; proving those only against a fake would encode guesses
-  that 4.4.3 and 4.4.4 then inherit. A single pull request of about 6,000 lines
-  is too large to review, so the stack keeps each review focused. The roadmap
-  checkbox is ticked only in PR C. Rejected: deferring the adapter to 4.4.3,
-  which would mix provider porting with process-supervision debugging.
-  Date/Author: 2026-11-16, planning agent; revised after design review. Amended
-  2026-12-01 (`D21`, `D22`): PR A is `EP-M0` and `EP-M1` (the capture slice),
-  from `main` now that [#257] has merged; PR B is `EP-M2` to `EP-M4`; PR C is
-  `EP-M5` and `EP-M6`.
+  success scenario), PR C (roadmap 4.4.2, `EP-M6`: adapter, documentation,
+  roadmap). Rationale: the roadmap says the injected runner owns timeouts,
+  cancellation, and stream capture; proving those only against a fake would
+  encode guesses that 4.4.4 and 4.4.5 then inherit. A single pull request of
+  about 6,000 lines is too large to review, so the stack keeps each review
+  focused. The roadmap checkbox is ticked only in PR C. Rejected: deferring the
+  adapter to 4.4.4, which would mix provider porting with process-supervision
+  debugging. Date/Author: 2026-11-16, planning agent; revised after design
+  review. Amended 2026-12-01 (`D21`, `D22`): PR A is `EP-M0` and `EP-M1` (the
+  capture slice), from `main` now that [#257] has merged; PR B is `EP-M2` to
+  `EP-M4`; PR C is `EP-M6`. (`D29` moved the supervision work to roadmap 4.4.2,
+  which opens its own pull request.)
 - D3. Decision: two contexts. `PlanningContext` is pure data (environment
   snapshot, host target, workspace root, release-source policy) passed to every
   planning method. `ProbeContext` adds the injected runner, a cancellation
@@ -548,9 +555,10 @@ and they are superseded. The scale is maintainer question Q4.
   so providers need this control. Rejected: Cuprum-style overlay environments,
   which make child behaviour depend on the caller's shell. Date/Author:
   2026-11-16, planning agent; revised after design review. Reconciled
-  2026-12-01: supersedes `G3` and `G12`; it applies only from `EP-M5`, and only
-  if maintainer question Q2 approves it through ADR-0016. Until then, providers
-  pass overrides through `CommandSpec::with_env` over the inherited environment.
+  2026-12-01: supersedes `G3` and `G12`; it applies only from roadmap 4.4.2,
+  and only if maintainer question Q2 approves it through ADR-0016. Until then,
+  providers pass overrides through `CommandSpec::with_env` over the inherited
+  environment.
 - D5. Decision: any process that was started and observed returns
   `Ok(CommandOutput)`, whatever its exit; `CommandError` is reserved for
   failures that prevent a faithful observation (invalid request, binding
@@ -560,7 +568,7 @@ and they are superseded. The scale is maintainer question Q4.
   useful data, and a timed-out proof must still yield partial output for
   `parse_run`. Native exit codes stay in data, never in the application's exit
   taxonomy (§8.4). Date/Author: 2026-11-16, planning agent. Reconciled
-  2026-12-01: supersedes `G6`; it applies only from `EP-M5`, and only if
+  2026-12-01: supersedes `G6`; it applies only from roadmap 4.4.2, and only if
   maintainer question Q3 approves it.
 - D6. Decision: bookend capture with lazily grown buffers. Each stream retains
   the first `head_bytes` and last `tail_bytes` it produced, with
@@ -588,7 +596,7 @@ and they are superseded. The scale is maintainer question Q4.
 - D9. Decision: handwritten test doubles exported behind `test-support`
   rather than `mockall` mocks; both runners call the same
   `CommandRequest::validate`, and one runner-contract suite runs against both.
-  Rationale: 4.4.2 to 4.5.2 reuse these doubles from other crates; they must
+  Rationale: 4.4.3 to 4.5.2 reuse these doubles from other crates; they must
   script failures and record calls; shared validation stops the fake from
   accepting requests the real runner rejects. Date/Author: 2026-11-16, planning
   agent; revised after design review.
@@ -611,7 +619,7 @@ and they are superseded. The scale is maintainer question Q4.
   `validate_provider` rejects a provider that declares a run target without
   `execution()`, provides `execution()` without a run target, or provides
   `replay()` without `SuiteExecution`. `descriptor()` lives on
-  `BackendProvider`. `BackendRegistry` moves to 4.4.2, where `list` and `get`
+  `BackendProvider`. `BackendRegistry` moves to 4.4.3, where `list` and `get`
   need it. Rationale: §12.1 distinguishes suite execution from raw proof-file
   execution, and §12.6 keeps a Verus provider that can only run proof files out
   of `run --backend auto`; deriving what can be derived removes a class of
@@ -629,8 +637,8 @@ and they are superseded. The scale is maintainer question Q4.
   portable to macOS and cannot signal a group in `rustix` 1.1.5, kept as a
   possible later refinement). Date/Author: 2026-11-16, planning agent (design
   review). Reconciled 2026-12-01: this replaces [#257]'s reader threads and
-  `wait-timeout` loop in `EP-M5`, under the `G7` and `G8` restatement listed
-  there.
+  `wait-timeout` loop in roadmap 4.4.2, under the `G7` and `G8` restatement
+  listed there.
 - D14. Decision: observe the leader's exit with
   `rustix::process::waitid(WaitId::Pid, EXITED | NOHANG | NOWAIT)`, send every
   group signal while the leader is still an unreaped zombie, reap with
@@ -686,7 +694,7 @@ and they are superseded. The scale is maintainer question Q4.
   `theoremc_runner::test_support::fake_tool::run(args) -> ExitCode`; the crate's
   `[[bin]]` target is a three-line shim, and later crates that need a fake
   executable add their own shim. Rationale: `CARGO_BIN_EXE_*` is available only
-  within one package, and 4.4.3 and 4.4.4 need fake executables in their own
+  within one package, and 4.4.4 and 4.4.5 need fake executables in their own
   tests. Date/Author: 2026-11-16, planning agent (design review).
 - D20. Decision: the Verus on-ramp follows the estate standard: pins and a
   README under `tools/verus/`, Make targets delegating through
@@ -730,7 +738,7 @@ and they are superseded. The scale is maintainer question Q4.
   runner behind the application's JSON emitter. If 4.2.3 (`list` and `get`)
   lands first, it carries the test instead. The roadmap records the handoff on
   4.2.4 and links the test from 4.1.4. Rationale: this plan adds no
-  command-line caller (backend commands arrive in 4.4.2); [#257] wires
+  command-line caller (backend commands arrive in 4.4.3); [#257] wires
   `cargo metadata` into a library function but into no command (`Commands`
   still holds only `context`); and [#260] (4.1.4) delivers the JSON emitter
   without a child. 4.2.4 requires only 4.2.1, 4.1.4, and the completed 3.3.2,
@@ -746,51 +754,80 @@ and they are superseded. The scale is maintainer question Q4.
   [#257]'s runner sections. Neither [#260] nor this branch publishes its ADR
   file until the allocation is acknowledged on [#260]. The other branches
   claiming ADR-0014 ([#280], [#281], [#285]) are outside this coordination and
-  are reported to the user. Rationale: ADR-0014 and ADR-0015 merged with [#257]
-  (`5367a19`), so they are fixed; the maintainer assigned ADR-0016 to this plan
-  on 2026-12-01, which reverses the first proposal (this plan on ADR-0017,
-  [#260] on ADR-0016). Date/Author: 2026-12-01, planning agent, at the user's
-  direction.
+  are reported to the user. Rule (maintainer): among open claimants, the lowest
+  pull-request number wins the next free number. Under it, [#280], [#281], and
+  [#285] would take ADR-0018, ADR-0019, and ADR-0020; they have not been
+  notified. Rationale: ADR-0014 and ADR-0015 merged with [#257] (`5367a19`), so
+  they are fixed; the maintainer assigned ADR-0016 to this plan on 2026-12-01,
+  which reverses the first proposal (this plan on ADR-0017, [#260] on
+  ADR-0016). Date/Author: 2026-12-01, planning agent, at the user's direction.
 - D25. Decision: the supervision redesign (`D5`, `D13`, `D14`, `D15`, and
   cancellation) changes [#257]'s adapter behaviour: timeouts become data,
   reader threads give way to a poll loop, and the leader is reaped last. It
-  therefore moves to `EP-M5` as an explicit amendment of ADR-0015, with [#257]'s
-  `system_tests.rs` kept green or deliberately updated. Rationale: the capture
-  slice must not silently change cleanup semantics that 4.2.1 has just
+  therefore moves to roadmap 4.4.2 as an explicit amendment of ADR-0015, with
+  [#257]'s `system_tests.rs` kept green or deliberately updated. Rationale: the
+  capture slice must not silently change cleanup semantics that 4.2.1 has just
   stabilized. Date/Author: 2026-12-01, planning agent.
+
+- D26. Decision (maintainer, Q1): option (a). In `EP-H1`, the stderr marker
+  may appear in the failure transcript only as the decoded value of
+  `error.arguments.stderr_excerpt` inside the single JSON diagnostic. The raw
+  transcript, with that one field's value removed, must contain neither marker.
+  The merged 4.2.1 excerpt behaviour is unchanged. Date/Author: 2026-12-01,
+  maintainer.
+- D27. Decision (maintainer, Q2): clearing the child environment and
+  requiring absolute program paths (`D4`) is approved through ADR-0016,
+  superseding `G3` and `G12`. The implementing task (roadmap 4.4.2, `D29`)
+  migrates the 4.2.1 adapter to supply `PATH`, `HOME`, and Rustup variables
+  from its injected environment. Date/Author: 2026-12-01, maintainer.
+- D28. Decision (maintainer, Q3): returning timeouts and cancellations as
+  data with native status (`D5`, `D15`) is approved, superseding `G6`. The
+  implementing task (roadmap 4.4.2) migrates `map_command_error` and
+  `check_exit` in `cargo_adapter.rs`. Date/Author: 2026-12-01, maintainer.
+- D29. Decision (maintainer, Q4): split the supervision work out of 4.4.1. The
+  former `EP-M5` (cancellation enforcement, process-group ownership,
+  non-reaping waits, the poll loop, timeouts as data, environment isolation,
+  and the fake tool's process modes) becomes roadmap task 4.4.2, "Own backend
+  process trees in the command runner". It was inserted after 4.4.1 by the
+  `mapsplice` insertion semantics: later 4.4 tasks were renumbered and
+  `Requires` references rewritten, then verified against `mapsplice` output
+  with whitespace ignored, because `mapsplice` reflows untouched lists.
+  `backend run` (now 4.4.6) also requires 4.4.2. 4.4.1 now delivers `EP-M0` to
+  `EP-M4`, `EP-H1`'s specification, and `EP-M6`, and needs no supersession of
+  `G1` to `G13`. ADR-0016 still records the approved supersessions (`D27`,
+  `D28`), so 4.4.2 implements an accepted decision. Date/Author: 2026-12-01,
+  maintainer; planning agent applied it.
+- D30. Decision (maintainer, Q5): this plan's owner re-checks `EP-H1` against
+  [#260] once #260 rebases onto `main`, and updates the specification and the
+  roadmap handoff if the emitter's envelope or streams change. Date/Author:
+  2026-12-01, maintainer.
+
+- D31. Decision: until roadmap 4.4.2 adds stdin delivery to the supervision
+  loop, `SystemCommandRunner` validates every `CommandRequest` with the shared
+  `CommandRequest::validate`. It then rejects any request that declares a
+  protected input with `CommandError::UnsupportedDelivery`, before spawning.
+  `ScriptedCommandRunner` accepts the same requests, so the fake provider can
+  exercise protected-input planning. The runner-contract suite in `EP-M4` runs
+  against both runners for every validation case; it asserts the same
+  rejections, and that `SystemCommandRunner` refuses delivery while the
+  scripted runner records it. Rationale: an adapter that silently drops a
+  secret, or passes it some other way, would be worse than an explicit refusal,
+  and the binding kernel and its proof do not depend on delivery. Date/Author:
+  2026-12-01, planning agent (consequence of `D29`).
 
 ## Open questions for the maintainer
 
-- Q1 (blocks `EP-H1`'s failure-path assertion): on a non-zero `cargo` exit,
-  the merged adapter includes the last 4 KiB of the child's stderr in the JSON
-  diagnostic as `error.arguments.stderr_excerpt`. Should the regression test
-  (a) accept the marker only as the decoded value of that one field, and assert
-  it appears nowhere else in the raw transcript and never outside the single
-  JSON document; (b) require 4.2.4 to drop or redact the excerpt, which changes
-  a merged 4.2.1 diagnostic contract and needs an ADR-0014 amendment; or (c)
-  keep the excerpt and use a failure fixture whose stderr carries no marker?
-  The plan defaults to (a), because it proves "no leak beside the document"
-  without changing merged behaviour; (b) is the literal reading of "markers
-  stay out of the transcript".
-- Q2 (blocks `EP-M5` and part of `REQ-no-global`): `D4` proposes clearing the
-  child environment and requiring absolute programs. That supersedes `G3`
-  (inherited environment) and `G12` (`PATH` lookup for the adapter's `cargo`
-  fallback), and the 4.2.1 adapter then has to supply `PATH`, `HOME`, and
-  Rustup variables itself. Approve the supersession through ADR-0016, or keep
-  `G3` and `G12` and read `REQ-no-global` as "providers and fakes read no
-  process-global state" only?
-- Q3 (blocks `EP-M5`): `D5` makes timeouts and cancellations data
-  (`Termination` with native status) instead of `CommandError::TimedOut`
-  (`G6`). The 4.2.1 adapter maps `TimedOut` to a diagnostic. Approve the
-  supersession and the matching adapter migration?
-- Q4 (scope): the re-estimate in `Tolerances`, calibrated on 4.2.1's measured
-  overrun, is about 9,000 net code lines over three pull requests. Keep 4.4.1
-  as one roadmap task delivered as PR A, B, and C, or split the supervision work
-  (`EP-M5`) into its own roadmap task under 4.4?
-- Q5 (coordination): [#260] has not yet acknowledged ADR-0017, and its plan
-  needs rebasing onto `5367a19` to reuse `diagnostic.rs`. `EP-H1` can be
-  finalized only after that rebase. Should this plan's owner wait, or is #260's
-  owner responsible for re-checking `EP-H1` against the rebased emitter?
+All five questions raised by the 2026-12-01 reconciliation were answered the
+same day:
+
+- Q1 (option (a)) is recorded in `D26`.
+- Q2 (approved through ADR-0016) is recorded in `D27`.
+- Q3 (approved) is recorded in `D28`.
+- Q4 (split the supervision work into roadmap 4.4.2) is recorded in `D29`.
+- Q5 (this plan's owner re-checks `EP-H1`) is recorded in `D30`.
+
+No question is open. The remaining external dependency is [#260]'s rebase
+(`D30`).
 
 ## Outcomes & retrospective
 
@@ -868,7 +905,7 @@ contract tests already exist in `tests/lint_makefile_contract.rs`, which reads
 the Makefile as text; the Verus contract test follows that style.
 
 Prior art from `leynos/rust-prover-tools`, which the contract must host in
-4.4.3 and 4.4.4:
+4.4.4 and 4.4.5:
 
 - Kani: semantic-version pin; install with
   `cargo install --locked kani-verifier --version V`, then `cargo kani setup`;
@@ -909,7 +946,7 @@ test conventions; `docs/reliable-testing-in-rust-via-dependency-injection.md`;
 `docs/complexity-antipatterns-and-refactoring-strategies.md`; ADR-0006 §10,
 ADR-0007 invariants 8 and 10, ADR-0011. `docs/theoremc-design.md` §8 (Kani) and
 `docs/theorem-file-specification.md` give backend context but impose no direct
-requirement; `docs/ortho-config/users-guide.md` matters only to the 4.4.2
+requirement; `docs/ortho-config/users-guide.md` matters only to the 4.4.3
 composition root. Skills: `rust-router`, `hexagonal-architecture`,
 `rust-types-and-apis`, `rust-errors`, `rust-async-and-concurrency`,
 `rust-unit-testing`, `proptest`, `verus`, `rust-verification`, `nextest`,
@@ -977,13 +1014,13 @@ Trace:
 
 ```plaintext
 roadmap 4.4.1 -> REQ-capabilities, REQ-separation -> EP-M3, EP-M4 -> backend/*_tests.rs, backend_provider_contract_bdd
-roadmap 4.4.1 -> REQ-argv-only -> satisfied on main (system_tests) -> EP-M3 provider arguments, EP-M5 argv tests
-roadmap 4.4.1 -> REQ-one-runner -> EP-M2 (request, cancel), EP-M4 (doubles), EP-M5 -> runner_contract (both runners)
-design 11.3,16,18 -> REQ-protected -> EP-M2, EP-M4, EP-M5 -> verus/protected_binding.rs, runner_contract
+roadmap 4.4.1 -> REQ-argv-only -> satisfied on main (system_tests) -> EP-M3 provider arguments, 4.4.2 argv tests
+roadmap 4.4.1 -> REQ-one-runner -> EP-M2 (request, cancel), EP-M4 (doubles), 4.4.2 -> runner_contract (both runners)
+design 11.3,16,18 -> REQ-protected -> EP-M2, EP-M4, 4.4.2 -> verus/protected_binding.rs, runner_contract
 design 8.6 -> REQ-bounded -> EP-M1 -> verus/capture_accounting.rs, capture_tests, tests/bookend_capture.rs
-design 8.4 -> REQ-native-status -> partially on main (ProcessExit) -> EP-M5 (G6 supersession, Q3) -> native_status tests
-design 11.2 -> REQ-owned-termination -> partially on main (ADR-0015) -> EP-M5 -> process-group timeout, cancel, drain tests
-roadmap 4.4.1 success -> REQ-no-global -> EP-M4 (EP-M5 child environment per Q2) -> backend_provider_contract_bdd, no_global_state
+design 8.4 -> REQ-native-status -> partially on main (ProcessExit) -> 4.4.2 (G6 supersession, Q3) -> native_status tests
+design 11.2 -> REQ-owned-termination -> partially on main (ADR-0015) -> 4.4.2 -> process-group timeout, cancel, drain tests
+roadmap 4.4.1 success -> REQ-no-global -> EP-M4 (4.4.2 child environment per Q2) -> backend_provider_contract_bdd, no_global_state
 design 5, ADR-0009 -> REQ-library-boundary -> satisfied on main -> EP-M1 dependency_boundary fitness test
 design 12.1, 12.6 -> REQ-capability-declared -> EP-M3 -> provider_validation_tests
 ADR-0007 inv. 10 -> REQ-evidence-status -> EP-M3, EP-M4 -> fake parse_run scenarios
@@ -1240,7 +1277,7 @@ whose shape is a contract consumed later: `CommandProvenance` JSON, redacted
 `Debug` of a spec with a protected declaration, `Display` of every
 `CommandError` and `BackendError` variant, the fake provider's `InstallPlan`,
 the success scenario's recorded command list, and `BackendDescriptor` JSON
-(which `backend get` consumes in 4.4.2). Snapshots contain no paths from the
+(which `backend get` consumes in 4.4.3). Snapshots contain no paths from the
 host: tests build specs under fixed absolute fixture paths such as `/opt/fake`.
 Every assertion carries a diagnostic message. No end-to-end CLI test is added,
 because no command-line behaviour changes; the process-level tests are the
@@ -1462,11 +1499,15 @@ plans and parses a playback command whose artefact is a file under the run
 directory), and `FakeBackend::without_replay`.
 
 Red: the feature file and `tests/backend_provider_contract_bdd.rs`,
-`tests/runner_contract.rs` (scripted runner only for now), and
+`tests/runner_contract.rs` (both runners, for every validation case; `D31`), and
 `tests/no_global_state.rs`. Green: implement the doubles. The roadmap success
 criterion is met when the first scenario passes. Open stacked PR B.
 
-### `EP-M5` supervision changes to `SystemCommandRunner`
+### `EP-M5` supervision changes to `SystemCommandRunner` (moved to roadmap 4.4.2)
+
+This milestone is out of scope for 4.4.1 (`D29`). It is kept here as the
+carried-forward scope and the approved supersessions (`D27`, `D28`) for the
+roadmap 4.4.2 ExecPlan, which should start from this text.
 
 Assigned: `REQ-one-runner`, `REQ-owned-termination`, `REQ-protected` (delivery),
 `REQ-bounded` (pumping), `INV-argv-preserved`, `INV-env-exact`,
@@ -1517,8 +1558,8 @@ and the process half of `tests/runner_contract.rs`; declare both test targets
 with `required-features = ["test-support"]`; add the `process-runner` nextest
 group (`max-threads = 2`, filter
 `binary(=process_runner) | binary(=runner_contract)`). Green: implement the
-adapter. Refactor until every function is within the Clippy thresholds. Open
-stacked PR C when `EP-M6` is also complete.
+adapter. Refactor until every function is within the Clippy thresholds. Roadmap
+4.4.2 opens its own pull request.
 
 ### `EP-H1` handoff: JSON stream-isolation regression test (lands with 4.2.4)
 
@@ -1642,9 +1683,7 @@ rg -n 'illustrative rather than a frozen|CommandRunner|theoremc-runner' docs \
   Acceptance: the three gates. Compatibility: none.
 - `EP-M4`: roadmap success criterion met. Acceptance: the three gates and the
   BDD scenarios. Compatibility: none. End of PR B.
-- `EP-M5`: production adapter meets every process obligation. Acceptance: the
-  three gates. Recovery: revert; the port and fakes remain valid.
-  Compatibility: none.
+- `EP-M5`: not delivered by 4.4.1 (`D29`); see roadmap 4.4.2.
 - `EP-M6`: documents reconciled; roadmap ticked. Acceptance: `make fmt`,
   `make markdownlint`, `make nixie`, `make spelling`, the three gates, and
   `make verus`. Compatibility: none. End of PR C.
@@ -1899,7 +1938,7 @@ pub struct DiscoveryRequest {
     managed_root: Option<Utf8PathBuf>,
 }
 
-// Exact versions only; "latest" is a future ReleaseIndex port (4.4.2).
+// Exact versions only; "latest" is a future ReleaseIndex port (4.4.3).
 pub struct VersionRequest { version: BackendVersion, checksums: ChecksumPins }
 
 pub struct ResolvedRelease {
@@ -1999,7 +2038,7 @@ pub enum CommandError {
 Reuse policy (copied into the developers' guide): `theoremc-runner` owns every
 backend process start. Providers depend on the `backend` and `command` modules
 and never import `process` or `std::process`. The composition root (the
-`cargo-theorem` binary, from 4.4.2) builds `SystemCommandRunner`,
+`cargo-theorem` binary, from 4.4.3) builds `SystemCommandRunner`,
 `EnvironmentSnapshot`, `ReleaseSourcePolicy::https_only()`, and the provider
 set once, maps `SIGINT` and `SIGTERM` to the shared `CancellationSignal`, and
 passes references down. Other crates use `test_support` doubles only from tests
@@ -2051,6 +2090,15 @@ violates this design.
   - maintainer questions Q1 to Q5.
 
   Milestone order is unchanged.
+
+- 2026-12-01: recorded the maintainer's answers to Q1 to Q5 (`D26` to
+  `D30`), the "lowest pull-request number wins" ADR allocation rule (`D24`),
+  and the consequence for protected-input delivery (`D31`). The supervision
+  work leaves 4.4.1 and becomes roadmap 4.4.2: it was inserted by `mapsplice`
+  semantics, later 4.4 tasks were renumbered, and `backend run` (now 4.4.6)
+  requires it. Task references in this plan's body were shifted to the new
+  numbering. 4.4.1 no longer supersedes any inherited guarantee. Budgets fell
+  to about 7,950 code lines, with PR C reduced to documentation.
 
 [#257]: https://github.com/leynos/theoremc/pull/257
 [#260]: https://github.com/leynos/theoremc/pull/260
