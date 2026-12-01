@@ -1,0 +1,319 @@
+//! Adapter tests with a recording fake runner.
+//!
+//! The fake records the exact [`CommandSpec`] the adapter builds and returns a
+//! scripted outcome, so the argument-vector contract and every error mapping
+//! are asserted without starting Cargo.
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use camino::Utf8PathBuf;
+use cap_std::{ambient_authority, fs_utf8::Dir};
+use ortho_config::{EnvSource, MapEnv};
+use pretty_assertions::assert_eq;
+use theoremc_runner::{
+    CapturedStream, CommandError, CommandOutput, CommandRunner, CommandSpec, OverflowPolicy,
+    ProcessExit, StreamLimit,
+};
+
+use crate::workspace::cargo_adapter::{CargoMetadataSource, CargoProgram, MetadataLoad};
+use crate::workspace::error::MetadataError;
+use crate::workspace::model::ManifestAnchor;
+
+/// A virtual-workspace metadata document with four members.
+const VIRTUAL: &str = include_str!("../../tests/data/metadata/virtual_workspace.json");
+/// A document containing an invalid UTF-8 sequence.
+const NON_UTF8: &[u8] = include_bytes!("../../tests/data/metadata/non_utf8.json");
+
+/// What the fake runner does when invoked.
+enum Script {
+    /// Return this output.
+    Output(CommandOutput),
+    /// Return this failure.
+    Fails(ScriptError),
+}
+
+/// Which runner failure the fake returns.
+#[derive(Debug, Clone, Copy)]
+enum ScriptError {
+    /// The program could not start.
+    Spawn,
+    /// The deadline expired.
+    TimedOut,
+    /// Stdout crossed its limit.
+    StdoutLimit,
+    /// The pipes stayed open.
+    StreamsHeldOpen,
+    /// The operating system failed.
+    Io,
+    /// The child could not be terminated or reaped.
+    Cleanup,
+}
+
+impl Script {
+    /// Produce this script's outcome.
+    fn outcome(&self) -> Result<CommandOutput, CommandError> {
+        match self {
+            Self::Output(output) => Ok(output.clone()),
+            Self::Fails(kind) => Err(match kind {
+                ScriptError::Spawn => CommandError::Spawn {
+                    program: PathBuf::from("/fake/cargo"),
+                    source: std::io::Error::other("missing"),
+                },
+                ScriptError::TimedOut => CommandError::TimedOut {
+                    deadline: Duration::from_secs(30),
+                },
+                ScriptError::StdoutLimit => CommandError::StdoutLimitExceeded { limit_bytes: 1024 },
+                ScriptError::StreamsHeldOpen => CommandError::StreamsHeldOpen {
+                    grace: Duration::from_secs(2),
+                },
+                ScriptError::Io => CommandError::Io {
+                    source: std::io::Error::other("io failure"),
+                },
+                ScriptError::Cleanup => CommandError::Cleanup {
+                    source: std::io::Error::other("cleanup failure"),
+                },
+            }),
+        }
+    }
+}
+
+/// A runner that records every specification and returns a scripted outcome.
+struct RecordingRunner {
+    /// Every specification the adapter built.
+    recorded: Arc<Mutex<Vec<CommandSpec>>>,
+    /// The scripted outcome.
+    script: Script,
+}
+
+impl CommandRunner for RecordingRunner {
+    fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
+        self.recorded
+            .lock()
+            .expect("the recording lock must not be poisoned")
+            .push(spec.clone());
+        self.script.outcome()
+    }
+}
+
+/// Build one captured output from its streams.
+fn output(exit: ProcessExit, stdout: &[u8], stderr: &[u8]) -> CommandOutput {
+    let stdout_limit = u64::try_from(16 * 1024 * 1024).expect("the limit fits in u64");
+    let stderr_limit = u64::try_from(64 * 1024).expect("the limit fits in u64");
+    CommandOutput::new(
+        exit,
+        CapturedStream::new(
+            stdout.to_vec(),
+            u64::try_from(stdout.len()).expect("the length fits in u64"),
+            stdout_limit,
+        ),
+        CapturedStream::new(
+            stderr.to_vec(),
+            u64::try_from(stderr.len()).expect("the length fits in u64"),
+            stderr_limit,
+        ),
+        Duration::from_millis(1),
+    )
+}
+
+/// A successful metadata output.
+fn metadata_output(document: &str) -> CommandOutput {
+    output(ProcessExit::Code(0), document.as_bytes(), b"")
+}
+
+/// Run the adapter against the fake and return the result and recorded spec.
+fn load_with(
+    script: Script,
+    anchor: &ManifestAnchor,
+    env: &dyn EnvSource,
+) -> (Result<MetadataLoad, MetadataError>, Option<CommandSpec>) {
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let runner = RecordingRunner {
+        recorded: Arc::clone(&recorded),
+        script,
+    };
+    let source = CargoMetadataSource::new(runner, CargoProgram::from_env(env));
+    let result = source.load(anchor);
+    let spec = recorded
+        .lock()
+        .expect("the recording lock must not be poisoned")
+        .first()
+        .cloned();
+    (result, spec)
+}
+
+/// A discovered anchor over `/ws/app`.
+fn discover() -> ManifestAnchor {
+    ManifestAnchor::Discover {
+        start_dir: Utf8PathBuf::from("/ws/app"),
+    }
+}
+
+/// Return the recorded argv as strings.
+fn argv(spec: &CommandSpec) -> Vec<String> {
+    spec.argv
+        .iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn the_invocation_contract_matches_the_decision() {
+    let (result, spec) = load_with(
+        Script::Output(metadata_output(VIRTUAL)),
+        &discover(),
+        &MapEnv::new(),
+    );
+    result.expect("the fixture document is valid");
+    let recorded = spec.expect("the adapter must run one command");
+
+    assert_eq!(
+        recorded.argv,
+        ["metadata", "--format-version=1", "--no-deps", "--offline"].map(std::ffi::OsString::from)
+    );
+    assert_eq!(recorded.program, PathBuf::from("cargo"));
+    assert_eq!(recorded.current_dir, PathBuf::from("/ws/app"));
+    assert_eq!(
+        recorded.env,
+        [("RUSTUP_AUTO_INSTALL", "0"), ("CARGO_TERM_COLOR", "never")].map(|(key, value)| (
+            std::ffi::OsString::from(key),
+            std::ffi::OsString::from(value)
+        ))
+    );
+    assert_eq!(recorded.stdout, StreamLimit::fail(16 * 1024 * 1024));
+    assert_eq!(recorded.stdout.policy, OverflowPolicy::Fail);
+    assert_eq!(recorded.stderr, StreamLimit::truncate(64 * 1024));
+    assert_eq!(recorded.stderr.policy, OverflowPolicy::Truncate);
+    assert_eq!(recorded.deadline, Duration::from_secs(30));
+}
+
+#[test]
+fn an_explicit_manifest_is_validated_and_passed() {
+    let directory = tempfile::tempdir().expect("a temporary directory must be created");
+    let start_dir = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path is UTF-8");
+    let capability =
+        Dir::open_ambient_dir(&start_dir, ambient_authority()).expect("the directory opens");
+    capability
+        .create_dir("member")
+        .expect("the member directory must be created");
+    capability
+        .write("member/Cargo.toml", b"[package]\nname = \"member\"\n")
+        .expect("the manifest must be written");
+    let anchor = ManifestAnchor::Explicit {
+        start_dir: start_dir.clone(),
+        manifest_path: Utf8PathBuf::from("member/Cargo.toml"),
+    };
+
+    let (result, spec) = load_with(
+        Script::Output(metadata_output(VIRTUAL)),
+        &anchor,
+        &MapEnv::new(),
+    );
+    result.expect("the fixture document is valid");
+    let arguments = argv(&spec.expect("the adapter must run one command"));
+
+    assert_eq!(
+        arguments,
+        [
+            String::from("metadata"),
+            String::from("--format-version=1"),
+            String::from("--no-deps"),
+            String::from("--offline"),
+            String::from("--manifest-path"),
+            start_dir.join("member/Cargo.toml").to_string(),
+        ]
+    );
+}
+
+/// Assert that an explicit manifest is rejected before Cargo starts.
+fn expect_manifest_rejection(
+    manifest_path: &str,
+    expected: impl Fn(&MetadataError) -> bool,
+    label: &str,
+) {
+    let directory = tempfile::tempdir().expect("a temporary directory must be created");
+    let start_dir = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path is UTF-8");
+    let anchor = ManifestAnchor::Explicit {
+        start_dir,
+        manifest_path: Utf8PathBuf::from(manifest_path),
+    };
+
+    let (result, spec) = load_with(
+        Script::Output(metadata_output(VIRTUAL)),
+        &anchor,
+        &MapEnv::new(),
+    );
+    let error = result.expect_err(label);
+
+    assert!(expected(&error), "{label}: unexpected error {error:?}");
+    assert!(spec.is_none(), "a rejected manifest must not start Cargo");
+}
+
+#[test]
+fn a_missing_manifest_is_reported_before_cargo_runs() {
+    expect_manifest_rejection(
+        "missing/Cargo.toml",
+        |error| matches!(error, MetadataError::ManifestNotFound { .. }),
+        "the manifest does not exist",
+    );
+}
+
+#[test]
+fn a_manifest_with_the_wrong_name_is_rejected() {
+    expect_manifest_rejection(
+        "Other.toml",
+        |error| matches!(error, MetadataError::ManifestInvalidName { .. }),
+        "the file name is wrong",
+    );
+}
+
+#[cfg(test)]
+#[path = "cargo_adapter_error_tests.rs"]
+mod error_tests;
+
+#[test]
+fn an_unreadable_manifest_preserves_the_filesystem_error() {
+    let directory = tempfile::tempdir().expect("a temporary directory must be created");
+    let start_dir = Utf8PathBuf::from_path_buf(directory.path().to_path_buf())
+        .expect("the temporary path is UTF-8");
+    let capability =
+        Dir::open_ambient_dir(&start_dir, ambient_authority()).expect("the directory opens");
+    capability
+        .write("blocker", b"not a directory")
+        .expect("the blocker file must be written");
+    let anchor = ManifestAnchor::Explicit {
+        start_dir,
+        manifest_path: Utf8PathBuf::from("blocker/Cargo.toml"),
+    };
+
+    let (result, spec) = load_with(
+        Script::Output(metadata_output(VIRTUAL)),
+        &anchor,
+        &MapEnv::new(),
+    );
+    let error = result.expect_err("a regular file cannot be a manifest directory");
+
+    let MetadataError::ManifestUnreadable { source, .. } = &error else {
+        panic!("unexpected error: {error:?}");
+    };
+    assert!(
+        !source.to_string().is_empty(),
+        "the filesystem error must be retained"
+    );
+    assert_eq!(
+        error.diagnostic().code,
+        crate::diagnostic::DiagnosticCode::ManifestUnreadable,
+        "the diagnostic must report manifest.unreadable"
+    );
+    assert_eq!(
+        error.diagnostic().code.class(),
+        crate::diagnostic::ExitClass::ProjectState,
+        "an unreadable manifest is a project-state failure"
+    );
+    assert!(spec.is_none(), "the manifest check must run before Cargo");
+}

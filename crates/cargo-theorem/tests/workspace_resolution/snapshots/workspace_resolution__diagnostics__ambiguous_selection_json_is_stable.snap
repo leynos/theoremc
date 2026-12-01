@@ -1,0 +1,17 @@
+---
+source: crates/cargo-theorem/tests/workspace_resolution/diagnostics.rs
+expression: ambiguous_diagnostic()
+---
+{
+  "code": "selection.ambiguous",
+  "class": "usage",
+  "message_fallback": "several packages match; pass --package to select exactly one",
+  "arguments": {
+    "valid_values_total": 2,
+    "valid_values_truncated": false
+  },
+  "valid_values": [
+    "app",
+    "foo"
+  ]
+}

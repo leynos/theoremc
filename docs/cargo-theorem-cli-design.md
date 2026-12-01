@@ -160,21 +160,30 @@ flowchart LR
 
 The initial crate responsibilities are:
 
-| Package           | Responsibility                                                                                                          |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `cargo-theorem`   | Cargo entry point, OrthoConfig types, dispatch, human and JSON application rendering, exit-code mapping                 |
-| `theoremc-core`   | Theorem loading, validation, identifiers, aliases, backend-neutral intermediate representation, diagnostics             |
-| `theoremc-build`  | Reusable theorem discovery, suite rendering, build-script entry points, Cargo manifest and `build.rs` integration plans |
-| `theoremc-runner` | Backend provider interface, command execution abstraction, canonical run records, run ledger, replay orchestration      |
-| `theoremc-report` | Markdown, HTML, JUnit XML, Cucumber JSON, and canonical JSON report rendering                                           |
-| `theoremc-macros` | Compile-time theorem expansion and generated backend harnesses                                                          |
+| Package           | Responsibility                                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo-theorem`   | Cargo entry point, OrthoConfig types, dispatch, workspace and package selection, human and JSON application rendering, exit-code mapping |
+| `theoremc-core`   | Theorem loading, validation, identifiers, aliases, backend-neutral intermediate representation, diagnostics                              |
+| `theoremc-build`  | Reusable theorem discovery, suite rendering, build-script entry points, Cargo manifest and `build.rs` integration plans                  |
+| `theoremc-runner` | Backend provider interface, bounded command execution abstraction, canonical run records, run ledger, replay orchestration               |
+| `theoremc-report` | Markdown, HTML, JUnit XML, Cucumber JSON, and canonical JSON report rendering                                                            |
+| `theoremc-macros` | Compile-time theorem expansion and generated backend harnesses                                                                           |
 
 *Table 1: Initial package responsibilities and dependency boundaries.*
 
-`theoremc-build`, `theoremc-runner`, and `theoremc-report` may begin as
-feature-grouped modules while their interfaces settle. They must nevertheless
-respect these dependency directions. The CLI must not become the only place
-where reusable project, execution, or report logic exists.
+`theoremc-build` and `theoremc-report` may begin as feature-grouped modules
+while their interfaces settle.
+[ADR-0014](adrs/adr-0014-workspace-and-package-selection.md) creates
+`theoremc-runner` as a crate when the first production process is introduced,
+because backend providers that later live in library crates cannot depend on
+`cargo-theorem`. All packages must respect these dependency directions. The CLI
+must not become the only place where reusable execution or report logic exists.
+
+Workspace and package selection is the recorded exception: it takes only
+command-line inputs and every consumer is a CLI command, so it lives in
+`cargo-theorem` as `pub mod workspace` rather than in a library crate. Build
+scripts obtain their package from `CARGO_MANIFEST_DIR`. Move the module into a
+library if a package other than `cargo-theorem` needs it.
 
 The application depends inward on the libraries. Core libraries do not depend on
 `cargo-theorem`, Clap, terminal rendering, or process-global configuration.
@@ -348,17 +357,99 @@ with prose.
 
 ### 6.4 Workspace and package selection
 
-Commands that inspect or mutate a Cargo project accept these global selectors:
+Commands that inspect or mutate a Cargo project accept these common selectors
+after their subcommand:
 
 - `--manifest-path <path>` selects a Cargo manifest;
-- `--package <package-id>` selects one workspace member;
+- `--package <spec>` selects one workspace member and may be repeated;
 - `--workspace` selects all eligible members; and
-- `--exclude <package-id>` excludes members from workspace selection.
+- `--exclude <spec>` excludes members from workspace selection and may be
+  repeated. It requires `--workspace`.
 
-Selection uses the stable `cargo metadata` JSON protocol through the
-`cargo_metadata` crate. Ambiguous package names fail with an error that lists
-the valid package identifiers. Mutation commands require one unambiguous target
-unless their contract explicitly supports workspace-wide changes.
+The selectors are command-line inputs, not configuration values (§6.5). They
+are flattened per project command rather than declared as Clap-global
+arguments, because `context` must not accept them. Two argument structs serve
+the two shapes:
+
+- a workspace-capable selector struct for read-only and workspace-wide
+  commands;
+- a single-package selector struct for single-target mutation commands, whose
+  help and agent context never advertise `--workspace`.
+
+Both forms are long-option only; Cargo's `-p` short form is not adopted.
+
+Selection uses the stable `cargo metadata` JSON protocol (format version 1)
+through the `cargo_metadata` crate, invoked as
+`cargo metadata --format-version=1 --no-deps --offline` with the caller's
+current directory as the working directory. `--no-deps` keeps the call
+read-only: it writes no `Cargo.lock` and starts no `rustc`. `--offline` states
+that no network access is needed. The child receives `RUSTUP_AUTO_INSTALL=0` and
+`CARGO_TERM_COLOR=never`, has a 30-second deadline, and retains at most 16 MiB
+of stdout and 64 KiB of stderr. A relative `--manifest-path` is validated
+against the start directory and must name a `Cargo.toml` file. Resolution runs
+before project-scope configuration discovery, because the resulting workspace
+root selects `theoremc.toml` (§6.3).
+
+A package specification has one of four forms:
+
+- `name`;
+- `name@version`;
+- `name:version`, where the version may be partial (`1`, `1.4`, or `1.4.3`)
+  with optional pre-release and build metadata on a complete version; or
+- a complete package ID exactly as `cargo metadata` prints it, recognized by
+  containing `://`.
+
+Matching is exact and considers workspace members only, with no case folding, no
+`-`/`_` normalization, no prefix matching, and no matching of non-members. A
+non-ID spec containing `*`, `?`, or `[` is rejected rather than expanded.
+`name@version` is the documented stable fully-qualified form; package IDs are
+opaque and their format changed in Cargo 1.77.
+
+Selection rules:
+
+- with no selector, the result is Cargo's `workspace_default_members`, so
+  default selection follows the working directory or explicit manifest exactly
+  as Cargo defines it;
+- `--package` results are unioned, sorted by name, and deduplicated;
+- `--workspace` selects every member; and
+- `--exclude` removes members from a workspace selection.
+
+Every spec that matches no member is an error, including an `--exclude` spec,
+where Cargo only warns. An empty final selection is also an error. The
+selectors are validated against all workspace members; a command that narrows
+eligibility, such as to theoremc-enabled packages, applies its filter after
+selection, so narrowing never turns a working exclude into an error.
+
+Ambiguous or missing packages fail with a usage diagnostic that lists valid
+package identifiers, bounded to 50 entries with an explicit total, plus at most
+five suggestions ranked by normalized equality, then edit distance of at most
+two, then name. The same bound and suggestion rule applies when several
+unsupported selections prevent a single target.
+
+| Condition                             | Diagnostic code             | Exit class        |
+| ------------------------------------- | --------------------------- | ----------------- |
+| Unknown package or exclude spec       | `package.unknown`           | Usage (2)         |
+| Glob in a non-ID spec                 | `package.glob_unsupported`  | Usage (2)         |
+| Malformed package spec                | `package.invalid_spec`      | Usage (2)         |
+| Empty selection                       | `selection.empty`           | Usage (2)         |
+| Several packages for a single target  | `selection.ambiguous`       | Usage (2)         |
+| Explicit manifest path is missing     | `manifest.not_found`        | Usage (2)         |
+| Explicit manifest is not `Cargo.toml` | `manifest.invalid_name`     | Usage (2)         |
+| Cargo completed with a non-zero exit  | `workspace.metadata_failed` | Project state (4) |
+| Cargo could not be started            | `cargo.unavailable`         | External tool (8) |
+| Cargo was killed by a signal          | `cargo.terminated`          | External tool (8) |
+| Cargo or its pipes exceeded the bound | `cargo.timed_out`           | External tool (8) |
+| Retained stdout exceeded its limit    | `cargo.output_limit`        | External tool (8) |
+| Metadata could not be translated      | `cargo.metadata_invalid`    | External tool (8) |
+| Cargo is too old for default members  | `cargo.unsupported_version` | External tool (8) |
+
+*Table: Workspace and package selection diagnostics.*
+
+Mutation commands require one unambiguous target unless their contract
+explicitly supports workspace-wide changes.
+[ADR-0014](adrs/adr-0014-workspace-and-package-selection.md) records the full
+contract, including the deliberate differences from Cargo and the minimum
+rustup version for the no-download guarantee.
 
 ### 6.5 Configuration and command-line ownership
 
@@ -1071,6 +1162,17 @@ protected-input delivery through an in-memory value, OS-protected handle, or
 stdin-like non-argv channel, timeouts, cancellation, bounded stdout/stderr
 capture, and test doubles; lifecycle code does not spawn processes directly.
 Protected inputs are never serialized, logged, or included in provenance.
+
+Roadmap task 4.2.1 creates `theoremc-runner` with a narrower first version of
+this boundary: `CommandSpec`, per-stream limits with `Fail` or `Truncate`
+overflow policy, `CapturedStream` with seen and retained byte counts,
+`CommandOutput` with the exit code or terminating signal, `CommandError`, the
+`CommandRunner` trait, and the production `SystemCommandRunner`. Protected
+inputs, cancellation tokens, file-streamed sinks, and process-tree ownership
+are deliberately absent. Roadmap task 4.4.1 extends the same trait and updates
+every caller in one change; no compatibility layer is introduced.
+[ADR-0014](adrs/adr-0014-workspace-and-package-selection.md) records the
+initial surface.
 
 Descriptors declare capabilities such as installation, theorem-suite execution,
 raw proof-file execution, replay, supported hosts, and required Rust toolchains.

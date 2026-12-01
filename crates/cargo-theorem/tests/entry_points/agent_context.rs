@@ -77,3 +77,24 @@ pub(super) fn assert_success_json(output: &Output) -> Result<()> {
     );
     Ok(())
 }
+
+#[rstest]
+fn context_does_not_advertise_project_selectors(
+    cargo_subcommand_environment: Result<CargoSubcommandEnvironment>,
+) -> Result<()> {
+    let environment = cargo_subcommand_environment?;
+    let output = invoke_json(
+        &environment,
+        &[BINARY.into(), "theorem".into(), "context".into()],
+    )?;
+    assert_success_json(&output)?;
+    let document = String::from_utf8_lossy(&output.stdout);
+
+    for flag in ["--manifest-path", "--package", "--workspace", "--exclude"] {
+        ensure!(
+            !document.contains(flag),
+            "the agent context must not advertise the unimplemented selector {flag}"
+        );
+    }
+    Ok(())
+}

@@ -1,0 +1,23 @@
+[package]
+name = "theoremc-runner"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Bounded command execution for theoremc"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+thiserror.workspace = true
+tracing = "0.1.44"
+wait-timeout = "0.2.1"
+
+[dev-dependencies]
+cap-std = "4.0.2"
+pretty_assertions = "1.4.1"
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
+rstest = "0.28.0"
+tempfile = "3.15.0"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
+
+[lints]
+workspace = true

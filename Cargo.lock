@@ -309,15 +309,28 @@ name = "cargo-theorem"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "camino",
  "cap-std",
  "cargo-orthohelp",
+ "cargo_metadata 0.23.1",
  "clap",
+ "googletest",
+ "insta",
  "ortho_config",
+ "pretty_assertions",
+ "proptest",
  "rstest",
+ "rstest-bdd",
+ "rstest-bdd-macros",
+ "semver",
  "serde",
  "serde_json",
  "tempfile",
+ "theoremc-runner",
  "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -1049,6 +1062,7 @@ checksum = "b67d3d2e287e4b86c10b3f3b641033d1f89b74bdb39d05f34952e2b9a6fe21cd"
 dependencies = [
  "console",
  "once_cell",
+ "serde",
  "similar",
  "tempfile",
 ]
@@ -2209,6 +2223,21 @@ dependencies = [
  "theoremc-core",
  "thiserror 2.0.21",
  "trybuild",
+]
+
+[[package]]
+name = "theoremc-runner"
+version = "0.1.0"
+dependencies = [
+ "cap-std",
+ "pretty_assertions",
+ "proptest",
+ "rstest",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "wait-timeout",
 ]
 
 [[package]]

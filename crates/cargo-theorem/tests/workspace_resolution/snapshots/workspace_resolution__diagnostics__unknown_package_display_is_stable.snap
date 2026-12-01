@@ -1,0 +1,5 @@
+---
+source: crates/cargo-theorem/tests/workspace_resolution/diagnostics.rs
+expression: unknown_diagnostic().to_string()
+---
+package specification 'fop' did not match any workspace member; valid values: app, foo, foo-bar, foo_bar; did you mean foo?
