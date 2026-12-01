@@ -163,7 +163,7 @@ independently; spare capacity in one category never offsets another.
 - Configuration: stop and escalate above 300 net lines (estimate: crate
   manifest 60, root manifest 5, lockfile 30, `verus.yml` 70, nextest 15, pins
   and ignore 5).
-- Documentation: stop and escalate above 1,050 net lines (estimate: ADR-0017
+- Documentation: stop and escalate above 1,050 net lines (estimate: ADR-0016
   240, design §12.1 200, developers' guide 200, feature file 90,
   `tools/verus/README.md` 40, layout and contents 20, roadmap 1).
 - Interface: the only new public API is the `theoremc-runner` crate surface in
@@ -316,7 +316,7 @@ is about 15 % per category.
   proc-macro and must stay free of process code. Rejected: a module in
   `cargo-theorem`, which would force extraction when `run` (6.2) needs the same
   types. The crate is published with its siblings (because `cargo-theorem` will
-  depend on it) but documented as an unstable pre-1.0 API in ADR-0017.
+  depend on it) but documented as an unstable pre-1.0 API in ADR-0016.
   Date/Author: 2026-11-16, planning agent.
 - D2. Decision: deliver the production `SystemCommandRunner` in this task, as
   the third of three stacked pull requests: PR A (`EP-M0` to `EP-M2`: crate,
@@ -344,7 +344,7 @@ is about 15 % per category.
   (`plan_probe() -> ProbeStep::{Run(CommandSpec), Done(T)}` plus
   `interpret(output)`), which would make every method pure and remove the
   scripted runner from the success test, at the cost of a step protocol that
-  diverges from §12.1 and about 150 more lines; ADR-0017 records it as the
+  diverges from §12.1 and about 150 more lines; ADR-0016 records it as the
   strongest alternative and the migration path if probing grows. Date/Author:
   2026-11-16, planning agent; revised after design review.
 - D4. Decision: inject the environment as an immutable `EnvironmentSnapshot`
@@ -377,7 +377,7 @@ is about 15 % per category.
   `limit_bytes`, and `truncated`. Capture stays in memory in this task; a
   file-backed sink seam is a 6.x addition to `CommandRequest`. Rationale: Kani
   prints its verdict last and compile errors first. §8.6's "bounded sinks
-  stream … to files" applies when run directories exist (6.x); ADR-0017 records
+  stream … to files" applies when run directories exist (6.x); ADR-0016 records
   the reconciliation. Worst case is 32 MiB per running job. Date/Author:
   2026-11-16, planning agent; revised after design review.
 - D7. Decision: protected inputs support one delivery mode, standard input,
@@ -408,7 +408,7 @@ is about 15 % per category.
 - D11. Decision: ADR-0006 §10 does not block these traits.
   Rationale: §10 concerns harness renderers; the provider lifecycle traits are
   prescribed by the accepted design §12.1, and two real backends plus the fake
-  demonstrate shared lifecycle behaviour. ADR-0017 records the distinction.
+  demonstrate shared lifecycle behaviour. ADR-0016 records the distinction.
   Date/Author: 2026-11-16, planning agent.
 - D12. Decision: capabilities are fine-grained and partly derived. A
   descriptor declares `Install`, `Preparation`, `SuiteExecution`, and
@@ -544,14 +544,16 @@ is about 15 % per category.
 - D24. Decision: ADR numbers.
   [#257] keeps ADR-0014 (workspace and package selection, including the runner)
   and ADR-0015 (runner cleanup guarantee), which are already published on its
-  branch and cross-referenced. [#260] (4.1.4) takes ADR-0016. This plan takes
-  ADR-0017 (backend provider contract and bookend capture), which amends
+  branch and cross-referenced. [#260] (4.1.4) takes ADR-0017. This plan takes
+  ADR-0016 (backend provider contract and bookend capture), which amends
   [#257]'s runner sections. Neither [#260] nor this branch publishes its ADR
   file until the allocation is acknowledged on [#260]. The other branches
   claiming ADR-0014 ([#280], [#281], [#285]) are outside this coordination and
-  are reported to the user. Rationale: allocation follows publication order, so
-  no published ADR is renumbered. Date/Author: 2026-12-01, planning agent, at
-  the user's direction.
+  are reported to the user. Rationale: ADR-0014 and ADR-0015 merged with [#257]
+  (`5367a19`), so they are fixed; the maintainer assigned ADR-0016 to this plan
+  on 2026-12-01, which reverses the first proposal (this plan on ADR-0017,
+  [#260] on ADR-0016). Date/Author: 2026-12-01, planning agent, at the user's
+  direction.
 - D25. Decision: the supervision redesign (`D5`, `D13`, `D14`, `D15`, and
   cancellation) changes [#257]'s adapter behaviour: timeouts become data,
   reader threads give way to a poll loop, and the leader is reaped last. It
@@ -754,7 +756,7 @@ ADR-0007 inv. 10 -> REQ-evidence-status -> EP-M3, EP-M4 -> fake parse_run scenar
 design 16 -> REQ-supply-chain -> EP-M3 -> install_plan_tests
 GAP-no-verus -> EP-M0, EP-M1 -> make verus, verus_makefile_contract, verus_mirror
 roadmap 4.1.4 -> REQ-json-isolation -> EP-H1 (lands with 4.2.4) -> cargo-theorem/tests/subprocess_output_isolation.rs
-GAP-illustrative-api -> EP-M6 -> design §12.1 rewrite, ADR-0017
+GAP-illustrative-api -> EP-M6 -> design §12.1 rewrite, ADR-0016
 ```
 
 ## Verification plan
@@ -1036,7 +1038,7 @@ The bridge between proof and production is `D16` and `D17`. Tests continue to
 own every observable behaviour; the proofs own only the two semantic
 properties, and proof obligations that shaped the API (binding faults in
 declaration order, the channel-as-map precondition, the bookend representation)
-are recorded in design §12.1 and ADR-0017, not only in `verus/`.
+are recorded in design §12.1 and ADR-0016, not only in `verus/`.
 
 ### Suggested BDD features
 
@@ -1317,14 +1319,14 @@ Assigned: `GAP-illustrative-api`.
 2. Rewrite cargo-theorem-cli-design.md §12.1 to describe the delivered
    traits, contexts, `CommandRequest`, `Termination`, bookend capture, run
    bound, environment policy, protected-input binding semantics, and the proof
-   obligations that shaped them, citing ADR-0017.
+   obligations that shaped them, citing ADR-0016.
 3. Update `docs/developers-guide.md` §3.8 with the `theoremc-runner`
    component architecture and reuse policy, the Verus proof inventory and
    mirror rule, `make install-verus` and `make verus`, the `process-runner`
    nextest group, and the fake-tool shim pattern; correct the `rstest-bdd`
    version.
 4. Update `docs/repository-layout.md` (the runner's capture kernel, `verus/`,
-   `tools/verus/`) and `docs/contents.md` (ADR-0017).
+   `tools/verus/`) and `docs/contents.md` (ADR-0016).
 5. Leave `docs/users-guide.md` and `docs/cargo-theorem-cli-users-guide.md`
    unchanged, because no user-facing behaviour changes; record that in
    `Outcomes & retrospective`.
