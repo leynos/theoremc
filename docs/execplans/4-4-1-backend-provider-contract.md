@@ -321,6 +321,8 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   4.4.1's actual deliverables. Historical decisions are annotated with their
   status, and supervision acceptance criteria are reassigned to roadmap 4.4.2.
   `D32` to `D36` were added.
+- [x] (2026-12-01) Q6 and Q7 answered (`D37`, `D38`); roadmap 4.4.3 now requires
+  4.4.2.
 - [ ] Plan approved by the user.
 - [ ] `EP-M0` feasibility probes.
 - [ ] `EP-M1` subprocess-output contract: bookend capture, its proof, and the
@@ -751,23 +753,22 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   classification of feature files as documentation. Date/Author: 2026-12-01,
   planning agent (approval-readiness pass).
 
+- D37. Decision (maintainer, Q6): roadmap 4.4.3 (backend intent, cache,
+  `backend` commands, and the composition root) requires 4.4.2, and
+  `backend run` (4.4.6) keeps its requirement on 4.4.2. Every command that
+  installs or runs a backend therefore gets process-tree ownership,
+  cancellation, and timeouts as data, and the composition root maps `SIGINT` and
+  `SIGTERM` to a cancellation signal that the runner enforces. Date/Author:
+  2026-12-01, maintainer.
+- D38. Decision (maintainer, Q7): [#280], [#281], and [#285] are not
+  notified. Their owners renumber their ADRs at merge time under the "lowest
+  pull-request number wins" rule (`D24`). Date/Author: 2026-12-01, maintainer.
+
 ## Open questions for the maintainer
 
-The five reconciliation questions (Q1 to Q5) were answered on 2026-12-01 and
-are recorded in `D26` to `D30`. This pass raises two new ones. Neither blocks
-implementation of 4.4.1.
-
-- Q6 (roadmap dependencies): when splitting out 4.4.2, the planning agent made
-  `backend run` (4.4.6) require 4.4.2, because long proof runs need
-  cancellation and timeouts as data. Should 4.4.3 (`backend install`, `sync`,
-  and the composition root that maps `SIGINT` to the cancellation signal) also
-  require 4.4.2, so that an interrupted install cleans up its process tree? If
-  not, 4.4.3's install commands run under `G6` and `G7` (direct-child kill at
-  the deadline) until 4.4.2 lands.
-- Q7 (coordination): under the "lowest pull-request number wins" rule, [#280],
-  [#281], and [#285] would take ADR-0018, ADR-0019, and ADR-0020. Should this
-  plan's owner notify those pull requests, or does their maintainer renumber
-  them at merge time?
+None. The reconciliation questions Q1 to Q5 were answered on 2026-12-01 (`D26`
+to `D30`), and the approval-readiness questions Q6 and Q7 the same day (`D37`,
+`D38`).
 
 ## Outcomes & retrospective
 
@@ -1644,7 +1645,7 @@ Assigned: `GAP-illustrative-api`.
 1. Write `docs/adrs/adr-0016-backend-provider-contract-and-bookend-capture.md`,
    following the style guide. It records:
    - the decisions in effect: `D3`, `D4` (provider level), `D6`, `D7`, `D8`,
-     `D9`, `D11`, `D12`, `D16`, `D17`, `D20` to `D24`, and `D26` to `D36`;
+     `D9`, `D11`, `D12`, `D16`, `D17`, `D20` to `D24`, and `D26` to `D38`;
    - the approved supersessions that roadmap 4.4.2 implements (`D27`: `G3` and
      `G12`; `D28`: `G6`);
    - the strongest rejected alternative (sans-I/O providers, from `D3`);
@@ -2109,6 +2110,11 @@ Probes: the safety and availability at Rust 1.89 of `rustix` 1.1.5's
 `process::kill_process_group`, `process::waitid` with `NOWAIT`, `event::poll`,
 and non-blocking pipe configuration.
 
+Ordering: roadmap 4.4.3 and 4.4.6 require 4.4.2 (`D37`), so 4.4.2 lands before
+any command that installs or runs a backend. The composition root that maps
+`SIGINT` and `SIGTERM` to the cancellation signal arrives in 4.4.3, after the
+runner can enforce it.
+
 Risks: process-group identifier reuse; descendants that hold pipes open or
 escape the group; flaky timing tests on shared hosts; the loss of `SIGINT`
 delivery to a child in its own process group, which makes the composition root
@@ -2199,6 +2205,10 @@ Budget guidance: about 2,400 net code lines (900 production, 300 fake tool,
   The decision log, surprises, and earlier revision notes are preserved, with
   status annotations. `D32` to `D36` were added; Q6 and Q7 are new and do not
   block.
+- 2026-12-01: recorded the maintainer's answers to Q6 (4.4.3 requires 4.4.2,
+  and 4.4.6 keeps that requirement; `D37`) and Q7 (no notification for the
+  other ADR claimants; `D38`), and updated the roadmap. No question remains
+  open. Scope, interfaces, and budgets are unchanged.
 
 [#257]: https://github.com/leynos/theoremc/pull/257
 [#260]: https://github.com/leynos/theoremc/pull/260

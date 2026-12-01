@@ -535,7 +535,7 @@ cargo-theorem-cli-design.md §12.
 - [ ] 4.4.3. Implement `theoremc.toml` backend intent, a deterministic
   `theoremc.lock`, content-addressed platform cache entries, and `backend list`,
   `get`, `install`, `check`, `sync`, `update`, and `delete`.
-  - Requires 4.4.1, 4.2.4, 4.3.2.
+  - Requires 4.4.1, 4.4.2, 4.2.4, 4.3.2.
   - Extend `check` with the configured backend-pin component.
   - See cargo-theorem-cli-design.md §§12.2-12.3.
   - Success: installation mutations support `--dry-run`, pin checks never
