@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (expert design review applied; awaiting user approval)
+Status: DRAFT (amended 2026-12-01 to build on the 4.2.1 runner; awaiting user
+approval)
 
 Branch: `4-4-1-backend-provider-contract`
 
@@ -19,8 +20,11 @@ the repository has no code that talks to a proof backend: Kani is installed by
 the Python tool `rust-prover-tools`, and the only subprocess code in the
 workspace is a test-only deadline helper, `src/arg_lowering_rustc_deadline.rs`.
 
-This task creates the seam every later backend task plugs into. After it lands,
-a new library crate, `crates/theoremc-runner`, provides:
+This task creates the seam every later backend task plugs into. It extends the
+`crates/theoremc-runner` crate that roadmap task 4.2.1 introduces (pull request
+[#257], which adds `CommandRunner`, `SystemCommandRunner`, `CommandSpec`,
+`StreamLimit`, and `CapturedStream` for `cargo metadata`). After this task
+lands, that crate also provides:
 
 1. A *backend provider contract*: Rust traits through which a backend
    describes itself, discovers an installation, resolves a release, plans an
@@ -34,10 +38,11 @@ a new library crate, `crates/theoremc-runner`, provides:
    bounded capture of standard output and standard error, and delivery of
    protected (secret) inputs through a channel that is never part of the
    argument vector. A shell command string cannot be expressed in its types.
-3. A production adapter, `ProcessCommandRunner`, that implements the port with
-   `std::process`, a dedicated process group, a single-threaded supervision
-   loop over non-blocking pipes, a bounded grace period, and bounded "bookend"
-   capture (the start and the end of each stream).
+3. Bounded "bookend" capture in the existing production adapter,
+   `SystemCommandRunner`: separate stdout and stderr captures that each keep
+   the start and the end of the stream with truncation metadata, through one
+   proved capture-accounting kernel. Later milestones extend the same adapter
+   with cancellation, a dedicated process group, and non-reaping supervision.
 4. Test doubles behind a `test-support` feature: a `ScriptedCommandRunner`
    that records every command and replays scripted outcomes, a `FakeBackend`
    provider that exercises every capability through it, and a reusable fake
@@ -65,6 +70,14 @@ and secrets never appear in rendered or serialized output. `make verus`
 verifies the two contractual kernels, and a test in the required gate fails if
 either production kernel drifts from its verified mirror.
 
+The subprocess-output contract carries one application-facing promise that this
+plan owns but cannot exercise itself: roadmap 4.1.4's "subprocess output cannot
+leak beside a JSON document". This plan adds no command-line caller of the
+runner, so the regression test that proves that promise with a real child lands
+in the integration pull request of the first command that runs a child behind
+the JSON emitter, roadmap task 4.2.4 (`check`). `EP-H1` specifies that test,
+and the roadmap records the handoff.
+
 No user-visible command changes in this task. `cargo theorem` gains no new
 subcommand (`backend` commands arrive in 4.4.2), so the users' guides need no
 behavioural update; `EP-M6` records this explicitly.
@@ -72,7 +85,12 @@ behavioural update; `EP-M6` records this explicitly.
 ## Constraints
 
 - Implementation begins only after the user explicitly approves this plan.
-- The new crate `crates/theoremc-runner` must not depend on `cargo-theorem`,
+- Preserve the runner contract that 4.2.1 delivers (the runner sections of
+  its ADR-0014 and its ADR-0015 cleanup guarantee): `Fail` keeps the prefix and
+  fails the run on overflow, `Truncate` keeps the most recent bytes, and
+  existing callers in `crates/cargo-theorem/src/workspace/` keep compiling.
+  Implementation branches stack on [#257] until it merges.
+- The `crates/theoremc-runner` crate must not depend on `cargo-theorem`,
   Clap, `ortho_config`, `cargo-orthohelp`, terminal rendering, or any
   process-global configuration (cargo-theorem-cli-design.md §5; the
   `cargo theorem` application-boundary section, §3.8, of
@@ -145,7 +163,7 @@ independently; spare capacity in one category never offsets another.
 - Configuration: stop and escalate above 300 net lines (estimate: crate
   manifest 60, root manifest 5, lockfile 30, `verus.yml` 70, nextest 15, pins
   and ignore 5).
-- Documentation: stop and escalate above 1,050 net lines (estimate: ADR-0014
+- Documentation: stop and escalate above 1,050 net lines (estimate: ADR-0017
   240, design §12.1 200, developers' guide 200, feature file 90,
   `tools/verus/README.md` 40, layout and contents 20, roadmap 1).
 - Interface: the only new public API is the `theoremc-runner` crate surface in
@@ -163,8 +181,10 @@ independently; spare capacity in one category never offsets another.
   `Interfaces and dependencies` in a way that changes a method's inputs or
   outputs, stop and present options.
 
-Budget survey. The crate is greenfield, so the estimate comes from the feature
-list rather than from callers. Comparable plans:
+Budget survey. The estimate comes from the feature list rather than from
+callers; since the 2026-12-01 amendment the work extends [#257]'s crate, whose
+existing modules (`spec.rs`, `stream.rs`, `output.rs`, `system.rs`) offset some
+of the production estimate. Comparable plans:
 `docs/execplans/2-3-3-struct-literal-synthesis-from-yaml-maps.md` set "14
 changed files or roughly 800 net lines" and never raised it;
 `docs/execplans/3-3-2-referenced-type-probes-for-generated-struct-literal-synthesis.md`
@@ -226,15 +246,26 @@ is about 15 % per category.
 - [x] (2026-11-16) Expert panel review (three reviewers, six lenses) applied;
   verdict "proceed with conditions"; both blocking conditions resolved in this
   revision (`D16`, `D17`).
+- [x] (2026-12-01) Found that
+      [#257] (4.2.1) already
+      introduces
+  `theoremc-runner`; plan amended to extend it (`D21` to `D25`), ADR numbers
+  coordinated (`D24`), and the 4.1.4 regression test handed off to 4.2.4 (`D23`,
+  `EP-H1`).
+- [x] (2026-12-01) `EP-M0` Verus probe: release `0.2026.11.29.f823b28`
+  installed through the pinned `rust-prover-tools` with `make install-verus`; a
+  probe proof using `Vec::get`, `Vec::get_mut`, and index assignment verified
+  ("4 verified, 0 errors"). The `rustix` and action probes remain.
 - [ ] Plan approved by the user.
 - [ ] `EP-M0` feasibility probes.
-- [ ] `EP-M1` crate skeleton, value types, limits, request validation, and
-  redaction.
-- [ ] `EP-M2` binding and capture kernels with Verus proofs (end of PR A).
+- [ ] `EP-M1` subprocess-output contract: bookend capture, its proof, and the
+  real-child test (end of PR A).
+- [ ] `EP-M2` protected inputs and request validation.
+- [ ] `EP-H1` JSON stream-isolation regression test, committed with 4.2.4.
 - [ ] `EP-M3` provider traits, contexts, and provider validation.
 - [ ] `EP-M4` scripted runner, fake provider, runner-contract suite, and the
   success scenario (end of PR B; roadmap criterion met).
-- [ ] `EP-M5` `ProcessCommandRunner` production adapter.
+- [ ] `EP-M5` `SystemCommandRunner` production adapter.
 - [ ] `EP-M6` documentation, ADR, and roadmap closure (end of PR C).
 
 ## Surprises & discoveries
@@ -254,6 +285,20 @@ is about 15 % per category.
   `docs/ortho-config/users-guide.md`). `docs/developers-guide.md` also cites
   `rstest-bdd` v0.5.0 while the workspace pins 0.6.0. Impact: corrected
   references here; the version is fixed in `EP-M6`.
+- Observation (2026-12-01): pull request
+  [#257] (roadmap 4.2.1, open, ready for review) already adds
+  `crates/theoremc-runner` with `CommandRunner`, `SystemCommandRunner` (reader
+  threads, `wait-timeout`, one deadline, a pipe grace, and kill-and-reap
+  cleanup), `CommandSpec` (`OsString` argv, `PathBuf` program and directory,
+  environment overrides), `StreamLimit { bytes, policy: Fail | Truncate }`, and
+  `CapturedStream` with `bytes_seen`, `bytes_retained`, `limit_bytes`, and
+  `truncated`. It records the runner in its ADR-0014 and the cleanup guarantee
+  in ADR-0015. Evidence:
+  `git diff --stat origin/main...origin/4-2-1-workspace-and-package-resolution`.
+  Impact: `D1` is superseded by `D21`; this plan extends that crate.
+- Observation (2026-12-01): ADR-0014 is claimed by five open branches
+  ([#257] workspace selection, [#260] JSON contracts, [#280], [#281], [#285]),
+  and [#257] also claims ADR-0015. Impact: `D24`.
 - Observation (design review): the fake tool cannot ignore `SIGTERM`, because
   setting a signal disposition needs `unsafe` or a forbidden dependency. Impact:
   `D18`.
@@ -271,9 +316,9 @@ is about 15 % per category.
   proc-macro and must stay free of process code. Rejected: a module in
   `cargo-theorem`, which would force extraction when `run` (6.2) needs the same
   types. The crate is published with its siblings (because `cargo-theorem` will
-  depend on it) but documented as an unstable pre-1.0 API in ADR-0014.
+  depend on it) but documented as an unstable pre-1.0 API in ADR-0017.
   Date/Author: 2026-11-16, planning agent.
-- D2. Decision: deliver the production `ProcessCommandRunner` in this task, as
+- D2. Decision: deliver the production `SystemCommandRunner` in this task, as
   the third of three stacked pull requests: PR A (`EP-M0` to `EP-M2`: crate,
   value types, kernels, Verus), PR B (`EP-M3`, `EP-M4`: traits, doubles,
   success scenario), PR C (`EP-M5`, `EP-M6`: adapter, documentation, roadmap).
@@ -283,7 +328,9 @@ is about 15 % per category.
   is too large to review, so the stack keeps each review focused. The roadmap
   checkbox is ticked only in PR C. Rejected: deferring the adapter to 4.4.3,
   which would mix provider porting with process-supervision debugging.
-  Date/Author: 2026-11-16, planning agent; revised after design review.
+  Date/Author: 2026-11-16, planning agent; revised after design review. Amended
+  2026-12-01 (`D21`, `D22`): PR A is `EP-M0` and `EP-M1` (the capture slice),
+  stacked on [#257]; PR B is `EP-M2` to `EP-M4`; PR C is `EP-M5` and `EP-M6`.
 - D3. Decision: two contexts. `PlanningContext` is pure data (environment
   snapshot, host target, workspace root, release-source policy) passed to every
   planning method. `ProbeContext` adds the injected runner, a cancellation
@@ -297,7 +344,7 @@ is about 15 % per category.
   (`plan_probe() -> ProbeStep::{Run(CommandSpec), Done(T)}` plus
   `interpret(output)`), which would make every method pure and remove the
   scripted runner from the success test, at the cost of a step protocol that
-  diverges from §12.1 and about 150 more lines; ADR-0014 records it as the
+  diverges from §12.1 and about 150 more lines; ADR-0017 records it as the
   strongest alternative and the migration path if probing grows. Date/Author:
   2026-11-16, planning agent; revised after design review.
 - D4. Decision: inject the environment as an immutable `EnvironmentSnapshot`
@@ -330,7 +377,7 @@ is about 15 % per category.
   `limit_bytes`, and `truncated`. Capture stays in memory in this task; a
   file-backed sink seam is a 6.x addition to `CommandRequest`. Rationale: Kani
   prints its verdict last and compile errors first. §8.6's "bounded sinks
-  stream … to files" applies when run directories exist (6.x); ADR-0014 records
+  stream … to files" applies when run directories exist (6.x); ADR-0017 records
   the reconciliation. Worst case is 32 MiB per running job. Date/Author:
   2026-11-16, planning agent; revised after design review.
 - D7. Decision: protected inputs support one delivery mode, standard input,
@@ -361,7 +408,7 @@ is about 15 % per category.
 - D11. Decision: ADR-0006 §10 does not block these traits.
   Rationale: §10 concerns harness renderers; the provider lifecycle traits are
   prescribed by the accepted design §12.1, and two real backends plus the fake
-  demonstrate shared lifecycle behaviour. ADR-0014 records the distinction.
+  demonstrate shared lifecycle behaviour. ADR-0017 records the distinction.
   Date/Author: 2026-11-16, planning agent.
 - D12. Decision: capabilities are fine-grained and partly derived. A
   descriptor declares `Install`, `Preparation`, `SuiteExecution`, and
@@ -457,6 +504,62 @@ is about 15 % per category.
   source, shell wrappers). Date/Author: 2026-11-16, planning agent (design
   review).
 
+- D21. Decision: supersede `D1`. Extend the `theoremc-runner` crate from
+  [#257] instead of creating it. `SystemCommandRunner` is the production
+  adapter throughout this plan. The `src/process/` layout and the
+  `CommandRequest`-based signature below apply only where a later milestone
+  changes that adapter, and each such change amends [#257]'s ADR-0015 rather
+  than replacing it. Rationale: two crates with one name cannot coexist, and a
+  second runner would break the single-runner rule (developers' guide §3.8).
+  [#257] is further along and already has a production caller. Date/Author:
+  2026-12-01, planning agent, at the user's direction.
+- D22. Decision: the first implementation slice is the subprocess-output
+  contract (`EP-M1`): `OverflowPolicy::Bookend { head_bytes }`;
+  `StreamLimit::bookend(head, tail)`, clamped to `MAX_RETAINED_BYTES` (16 MiB);
+  `StreamLimit::backend_default()` (4 MiB head, 12 MiB tail); a
+  `CapturedStream::head_bytes` field with `head()`, `tail()`, and
+  `from_bookends`; and one capture-accounting kernel used by all three
+  policies, so the Verus proof covers `Fail` (head only), `Truncate` (tail
+  only), and `Bookend`. The proof stays with the runner: `verus/` mirrors
+  `crates/theoremc-runner/src/capture.rs`. Rationale: the capture contract is
+  what later providers parse; it does not depend on cancellation or protected
+  inputs; and routing every policy through one proved kernel retires the two
+  unproved retention helpers in [#257]'s `stream.rs`. Date/Author: 2026-12-01,
+  planning agent, at the user's direction.
+- D23. Decision: this plan owns the application-facing regression test for
+  roadmap 4.1.4's promise that subprocess output cannot leak beside a JSON
+  document, and the test lands in the integration pull request of roadmap task
+  4.2.4 (`check`), the first command that runs a child through the production
+  runner behind the application's JSON emitter. If 4.2.3 (`list` and `get`)
+  lands first, it carries the test instead. The roadmap records the handoff on
+  4.2.4 and links the test from 4.1.4. Rationale: this plan adds no
+  command-line caller (backend commands arrive in 4.4.2); [#257] wires
+  `cargo metadata` into a library function but into no command (`Commands`
+  still holds only `context`); and [#260] (4.1.4) delivers the JSON emitter
+  without a child. 4.2.4 requires only 4.2.1, 4.1.4, and the completed 3.3.2,
+  so it is the earliest task with both halves, whereas 4.2.3 also needs 4.2.2.
+  A test written now against a synthetic command would prove the harness, not
+  the application. Date/Author: 2026-12-01, planning agent, at the user's
+  direction.
+- D24. Decision: ADR numbers.
+  [#257] keeps ADR-0014 (workspace and package selection, including the runner)
+  and ADR-0015 (runner cleanup guarantee), which are already published on its
+  branch and cross-referenced. [#260] (4.1.4) takes ADR-0016. This plan takes
+  ADR-0017 (backend provider contract and bookend capture), which amends
+  [#257]'s runner sections. Neither [#260] nor this branch publishes its ADR
+  file until the allocation is acknowledged on [#260]. The other branches
+  claiming ADR-0014 ([#280], [#281], [#285]) are outside this coordination and
+  are reported to the user. Rationale: allocation follows publication order, so
+  no published ADR is renumbered. Date/Author: 2026-12-01, planning agent, at
+  the user's direction.
+- D25. Decision: the supervision redesign (`D5`, `D13`, `D14`, `D15`, and
+  cancellation) changes [#257]'s adapter behaviour: timeouts become data,
+  reader threads give way to a poll loop, and the leader is reaped last. It
+  therefore moves to `EP-M5` as an explicit amendment of ADR-0015, with [#257]'s
+  `system_tests.rs` kept green or deliberately updated. Rationale: the capture
+  slice must not silently change cleanup semantics that 4.2.1 has just
+  stabilized. Date/Author: 2026-12-01, planning agent.
+
 ## Outcomes & retrospective
 
 Not started. Complete at each milestone and at the end.
@@ -485,11 +588,31 @@ reuses.
 `crates/cargo-theorem/src/config/mod.rs` reserves `backend` as a configuration
 namespace only. This task does not edit `cargo-theorem`.
 
-Existing process code. `src/arg_lowering_rustc_deadline.rs` provides a test-only
-`run_within_deadline` that polls `Child::try_wait` every 25 ms and kills the
-child on overrun. It has no cancellation, process group, or bounded capture,
-and it reaps with `try_wait`. It is a reference, not a reuse candidate. Every
-other `std::process::Command` use is in tests.
+Runner from 4.2.1 (pull request [#257], branch
+`4-2-1-workspace-and-package-resolution`, not yet on `main`).
+`crates/theoremc-runner/src/lib.rs` declares
+`CommandRunner::run(&self, &CommandSpec) -> Result<CommandOutput, CommandError>`.
+`src/spec.rs` holds `CommandSpec` (`program`, `argv`, `current_dir`, `env`,
+`stdout`, `stderr`, `deadline`; defaults `StreamLimit::fail(16 MiB)` for stdout
+and `StreamLimit::truncate(64 KiB)` for stderr), `StreamLimit`, and
+`OverflowPolicy`. `src/stream.rs` drains each pipe on its own thread into a
+`VecDeque` (`retain_prefix` for `Fail`, `retain_tail` for `Truncate`) and
+returns `CapturedStream::new(bytes, bytes_seen, limit_bytes)`. `src/output.rs`
+defines `CapturedStream` (public `bytes`, `bytes_seen`, `bytes_retained`,
+`limit_bytes`, `truncated`), `ProcessExit`, and `CommandOutput`.
+`src/system.rs` spawns with a null stdin, waits in 25 ms slices with
+`wait-timeout`, applies a 2 s pipe grace, and reports `TimedOut`,
+`StdoutLimitExceeded`, `StderrLimitExceeded`, `StreamsHeldOpen`, and `Cleanup`
+errors; its tests in `src/system_tests.rs` use `/bin/sh` scripts as test
+children. The only production caller is
+`crates/cargo-theorem/src/workspace/cargo_adapter.rs` (`cargo metadata`),
+reached from `workspace::resolve_selection`, which no command calls yet.
+
+Existing process code on `main`. `src/arg_lowering_rustc_deadline.rs` provides
+a test-only `run_within_deadline` that polls `Child::try_wait` every 25 ms and
+kills the child on overrun. It has no cancellation, process group, or bounded
+capture, and it reaps with `try_wait`. It is a reference, not a reuse
+candidate. Every other `std::process::Command` use is in tests.
 
 Dependencies already in `Cargo.lock`: `rustix` 1.1.5, `camino` 1.2.6, `cap-std`
 4.0.3, `insta` 1.49.0, `googletest` 0.14.4, `pretty_assertions` 1.4.1,
@@ -532,7 +655,7 @@ Terms used in this plan:
 
 - *Port*: a trait owned by the library and implemented by the outside world.
   `CommandRunner` is a driven port.
-- *Adapter*: a concrete port implementation, such as `ProcessCommandRunner`.
+- *Adapter*: a concrete port implementation, such as `SystemCommandRunner`.
 - *Kernel*: a tiny, pure, dependency-free function whose contract is proved in
   Verus.
 - *Mirror*: the Verus copy of a kernel, kept in `verus/`, because Verus
@@ -603,6 +726,11 @@ Requirements:
   suite-versus-proof-file distinction (design §§12.1, 12.6; ADR-0007 inv. 8).
 - `REQ-evidence-status`: parsed outcomes use ADR-0007's six terminal statuses
   with reasons, never a flattened verdict (ADR-0007 inv. 10).
+- `REQ-json-isolation`: a command that runs a child and emits JSON writes
+  exactly one JSON document to stdout and nothing to stderr on success, and
+  exactly one JSON diagnostic to stderr and nothing to stdout on failure; the
+  child's output reaches only the runner's captures (roadmap 4.1.4; design
+  §8.2).
 - `REQ-supply-chain`: release sources are HTTPS unless a test-only source is
   injected; downloads carry size and time bounds (design §16).
 
@@ -624,8 +752,9 @@ design 5, ADR-0009 -> REQ-library-boundary -> EP-M1 -> dependency_boundary
 design 12.1, 12.6 -> REQ-capability-declared -> EP-M3 -> provider_validation_tests
 ADR-0007 inv. 10 -> REQ-evidence-status -> EP-M3, EP-M4 -> fake parse_run scenarios
 design 16 -> REQ-supply-chain -> EP-M3 -> install_plan_tests
-GAP-no-verus -> EP-M0, EP-M2 -> make verus, verus_makefile_contract, verus_mirror
-GAP-illustrative-api -> EP-M6 -> design §12.1 rewrite, ADR-0014
+GAP-no-verus -> EP-M0, EP-M1 -> make verus, verus_makefile_contract, verus_mirror
+roadmap 4.1.4 -> REQ-json-isolation -> EP-H1 (lands with 4.2.4) -> cargo-theorem/tests/subprocess_output_isolation.rs
+GAP-illustrative-api -> EP-M6 -> design §12.1 rewrite, ADR-0017
 ```
 
 ## Verification plan
@@ -712,10 +841,17 @@ operating-system effects are tested end to end.
   replay implies suite execution; every planning method returns
   `BackendError::Unsupported` for an undeclared capability or run target.
 - `INV-runner-parity` (REQ-one-runner): `ScriptedCommandRunner` and
-  `ProcessCommandRunner` reject exactly the same invalid requests with the same
+  `SystemCommandRunner` reject exactly the same invalid requests with the same
   errors.
 - `INV-isolation` (REQ-no-global): two independent contexts used concurrently
   produce the same results as when used sequentially.
+- `INV-streams-separate` (REQ-bounded): through `SystemCommandRunner`, bytes
+  a child writes to stdout appear only in `CommandOutput::stdout` and bytes it
+  writes to stderr only in `CommandOutput::stderr`, each with its own
+  `bytes_seen`, `bytes_retained`, `limit_bytes`, `truncated`, and head split.
+- `INV-json-isolation` (REQ-json-isolation): the complete raw stdout and
+  stderr of the command-line process, on success and on failure, have the
+  shapes in `REQ-json-isolation`, and neither contains the child's markers.
 - `INV-https-only` (REQ-supply-chain): an install plan containing a
   `LocalArchive` source fails validation against the production
   `ReleaseSourcePolicy`.
@@ -744,7 +880,7 @@ Lemmas (Verus; treat the decomposition as provisional):
 - `AXIOM-pgid-pinned`: a process or group identifier is not reused while an
   unreaped zombie holds it (POSIX). Basis for `INV-no-stray-signal`.
 - `AXIOM-sole-reaper`: nothing else in the process calls `waitpid(-1)` or sets
-  `SIGCHLD` to `SIG_IGN`. Documented precondition of `ProcessCommandRunner`.
+  `SIGCHLD` to `SIG_IGN`. Documented precondition of `SystemCommandRunner`.
 - `AXIOM-group-containment`: Kani, Verus, Cargo, and Rustup descendants
   normally stay in the group; escape is tolerated by `D13` but not contained.
 - `AXIOM-sigignore-exec`: an ignored signal stays ignored across `execve`
@@ -839,6 +975,21 @@ Lemmas (Verus; treat the decomposition as provisional):
   for `std::env`, `static mut`, `thread_local!`, `OnceLock`, `LazyLock`,
   `set_current_dir`, and `std::process` outside `src/process/` and the fake
   tool.
+- Obligation: `INV-streams-separate`.
+  Method: integration tests through `SystemCommandRunner` with a `/bin/sh` test
+  child (the convention of [#257]'s `system_tests.rs`) that writes `OUT-HEAD`,
+  filler, and `OUT-TAIL` to stdout and `ERR-HEAD`, filler, and `ERR-TAIL` to
+  stderr, interleaved. Cases: both streams within their limits (each capture
+  equals its stream byte for byte, `truncated` false); both over bookend limits
+  (heads start with the head markers, tails end with the tail markers,
+  `bytes_seen` exact, `bytes_retained = limit_bytes`, `truncated` true); stdout
+  over and stderr within, and the reverse. Artefact:
+  `crates/theoremc-runner/tests/bookend_capture.rs`. Non-vacuity: every case
+  asserts each marker is absent from the other stream's capture; a seeded fault
+  that swaps the two pipes must fail.
+- Obligation: `INV-json-isolation` (handed off; see `EP-H1`).
+  Method: end-to-end test of the `cargo-theorem` binary with a cleared
+  environment and a real child run by the production `SystemCommandRunner`.
 - Obligation: `INV-https-only`.
   Method: `rstest` table over plans with HTTPS, HTTP, and local sources under
   the production and test policies.
@@ -885,7 +1036,7 @@ The bridge between proof and production is `D16` and `D17`. Tests continue to
 own every observable behaviour; the proofs own only the two semantic
 properties, and proof obligations that shaped the API (binding faults in
 declaration order, the channel-as-map precondition, the bookend representation)
-are recorded in design §12.1 and ADR-0014, not only in `verus/`.
+are recorded in design §12.1 and ADR-0017, not only in `verus/`.
 
 ### Suggested BDD features
 
@@ -986,71 +1137,66 @@ in 1.1.5 with the features chosen, compile at Rust 1.89, and need no `unsafe`?
 4. In a scratch crate under `/tmp`, exercise the four `rustix` APIs and run
    `cargo +1.89 check`.
 
-Go: all succeed; keep the pins, ignore entry, and targets for `EP-M2`. No-go on
+Go: all succeed; keep the pins, ignore entry, and targets for `EP-M1`. No-go on
 Verus: bump `tools/rust-prover-tools/REF` to a commit that supports
 `verus install` and retry once, else stop. No-go on the action: the workflow
 uses `make install-verus`. No-go on `rustix`: stop and escalate. Record
 transcripts in `Artefacts and notes`.
 
-### `EP-M1` crate skeleton, value types, limits, validation, and redaction
+### `EP-M1` subprocess-output contract: bookend capture and its proof
 
-Assigned: `REQ-library-boundary`, `REQ-argv-only`, `REQ-bounded`,
-`REQ-native-status`, `INV-limits-lower-only`, `INV-secret-silent`,
-`GAP-no-crate`.
+Assigned: `REQ-bounded`, `INV-capture-accounting`, `L-capture-*`,
+`INV-streams-separate`, `INV-limits-lower-only` (bookend), `GAP-no-verus`,
+`D22`. Pull request A, stacked on [#257].
 
-Create `crates/theoremc-runner/` (see `Interfaces and dependencies`) and add it
-to the root `[workspace] members`. Implement the `command` module's value types
-with private fields and validating constructors, a handwritten redacting
-`Debug` for every type that can hold a `ProtectedValue`, and
-`CommandRequest::validate`.
+1. Proof sketch first: write `verus/runner_contract.rs` (the root, with
+   `mod` declarations) and `verus/capture_accounting.rs` containing the capture
+   `spec fn`s and the `L-capture-init` and `L-capture-step` statements only; run
+   `make verus` and record the open goals.
+2. Red: add `crates/theoremc-runner/src/capture_tests.rs` (named `rstest`
+   cases, plus a property test against an oracle transcribed from the `spec fn`
+   that concatenates the chunks and slices head and tail, with a classification
+   that requires the below, equal, one-over, and far-over boundaries to occur),
+   bookend cases in `src/stream_property_tests.rs`, doctests for the new
+   `StreamLimit` and `CapturedStream` items, and `tests/bookend_capture.rs` from
+   `INV-streams-separate`. They fail to compile.
+3. Green: add `src/capture.rs` with `CaptureAccount::{new, seen, push, finish}`
+   and `ordered_tail` between `MIRROR` markers, using `Vec::get` and
+   `Vec::get_mut` (which the `EP-M0` probe showed Verus accepts) and the `D17`
+   ring representation. In `src/spec.rs` add
+   `OverflowPolicy::Bookend { head_bytes }`, `MAX_RETAINED_BYTES`,
+   `StreamLimit::bookend`, `StreamLimit::backend_default`, and a crate-private
+   `retention()` that maps each policy to a head and tail size. In
+   `src/output.rs` add `CapturedStream::head_bytes`, `from_bookends`, `head()`,
+   and `tail()`; `new` keeps its meaning (everything is head). Replace
+   `Retention`, `retain_prefix`, and `retain_tail` in `stream.rs` with the
+   kernel, keeping the `Fail` overflow signal. `system.rs` is unchanged.
+4. Mirror each marked body into `verus/capture_accounting.rs`, adding only
+   `// ghost` lines, and discharge the lemmas. Apply the `D17` shape gate
+   before counting proof attempts.
+5. Add `crates/theoremc-runner/tests/verus_mirror.rs`, the root
+   `tests/verus_makefile_contract.rs`, `tools/verus/VERSION`,
+   `tools/verus/SHA256SUMS`, `tools/verus/README.md`, the `.verus/` ignore
+   entry, the `install-verus` and `verus` targets with the locked `PROVER_TOOLS`
+   (`D20`), and `.github/workflows/verus.yml`.
+6. Run the seeded-fault controls (an off-by-one in the ring wrap, and swapped
+   pipes) and revert them.
 
-Red: `src/command/limits_tests.rs`, `spec_tests.rs`, `request_tests.rs`,
-`redaction_tests.rs` (property test, negative control, snapshots), and
-`tests/dependency_boundary.rs` (reads the crate manifest through `cap_std` and
-fails if it names `ortho_config`, `cargo-orthohelp`, `clap`, or
-`cargo-theorem`). `cargo nextest run -p theoremc-runner --all-features` fails
-to compile. Green: implement. Refactor; run the gates.
+### `EP-M2` protected inputs and request validation
 
-### `EP-M2` binding and capture kernels with Verus proofs
+Assigned: `INV-bind-exact`, `INV-bind-witness`, `INV-limits-lower-only`,
+`INV-secret-silent`, `L-bind-*`.
 
-Assigned: `INV-bind-exact`, `INV-bind-witness`, `INV-capture-accounting`,
-`L-bind-*`, `L-capture-*`, `GAP-no-verus`.
-
-Proof sketch first: write `verus/runner_contract.rs` (shared definitions and
-`mod` declarations), `verus/protected_binding.rs`, and
-`verus/capture_accounting.rs` with the `spec fn`s and lemma statements only; run
-`make verus` and record the open goals (the red state for proofs). Then:
-
-1. Red: `binding_kernel_tests.rs` (enumeration and named cases) and
-   `capture_kernel_tests.rs` (property test and named cases), with oracles
-   transcribed from the `spec fn`s; they fail to compile.
-2. Green: implement `binding_kernel::bind_keys` (nested scans in fault order)
-   and `capture_kernel::CaptureAccount::{new, push, finish}` with the `D17`
-   representation and a saturating `u64` counter, between `MIRROR` markers.
-3. Copy each marked body into the Verus `exec fn` and add only `// ghost`
-   lines; discharge the lemmas. Discover proof plumbing (triggers, sequence
-   broadcasts, auxiliary lemmas) as verification conditions demand. Shape gate
-   (`D17`): if a lemma would need a refinement over a different production
-   shape, change the production shape.
-4. Run the seeded-fault controls; revert them.
-5. Add `tests/verus_mirror.rs` (crate), `tests/verus_makefile_contract.rs`
-   (root: non-empty pins; checksum row names the configured archive;
-   `install-verus` and `verus` delegate through `$(PROVER_TOOLS)` with no
-   `curl`, `unzip`, `sha256sum`, or `rustup toolchain install`; a dry run with
-   `PROVER_TOOLS_CONTRACT_TEST=1 PROVER_TOOLS=<recording fake>` on the make
-   command line records the exact
-   `verus run --repo-root . --proof-file verus/runner_contract.rs` invocation),
-   `tools/verus/README.md`, and `.github/workflows/verus.yml` (pull requests
-   touching `verus/**`, `tools/verus/**`, `tools/rust-prover-tools/**`,
-   `crates/theoremc-runner/src/command/*_kernel.rs`, or the workflow; weekly;
-   `workflow_dispatch`).
-6. Change `PROVER_TOOLS` to the `override` form with the command-line contract
-   seam (`D20`), and confirm `make -n install-kani` still expands to the pinned
-   source.
-7. Wire `ProtectedInputChannel` binding and `CapturedStream` construction onto
-   the kernels in the same milestone, so no kernel is dead code.
-
-Open the stacked PR A at the end of this milestone.
+Extend [#257]'s `CommandSpec` with protected-input declarations (a name and a
+delivery mode). Add `ProtectedInputChannel` (a map), `CommandRequest`
+(`CommandRequest::new(&spec)` with `with_inputs` and `with_cancellation`), and
+`CommandRequest::validate`. Add the binding kernel `binding_kernel::bind_keys`
+between `MIRROR` markers, with `verus/protected_binding.rs`, the exhaustive
+enumeration tests, the redaction property test, and the snapshots. Migrate
+`CommandRunner::run` to take `&CommandRequest` and update every caller in the
+same commit, including `crates/cargo-theorem/src/workspace/cargo_adapter.rs`
+and its test doubles. Add no compatibility shim: the crate is pre-1.0 and
+internal.
 
 ### `EP-M3` provider traits, contexts, and provider validation
 
@@ -1084,20 +1230,21 @@ Red: the feature file and `tests/backend_provider_contract_bdd.rs`,
 `tests/no_global_state.rs`. Green: implement the doubles. The roadmap success
 criterion is met when the first scenario passes. Open stacked PR B.
 
-### `EP-M5` `ProcessCommandRunner` production adapter
+### `EP-M5` supervision changes to `SystemCommandRunner`
 
 Assigned: `REQ-one-runner`, `REQ-owned-termination`, `REQ-protected` (delivery),
 `REQ-bounded` (pumping), `INV-argv-preserved`, `INV-env-exact`,
 `INV-native-status`, `INV-cause-precedence`, `INV-bounded-return`,
 `INV-group-reaped`, `INV-no-stray-signal`, `INV-runner-parity` (process half).
 
-Create `src/process/` (`#[cfg(unix)]`): `mod.rs` (`ProcessCommandRunner`,
-`impl CommandRunner`), `spawn.rs` (`env_clear`, `envs`, `current_dir`,
-`process_group(0)`, piped stdout and stderr, piped or null stdin; non-blocking
-pipe ends), `guard.rs` (owns `Child` and group identifier; kills and reaps on
-drop), `supervise.rs` (the `D13` poll loop; reads 64 KiB chunks into each
-`CaptureAccount`; writes the protected input; records pipe errors on the
-stream), `decide.rs` (pure `next_action`), and `signal.rs`
+Amend ADR-0015's guarantee (`D25`) and restructure [#257]'s `src/system.rs` and
+`src/stream.rs` into `src/process/` (`#[cfg(unix)]`): `mod.rs`
+(`SystemCommandRunner`, `impl CommandRunner`), `spawn.rs` (`env_clear`, `envs`,
+`current_dir`, `process_group(0)`, piped stdout and stderr, piped or null
+stdin; non-blocking pipe ends), `guard.rs` (owns `Child` and group identifier;
+kills and reaps on drop), `supervise.rs` (the `D13` poll loop; reads 64 KiB
+chunks into each `CaptureAccount`; writes the protected input; records pipe
+errors on the stream), `decide.rs` (pure `next_action`), and `signal.rs`
 (`kill_process_group` with `TERM`, `CONT`, and `KILL`, mapping `ESRCH` to
 "gone"; `waitid` with `NOWAIT`). Add `src/test_support/fake_tool.rs` and the
 `src/bin/fake_tool.rs` shim (`[[bin]] name = "theoremc-runner-fake-tool"`,
@@ -1115,27 +1262,69 @@ group (`max-threads = 2`, filter
 adapter. Refactor until every function is within the Clippy thresholds. Open
 stacked PR C when `EP-M6` is also complete.
 
+### `EP-H1` handoff: JSON stream-isolation regression test (lands with 4.2.4)
+
+Assigned: `REQ-json-isolation`, `INV-json-isolation`, `D23`. This plan owns the
+test, and it is committed in the integration pull request of roadmap 4.2.4 (or
+4.2.3 if that lands first), the first change in which a command runs a child
+through the production runner behind the 4.1.4 JSON emitter.
+
+Test file: `crates/cargo-theorem/tests/subprocess_output_isolation.rs`. It runs
+the `cargo-theorem` binary (`CARGO_BIN_EXE_cargo-theorem`) with a cleared
+environment, as `crates/cargo-theorem/tests/entry_points/process.rs` does. The
+child is the real program the command runs (`cargo metadata` for `check`),
+replaced by a stub `cargo` placed first on the injected `PATH` (or reached
+through the command's configured Cargo path, whichever 4.2.4 exposes). The stub
+writes `THEOREMC-CHILD-STDOUT-<nonce>` to stdout and
+`THEOREMC-CHILD-STDERR-<nonce>` to stderr, with a nonce generated per test. On
+the success path it also writes valid metadata JSON for a fixture workspace; on
+the failure path it exits 101.
+
+Assertions on the complete raw byte streams of the `cargo-theorem` process:
+
+1. Success: exit code 0; stdout holds exactly one JSON document (a
+   `serde_json::StreamDeserializer` yields one value followed by end of input,
+   with only trailing whitespace allowed), and it is the 4.1.4 success
+   envelope; stderr is empty.
+2. Failure: the exit class that design §8.4 documents for the failure;
+   stdout is empty; stderr holds exactly one JSON document, the 4.1.4
+   diagnostic envelope.
+3. In both cases neither marker occurs anywhere in stdout or stderr, and both
+   markers reach the runner's captures. A companion in-process test drives the
+   same command service with `SystemCommandRunner` wrapped in a recording
+   runner that keeps each returned `CommandOutput`, and asserts that the stdout
+   marker is only in `stdout.bytes` and the stderr marker only in
+   `stderr.bytes`.
+
+Non-vacuity: a control in the same file runs the stub directly and asserts both
+markers appear on its own streams, so a silent stub cannot make the test pass;
+a seeded fault that lets the child inherit stderr instead of piping it must
+fail assertion 1.
+
+Roadmap record, made in this plan's pull request: 4.2.4 gains a bullet to carry
+this test, and 4.1.4 gains a pointer to it.
+
 ### `EP-M6` documentation, ADR, and roadmap closure
 
 Assigned: `GAP-illustrative-api`.
 
 1. Write
    `docs/adrs/adr-0014-backend-provider-contract-and-command-runner-port.md`
-   recording `D1` to `D20`, the Verus decision, the sans-I/O alternative, the
-   in-memory capture to file-sink path, the `SIGINT` responsibility of the
-   composition root, the parent-death residual risk, and the crate's unstable
-   pre-1.0 status.
+   recording `D2` to `D25` (with `D1` superseded by `D21`), the Verus decision,
+   the sans-I/O alternative, the in-memory capture to file-sink path, the
+   `SIGINT` responsibility of the composition root, the parent-death residual
+   risk, and the crate's unstable pre-1.0 status.
 2. Rewrite cargo-theorem-cli-design.md §12.1 to describe the delivered
    traits, contexts, `CommandRequest`, `Termination`, bookend capture, run
    bound, environment policy, protected-input binding semantics, and the proof
-   obligations that shaped them, citing ADR-0014.
+   obligations that shaped them, citing ADR-0017.
 3. Update `docs/developers-guide.md` §3.8 with the `theoremc-runner`
    component architecture and reuse policy, the Verus proof inventory and
    mirror rule, `make install-verus` and `make verus`, the `process-runner`
    nextest group, and the fake-tool shim pattern; correct the `rstest-bdd`
    version.
-4. Update `docs/repository-layout.md` (new crate, `verus/`, `tools/verus/`)
-   and `docs/contents.md` (ADR-0014).
+4. Update `docs/repository-layout.md` (the runner's capture kernel, `verus/`,
+   `tools/verus/`) and `docs/contents.md` (ADR-0017).
 5. Leave `docs/users-guide.md` and `docs/cargo-theorem-cli-users-guide.md`
    unchanged, because no user-facing behaviour changes; record that in
    `Outcomes & retrospective`.
@@ -1152,13 +1341,17 @@ rg -n 'illustrative rather than a frozen|CommandRunner|theoremc-runner' docs \
 
 - `EP-M0`: probe results recorded; pins, ignore entry, and targets kept, or
   the plan blocked. Recovery: delete scratch under `/tmp`. Compatibility: none.
-- `EP-M1`: the crate builds; value types validate; secrets cannot render.
-  Acceptance: the three gates and the new tests. Conformance: no application
-  dependency. Recovery: revert the milestone commit. Compatibility: none.
-- `EP-M2`: kernels proved and tested; tripwire and on-ramp contract tests
-  green. Acceptance: the three gates plus `make verus`; the forbidden-construct
-  search below prints nothing. Recovery: revert. Compatibility: none. End of PR
-  A.
+- `EP-M1`: bookend capture delivered through the existing adapter and
+  proved. Acceptance: the three gates, `make verus`, and [#257]'s runner and
+  `cargo-theorem` tests unchanged and green. Recovery: revert the milestone
+  commits. Compatibility: none (an additive variant and field on a
+  `#[non_exhaustive]` enum and struct). End of PR A.
+- `EP-M2`: binding kernel proved; requests validated; every runner caller
+  migrated in the same change. Acceptance: the three gates plus `make verus`;
+  the forbidden-construct search below prints nothing. Recovery: revert.
+  Compatibility: none.
+- `EP-H1`: committed with 4.2.4 (or 4.2.3); acceptance is that pull
+  request's gates with the new test passing and its seeded fault rejected.
 - `EP-M3`: traits, contexts, and validation tested with in-test providers.
   Acceptance: the three gates. Compatibility: none.
 - `EP-M4`: roadmap success criterion met. Acceptance: the three gates and the
@@ -1192,7 +1385,7 @@ make spelling 2>&1 | tee /tmp/spelling-theoremc-$BR.out
 make verus 2>&1 | tee /tmp/verus-theoremc-$BR.out
 ```
 
-`make verus` applies from `EP-M2`. Forbidden-construct search for proofs:
+`make verus` applies from `EP-M1`. Forbidden-construct search for proofs:
 
 ```bash
 rg -n '\b(assume|admit)\s*\(|external_body' verus/
@@ -1278,9 +1471,13 @@ seeded-fault evidence are added here during implementation.
 
 ## Interfaces and dependencies
 
-New package `crates/theoremc-runner`: edition 2024, `rust-version = "1.89"`,
-`[lints] workspace = true`, `features = { test-support = [] }`, published with
-its siblings and documented as unstable.
+Existing package `crates/theoremc-runner` (from [#257]; `D21`). The items below
+are additions to it; where a signature below differs from [#257]'s (for example
+`CommandRunner::run` taking `&CommandRequest` instead of `&CommandSpec`),
+`EP-M2` migrates every caller in one change. Package facts: edition 2024,
+`rust-version = "1.89"`, `[lints] workspace = true`,
+`features = { test-support = [] }`, published with its siblings and documented
+as unstable.
 
 Dependencies (caret requirements):
 
@@ -1513,7 +1710,7 @@ pub enum CommandError {
 Reuse policy (copied into the developers' guide): `theoremc-runner` owns every
 backend process start. Providers depend on the `backend` and `command` modules
 and never import `process` or `std::process`. The composition root (the
-`cargo-theorem` binary, from 4.4.2) builds `ProcessCommandRunner`,
+`cargo-theorem` binary, from 4.4.2) builds `SystemCommandRunner`,
 `EnvironmentSnapshot`, `ReleaseSourcePolicy::https_only()`, and the provider
 set once, maps `SIGINT` and `SIGTERM` to the shared `CancellationSignal`, and
 passes references down. Other crates use `test_support` doubles only from tests
@@ -1537,3 +1734,19 @@ violates this design.
   stacked pull requests. Budgets rose before approval (code 4,600 to 5,600;
   configuration 250 to 300; documentation 900 to 1,050; files 70 to 90).
   Milestone order is unchanged except that the registry left `EP-M3`.
+- 2026-12-01: amended at the user's direction after finding that
+  [#257] (4.2.1) already introduces `theoremc-runner`. The plan now extends
+  that crate (`D21`); makes the subprocess-output contract (bookend capture,
+  its proof, and a real-child test through `SystemCommandRunner`) the first
+  slice (`D22`, `EP-M1`); defers supervision changes to an explicit ADR-0015
+  amendment (`D25`); hands the 4.1.4 JSON stream-isolation regression test to
+  4.2.4's integration pull request with a full specification (`D23`, `EP-H1`);
+  and renumbers this plan's ADR to ADR-0017, with [#260] on ADR-0016 (`D24`).
+  `EP-M1` and `EP-M2` changed content; budgets are unchanged until they are
+  re-estimated against [#257]'s merged crate.
+
+[#257]: https://github.com/leynos/theoremc/pull/257
+[#260]: https://github.com/leynos/theoremc/pull/260
+[#280]: https://github.com/leynos/theoremc/pull/280
+[#281]: https://github.com/leynos/theoremc/pull/281
+[#285]: https://github.com/leynos/theoremc/pull/285

@@ -393,6 +393,9 @@ ADR-0009.
   - See cargo-theorem-cli-design.md §§8.2-8.4 and ADR-0002 decision 4.
   - Success: snapshots cover success and failure for human and JSON modes, and
     subprocess output cannot leak beside a JSON document.
+  - The real-child proof of the subprocess clause is
+    `crates/cargo-theorem/tests/subprocess_output_isolation.rs`, delivered
+    with 4.2.4 (see that task and the 4.4.1 ExecPlan, `EP-H1`).
 - [x] 4.1.5. Implement `cargo theorem context --json` from OrthoConfig's
   compact agent context and add agent-native policy checks to CI.
   - Requires 4.1.2.
@@ -441,6 +444,13 @@ cargo-theorem-cli-design.md §§6.4, 8.5, 9.3, 10.3.
   signatures, and build integration.
   - Requires 4.2.1, 4.1.4, 3.3.2.
   - Alias and backend-pin components join `check` in 6.1.1 and 4.4.2.
+  - Carry the 4.1.4 subprocess-isolation regression test,
+    `crates/cargo-theorem/tests/subprocess_output_isolation.rs`, specified in
+    the 4.4.1 ExecPlan (`EP-H1`): a real child run through the production
+    runner leaves exactly one JSON document on stdout and an empty stderr on
+    success, exactly one JSON diagnostic on stderr and an empty stdout on
+    failure, and its markers only in the runner's captures. If 4.2.3 lands
+    first, it carries the test instead.
   - See cargo-theorem-cli-design.md §10.3 and theoremc-design.md §§6, 7.
   - Success: `check` never performs installation or network mutation, and
     every failing component produces a stable diagnostic code and application
