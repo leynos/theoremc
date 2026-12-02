@@ -6,6 +6,7 @@
 //! item cannot be.
 
 mod fake_backend;
+mod fake_protocol;
 mod scripted_runner;
 
 pub use fake_backend::{DEFAULT_FAKE_HOME, FAKE_HOME, FAKE_VERSION, FakeBackend};
