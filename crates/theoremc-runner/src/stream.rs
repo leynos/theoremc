@@ -3,11 +3,11 @@
 //! Each pipe is drained on its own thread so a full pipe cannot block the
 //! wait loop. A reader that stays blocked after the shared grace is detached,
 //! and the caller reports incomplete streams rather than waiting without a
-//! bound. A `Truncate` stream keeps the most recent bytes so a diagnostic can
-//! still see the end of a long message.
+//! bound. Retention is delegated to the capture kernel, so a `Fail` stream
+//! keeps a prefix, a `Truncate` stream keeps a suffix, and a `Bookend` stream
+//! keeps both ends without an unbounded buffer.
 
 use std::{
-    collections::VecDeque,
     io::{self, Read},
     sync::{
         Arc,
@@ -18,6 +18,7 @@ use std::{
     time::Instant,
 };
 
+use crate::capture::CaptureAccount;
 use crate::{CapturedStream, CommandError, OverflowPolicy, StreamLimit};
 
 /// Read buffer size for each pipe.
@@ -82,21 +83,16 @@ pub(crate) fn collect(
 ///
 /// A `Fail` stream keeps its prefix and stops at the bound; a `Truncate`
 /// stream keeps the most recent bytes, so a diagnostic still sees the end of a
-/// long message.
+/// long message; a `Bookend` stream keeps both ends.
 fn read_stream(
     mut pipe: impl Read,
     limit: StreamLimit,
     overflow: &AtomicBool,
 ) -> io::Result<CapturedStream> {
     let limit_bytes = u64::try_from(limit.bytes).unwrap_or(u64::MAX);
-    let mut bytes = VecDeque::new();
-    let mut bytes_seen: u64 = 0;
+    let (head_limit, tail_limit) = limit.retention();
+    let mut account = CaptureAccount::new(head_limit, tail_limit);
     let mut buffer = [0u8; READ_BUFFER_BYTES];
-    let mut retention = Retention {
-        limit,
-        bytes: &mut bytes,
-        overflow,
-    };
     loop {
         let count = match pipe.read(&mut buffer) {
             Ok(0) => break,
@@ -104,60 +100,16 @@ fn read_stream(
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) => return Err(error),
         };
-        bytes_seen = bytes_seen.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
         let chunk = buffer.get(..count).unwrap_or_default();
-        if retention.retain(chunk, bytes_seen) {
+        account.push(chunk);
+        if limit.policy == OverflowPolicy::Fail && account.seen() > limit_bytes {
+            overflow.store(true, Ordering::SeqCst);
             break;
         }
     }
-    Ok(CapturedStream::new(
-        bytes.into_iter().collect(),
-        bytes_seen,
-        limit_bytes,
-    ))
-}
-
-/// Retain bytes under one stream's policy.
-struct Retention<'a> {
-    /// The bound and policy.
-    limit: StreamLimit,
-    /// Bytes retained so far.
-    bytes: &'a mut VecDeque<u8>,
-    /// Set when a `Fail` bound is crossed.
-    overflow: &'a AtomicBool,
-}
-
-impl Retention<'_> {
-    /// Retain one chunk; return whether the run must stop.
-    fn retain(&mut self, chunk: &[u8], bytes_seen: u64) -> bool {
-        let limit_bytes = u64::try_from(self.limit.bytes).unwrap_or(u64::MAX);
-        if self.limit.policy == OverflowPolicy::Fail && bytes_seen > limit_bytes {
-            self.overflow.store(true, Ordering::SeqCst);
-            return true;
-        }
-        match self.limit.policy {
-            OverflowPolicy::Fail => retain_prefix(self.bytes, chunk, self.limit.bytes),
-            OverflowPolicy::Truncate => retain_tail(self.bytes, chunk, self.limit.bytes),
-        }
-        false
-    }
-}
-
-/// Append as much of a chunk as fits, keeping the prefix.
-fn retain_prefix(bytes: &mut VecDeque<u8>, chunk: &[u8], limit: usize) {
-    let room = limit.saturating_sub(bytes.len());
-    if let Some(part) = chunk.get(..room.min(chunk.len())) {
-        bytes.extend(part);
-    }
-}
-
-/// Append a chunk and keep only the most recent `limit` bytes.
-fn retain_tail(bytes: &mut VecDeque<u8>, chunk: &[u8], limit: usize) {
-    bytes.extend(chunk);
-    if bytes.len() > limit {
-        let excess = bytes.len().saturating_sub(limit);
-        bytes.drain(..excess);
-    }
+    let seen = account.seen();
+    let (head, tail) = account.finish();
+    Ok(CapturedStream::from_bookends(head, tail, seen, limit_bytes))
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ use std::{process::ExitStatus, time::Duration};
 #[non_exhaustive]
 pub struct CapturedStream {
     /// The retained bytes: the prefix under `Fail`, the tail under
-    /// `Truncate`.
+    /// `Truncate`, and the prefix followed by the tail under `Bookend`.
     pub bytes: Vec<u8>,
     /// How many bytes the stream produced.
     pub bytes_seen: u64,
@@ -30,10 +30,12 @@ pub struct CapturedStream {
     pub limit_bytes: u64,
     /// Whether bytes were dropped.
     pub truncated: bool,
+    /// How many of the retained bytes belong to the stream's prefix.
+    pub head_bytes: u64,
 }
 
 impl CapturedStream {
-    /// Build a captured stream, deriving retention facts from the bytes.
+    /// Build a captured stream whose retained bytes are all prefix bytes.
     ///
     /// # Examples
     ///
@@ -53,7 +55,73 @@ impl CapturedStream {
             bytes_seen,
             bytes_retained,
             limit_bytes,
+            head_bytes: bytes_retained,
         }
+    }
+
+    /// Build a bookend capture from a retained prefix and an ordered tail.
+    ///
+    /// The retained bytes are the head followed by the tail, and `head_bytes`
+    /// records where the prefix ends.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use theoremc_runner::CapturedStream;
+    ///
+    /// let stream = CapturedStream::from_bookends(b"start".to_vec(), b"end".to_vec(), 4096, 8);
+    /// assert_eq!(stream.bytes, b"startend");
+    /// assert_eq!(stream.head(), b"start");
+    /// assert_eq!(stream.tail(), b"end");
+    /// assert_eq!(stream.head_bytes, 5);
+    /// assert!(stream.truncated);
+    /// ```
+    #[must_use]
+    pub fn from_bookends(head: Vec<u8>, tail: Vec<u8>, bytes_seen: u64, limit_bytes: u64) -> Self {
+        let head_bytes = u64::try_from(head.len()).unwrap_or(u64::MAX);
+        let mut bytes = head;
+        bytes.extend(tail);
+        let bytes_retained = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        Self {
+            truncated: bytes_seen > bytes_retained,
+            bytes,
+            bytes_seen,
+            bytes_retained,
+            limit_bytes,
+            head_bytes,
+        }
+    }
+
+    /// Return the retained prefix.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use theoremc_runner::CapturedStream;
+    ///
+    /// let stream = CapturedStream::from_bookends(b"head".to_vec(), b"tail".to_vec(), 8, 8);
+    /// assert_eq!(stream.head(), b"head");
+    /// ```
+    #[must_use]
+    pub fn head(&self) -> &[u8] {
+        let split = usize::try_from(self.head_bytes).unwrap_or(usize::MAX);
+        self.bytes.get(..split).unwrap_or(&self.bytes)
+    }
+
+    /// Return the retained tail in arrival order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use theoremc_runner::CapturedStream;
+    ///
+    /// let stream = CapturedStream::from_bookends(b"head".to_vec(), b"tail".to_vec(), 8, 8);
+    /// assert_eq!(stream.tail(), b"tail");
+    /// ```
+    #[must_use]
+    pub fn tail(&self) -> &[u8] {
+        let split = usize::try_from(self.head_bytes).unwrap_or(usize::MAX);
+        self.bytes.get(split..).unwrap_or_default()
     }
 }
 

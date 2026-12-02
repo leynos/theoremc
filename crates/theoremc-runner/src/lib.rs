@@ -28,6 +28,7 @@
 //! assert_eq!(spec.deadline, Duration::from_secs(30));
 //! ```
 
+mod capture;
 mod error;
 mod output;
 mod spec;
@@ -36,7 +37,7 @@ mod system;
 
 pub use error::CommandError;
 pub use output::{CapturedStream, CommandOutput, ProcessExit};
-pub use spec::{CommandSpec, OverflowPolicy, StreamLimit};
+pub use spec::{CommandSpec, MAX_RETAINED_BYTES, OverflowPolicy, StreamLimit};
 pub use system::SystemCommandRunner;
 
 /// The abstraction every child process goes through.
