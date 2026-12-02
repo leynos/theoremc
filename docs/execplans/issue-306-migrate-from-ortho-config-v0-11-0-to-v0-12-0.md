@@ -16,8 +16,8 @@ and remains a historical completion record.
 ## Purpose / big picture
 
 The `cargo theorem` command-line application reads layered configuration
-through OrthoConfig, a separate open-source library. The repository currently
-resolves OrthoConfig 0.11.0; issue #306 requires the published 0.12.0 release
+through OrthoConfig, a separate open-source library. The baseline repository
+resolved OrthoConfig 0.11.0; issue #306 requires the published 0.12.0 release
 so the application receives the release's corrected discovery,
 environment-merging, and metadata behaviour instead of pinning an older graph.
 
@@ -161,15 +161,16 @@ behaviour through the application's real derived loader.
 - [x] (2026-12-02) Recorded `EP-M3` evidence: all ten repository gates pass on
   `8952549` (see Outcomes), and draft pull request #307 is published with the
   migration evidence.
-- [x] (2026-12-02) Obtained two local `coderabbit review --agent` passes and
+- [x] (2026-12-02) Obtained three local `coderabbit review --agent` passes and
   cleared every finding: four local documentation fixes, two import-contract
   dispositions, and two follow-up fixes. The hosted pre-merge warnings drove
   added property tests, an n+1 migration section, and this progress update. The
-  first pass reviewed the cumulative diff `06b7648..bda11f0`; the confirmation
-  pass reviewed `06b7648..2707d69`. Both used the explicit PR base commit and
-  `--committed`, so each scope contains every milestone commit and is a
-  superset of each milestone diff. Separate per-milestone reviews were not run
-  because the CLI rate limit fell to 0 of 10 included reviews.
+  first pass reviewed the cumulative diff `06b7648..bda11f0`, the confirmation
+  pass reviewed `06b7648..2707d69`, and the final pass reviewed
+  `06b7648..f6dc29a`. The final pass covers every commit, including the
+  property, boundary, and refactor changes; the earlier passes covered the
+  milestones that existed when they ran. Separate per-milestone reviews were
+  not run because the CLI rate limit fell to 0 of 10 included reviews.
 - [x] (2026-12-02) Closed the assessment follow-ups: the `--config` and
   `THEOREMC_CONFIG_PATH` fail-closed cases in
   `crates/cargo-theorem/tests/entry_points.rs`; the 64-file load and unread
@@ -260,10 +261,10 @@ behaviour through the application's real derived loader.
   implementing agent.
 - D8. Decision: record CodeRabbit review coverage as cumulative branch diffs
   rather than separate per-milestone reviews. Rationale: the CLI rate limit
-  fell to 0 of 10 included reviews after the first attempt, and each completed
-  pass reviewed every committed change since the explicit base `06b7648`, which
-  is a superset of every milestone diff. The reviewed heads are recorded in
-  Progress. Date/Author: 2026-12-02, implementing agent.
+  fell to 0 of 10 included reviews after the first attempt. A final full-scope
+  pass reviewed `06b7648..f6dc29a`, covering every commit; the earlier passes
+  covered the milestones that existed at the time. The reviewed heads are
+  recorded in Progress. Date/Author: 2026-12-02, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -320,7 +321,10 @@ generated-output contracts are unchanged.
   warnings: the n+1 migration guide, stale plan progress, and property
   coverage. The guide now has a `cargo theorem` configuration section linked
   from the users' guide and `docs/contents.md`, the progress section is
-  current, and the property tests cover the generated range invariants.
+  current, and the property tests cover the generated range invariants. A final
+  full-scope local pass reviewed `06b7648..f6dc29a` and raised five minor
+  documentation findings: four are fixed here and in the 0.2.0 guide, and one
+  is dispositioned against the byte-for-byte import contract.
 - Size: 32 non-ExecPlan files, +189 net code lines, +2 net configuration
   lines, and +2,148 net documentation lines, all within the plan's tolerances.
 - Delivery: issue #306 asks that merge and release be left to the maintainer.
@@ -550,12 +554,15 @@ tests exercise the real locked loader rather than a fake.
   diagnostic containing `conflicts`. Non-vacuity: each sibling asserts its own
   distinct value; removing either variable changes an assertion.
 - Obligation `INV-EXTENDS`.
-  Method: generated 65-file chain in a temporary directory. Rationale: the
-  boundary is exact and cheap to construct. Domain: chains of 64 and 65 files;
-  the test uses 65. Artefact: migration test module. Evidence: the 65-file
-  chain fails with `maximum depth of 64 files`. Non-vacuity: the same helper
-  builds a loadable leaf; the failing chain is one file longer than the
-  documented limit.
+  Method: generated chains across the limit plus fixed boundary cases.
+  Rationale: the boundary is exact and cheap to construct. Domain: chains of 1
+  to 64 files that load and 65 to 80 files that fail; a fixed 64-file chain
+  loads, a 65-file chain fails, and a 65th file that is unparseable proves the
+  depth check wins before that file is read. Artefact: migration test module.
+  Evidence: the proptest cases and the named boundary tests. Non-vacuity: the
+  same helper builds loadable chains, the failing chains are longer than the
+  documented limit, and the unread-file case would report a parse error if the
+  loader read the file first.
 - Obligation `INV-CONTEXT`.
   Method: semantic agent-context assertions already in the unit and end-to-end
   suites, plus a baseline-versus-migrated normalized JSON comparison.
@@ -877,3 +884,7 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
 - 2026-12-02: Recorded the exact test recipe passing with only the nextest
   global timeout raised under shared compile-queue contention: 1,249 nextest
   passes, the standalone `expand` test, and 130 doctests.
+- 2026-12-02: Recorded the final full-scope review, corrected the review
+  coverage claim, the baseline-version wording, and the extends-boundary
+  verification record, and fixed the n+1 conflict example with its exact
+  diagnostic and recovery steps.

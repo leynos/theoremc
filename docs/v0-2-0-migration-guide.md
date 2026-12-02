@@ -151,11 +151,27 @@ ignored when `--color auto` is supplied; omit the flag to let the lower layer
 apply.
 
 Setting a parent environment key as a scalar while also setting a child key is
-now a configuration error:
+now a configuration error. The `context` command loads configuration only when
+a selector is supplied, so pass a valid file:
 
 ```bash
+# theoremc.toml sets color = "auto".
 THEOREMC_CMDS=scalar THEOREMC_CMDS__CONTEXT__LEVEL=6 \
-  cargo theorem context --json
+  cargo theorem --config theoremc.toml context --json
+```
+
+The command exits with class 3 and reports:
+
+```text
+Failed to merge CLI with configuration: environment key `cmds` conflicts:
+found object and string for key "CMDS" in `THEOREMC_` environment variable(s)
+```
+
+Remove both variables to recover; the following section explains why the child
+key is also unsupported. A valid selector without either variable succeeds:
+
+```bash
+cargo theorem --config theoremc.toml context --json
 ```
 
 A single `extends` chain may name at most 64 files, counting the file that
