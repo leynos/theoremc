@@ -268,8 +268,9 @@ generated-output contracts are unchanged.
   exit classes and streams are unchanged, and a supplied non-empty explicit
   selector now fails closed as the release documents.
 - Behaviour: five injected-source regressions, five property tests, two
-  boundary regressions, and two executable-level regressions cover the changed
-  semantics; the focused suite passes 245 of 245.
+  boundary regressions, and one executable-level regression covering both
+  selector forms cover the changed semantics; the focused suite passes 244 of
+  244.
 - Gates: all ten pass on `8952549`. `make check-fmt`, `make markdownlint` (80
   files, 0 errors), `make nixie` (9 diagrams), `make spelling`,
   `make check-adr-rfc-names` (45 pytest cases, 17 records, 113 links),
@@ -279,11 +280,11 @@ generated-output contracts are unchanged.
   ignored; 2,024s), `make msrv` (Rust 1.89, 272s), and
   `make check-agent-native` (cargo-orthohelp 0.12.0, mode deny, 0 findings).
 - Test inventory: the baseline listed 1,236 nextest tests; the migrated tree
-  lists 1,250, the fourteen additions being five configuration regressions,
-  five property tests, two boundary regressions, and two executable selector
-  regressions. The 7 ignored doctests are unchanged `ignore`-marked examples,
-  no test carries `#[ignore]`, and both Kani scenarios ran under cargo-kani
-  0.67.0 and passed.
+  lists 1,249, the thirteen additions being five configuration regressions,
+  five property tests, two boundary regressions, and one executable selector
+  regression that covers both selector forms. The 7 ignored doctests are
+  unchanged `ignore`-marked examples, no test carries `#[ignore]`, and both
+  Kani scenarios ran under cargo-kani 0.67.0 and passed.
 - Reviews: CodeScene reports no issues in the branch delta, and hosted CI is
   green (`build-test` 8m16s at `bda11f0`, Kani, CodeScene, Gecko Security). The
   first local `coderabbit review --agent` pass raised six minor documentation
@@ -847,5 +848,6 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
 - 2026-12-02: Closed the assessment follow-ups with property tests, the
   `--config` executable case, the 64-file boundary and unread over-limit file,
   and addressed the hosted pre-merge warnings with the n+1 migration section
-  and current progress. Added the delivery reconciliation and the Windows
-  evidential limitation.
+  and current progress. Added the delivery reconciliation, the Windows
+  evidential limitation, and the test refactor that clears the CodeScene
+  duplication and string-argument findings.
