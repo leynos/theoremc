@@ -14,8 +14,8 @@ use std::{
 use pretty_assertions::assert_eq;
 
 use crate::{
-    CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec, ProcessExit,
-    StreamLimit, SystemCommandRunner,
+    CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec, OverflowPolicy,
+    ProcessExit, StreamLimit, SystemCommandRunner,
 };
 
 /// The largest acceptable wall-clock time for a bounded run.
@@ -262,4 +262,33 @@ fn an_unrepresentable_deadline_is_rejected_before_spawning() {
         ),
         "the deadline must be rejected before the child starts: {error:?}"
     );
+}
+
+#[test]
+fn a_malformed_bookend_pair_cannot_exceed_its_reported_bound() {
+    // The fields are public inside the crate, so a caller can bypass
+    // `bookend`'s clamping. The reader must still retain no more than the
+    // reported bound.
+    let spec = shell("yes out | head -c 100", Duration::from_secs(10)).with_stdout(StreamLimit {
+        bytes: 2,
+        policy: OverflowPolicy::Bookend {
+            head_bytes: 20_000_000,
+        },
+    });
+
+    let output = run(&spec).expect("the malformed-bound script must succeed");
+
+    assert_eq!(
+        output.stdout.bytes_seen, 100,
+        "every produced byte must still be counted"
+    );
+    assert_eq!(
+        output.stdout.bytes_retained, 2,
+        "a malformed pair must not exceed the reported bound"
+    );
+    assert_eq!(
+        output.stdout.bytes, b"ou",
+        "the clamped head keeps the first reported bytes"
+    );
+    assert!(output.stdout.truncated, "the stream exceeds its bound");
 }

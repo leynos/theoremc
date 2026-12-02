@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/backend/error_tests.rs
+expression: "BackendError::UnsupportedHost\n{ host: HostTarget::new(\"arm64-macos\"), }.to_string()"
+---
+the backend does not support host arm64-macos

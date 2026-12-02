@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/backend/error_tests.rs
+expression: "BackendError::Unsupported { capability: Capability::Replay, }.to_string()"
+---
+the backend does not support Replay

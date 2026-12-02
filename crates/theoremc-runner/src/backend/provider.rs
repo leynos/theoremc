@@ -25,6 +25,8 @@ pub trait BackendProvider: Send + Sync {
         let mut capabilities = self.descriptor().capabilities.clone();
         if self.replay().is_some() {
             capabilities.insert(Capability::Replay);
+        } else {
+            capabilities.remove(Capability::Replay);
         }
         capabilities
     }

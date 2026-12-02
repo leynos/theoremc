@@ -74,7 +74,10 @@ impl EnvironmentSnapshot {
         search
             .split(separator)
             .filter(|directory| !directory.is_empty())
-            .map(|directory| Utf8PathBuf::from(directory).join(program))
+            .filter_map(|directory| {
+                let candidate = Utf8PathBuf::from(directory).join(program);
+                candidate.is_absolute().then_some(candidate)
+            })
             .collect()
     }
 }

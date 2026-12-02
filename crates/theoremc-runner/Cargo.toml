@@ -36,6 +36,10 @@ name = "runner_contract"
 required-features = ["test-support"]
 
 [[test]]
+name = "scripted_runner_contract"
+required-features = ["test-support"]
+
+[[test]]
 name = "backend_provider_contract_bdd"
 required-features = ["test-support"]
 

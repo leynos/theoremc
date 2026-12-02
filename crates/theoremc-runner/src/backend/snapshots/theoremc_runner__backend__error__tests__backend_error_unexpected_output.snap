@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/backend/error_tests.rs
+expression: "BackendError::UnexpectedOutput\n{ reason: OutputReason::Unrecognized, }.to_string()"
+---
+the backend output is unexpected: Unrecognized

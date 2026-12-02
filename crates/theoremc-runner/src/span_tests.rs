@@ -27,21 +27,21 @@ use crate::{CommandRequest, CommandRunner, CommandSpec, SystemCommandRunner};
 
 /// One recorded span's name and fields.
 #[derive(Debug, Clone, Default)]
-struct Recorded {
+pub(crate) struct Recorded {
     id: u64,
-    name: String,
-    fields: BTreeMap<String, String>,
+    pub(crate) name: String,
+    pub(crate) fields: BTreeMap<String, String>,
 }
 
 /// A layer that records every new span.
 #[derive(Clone, Default)]
-struct RecordingLayer {
+pub(crate) struct RecordingLayer {
     spans: Arc<Mutex<Vec<Recorded>>>,
 }
 
 impl RecordingLayer {
     /// Take the recorded spans.
-    fn take(&self) -> Vec<Recorded> {
+    pub(crate) fn take(&self) -> Vec<Recorded> {
         let mut spans = self
             .spans
             .lock()
