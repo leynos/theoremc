@@ -29,6 +29,8 @@
 //! ```
 
 pub mod backend;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 
 mod binding_kernel;
 mod cancel;

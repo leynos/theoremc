@@ -49,7 +49,7 @@ pub enum InvalidRequestReason {
 #[non_exhaustive]
 pub enum OutputReason {
     /// The output does not match the provider's protocol.
-    Unrecognised,
+    Unrecognized,
     /// A requested target has no verdict.
     MissingVerdict,
 }

@@ -100,12 +100,23 @@ impl HostTarget {
     /// ```
     #[must_use]
     pub fn current() -> Self {
-        let architecture = match std::env::consts::ARCH {
-            "x86_64" => "x86",
-            "aarch64" => "arm64",
-            other => other,
+        let architecture = if cfg!(target_arch = "x86_64") {
+            "x86"
+        } else if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "unknown"
         };
-        Self::new(format!("{architecture}-{}", std::env::consts::OS))
+        let operating_system = if cfg!(target_os = "linux") {
+            "linux"
+        } else if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else {
+            "unknown"
+        };
+        Self::new(format!("{architecture}-{operating_system}"))
     }
 }
 
