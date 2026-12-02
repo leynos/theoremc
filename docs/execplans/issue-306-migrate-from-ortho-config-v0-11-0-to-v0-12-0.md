@@ -164,7 +164,12 @@ behaviour through the application's real derived loader.
 - [x] (2026-12-02) Obtained two local `coderabbit review --agent` passes and
   cleared every finding: four local documentation fixes, two import-contract
   dispositions, and two follow-up fixes. The hosted pre-merge warnings drove
-  added property tests, an n+1 migration section, and this progress update.
+  added property tests, an n+1 migration section, and this progress update. The
+  first pass reviewed the cumulative diff `06b7648..bda11f0`; the confirmation
+  pass reviewed `06b7648..2707d69`. Both used the explicit PR base commit and
+  `--committed`, so each scope contains every milestone commit and is a
+  superset of each milestone diff. Separate per-milestone reviews were not run
+  because the CLI rate limit fell to 0 of 10 included reviews.
 - [x] (2026-12-02) Closed the assessment follow-ups: the `--config` and
   `THEOREMC_CONFIG_PATH` fail-closed cases in
   `crates/cargo-theorem/tests/entry_points.rs`; the 64-file load and unread
@@ -253,6 +258,12 @@ behaviour through the application's real derived loader.
   final branch diff and pull request are unchanged, and the dependency
   manifests remain on 0.11.0 until the next milestone. Date/Author: 2026-12-02,
   implementing agent.
+- D8. Decision: record CodeRabbit review coverage as cumulative branch diffs
+  rather than separate per-milestone reviews. Rationale: the CLI rate limit
+  fell to 0 of 10 included reviews after the first attempt, and each completed
+  pass reviewed every committed change since the explicit base `06b7648`, which
+  is a superset of every milestone diff. The reviewed heads are recorded in
+  Progress. Date/Author: 2026-12-02, implementing agent.
 
 ## Outcomes & retrospective
 
