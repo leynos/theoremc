@@ -7,7 +7,7 @@
 use crate::{
     BindingFault, CancellationSignal, CommandError, CommandRequest, CommandRunner, CommandSpec,
     DeliveryMode, ProtectedInputChannel, ProtectedInputDeclaration, ProtectedInputName,
-    ProtectedInputRef, ProtectedValue, SystemCommandRunner,
+    ProtectedInputRef, ProtectedValue, SystemCommandRunner, ValidatedRequest,
 };
 
 /// Build one declaration under the standard-input delivery mode.
@@ -42,15 +42,21 @@ fn build_channel(values: &[(u64, &[u8])]) -> ProtectedInputChannel {
     channel
 }
 
+/// Validate a request against its channel.
+fn rejection<'a>(
+    spec: &'a CommandSpec,
+    channel: &'a ProtectedInputChannel,
+) -> Result<ValidatedRequest<'a>, CommandError> {
+    CommandRequest::new(spec).with_inputs(channel).validate()
+}
+
 #[test]
 fn a_missing_declared_input_is_rejected() {
     let spec = spec_declaring(&[("token", 1)]);
     let channel = build_channel(&[]);
-    let request = CommandRequest::new(&spec).with_inputs(&channel);
-
     assert!(
         matches!(
-            request.validate(),
+            rejection(&spec, &channel),
             Err(CommandError::ProtectedInput(BindingFault::Missing { name }))
                 if name.as_str() == "token"
         ),
@@ -62,11 +68,9 @@ fn a_missing_declared_input_is_rejected() {
 fn an_extra_channel_value_is_rejected() {
     let spec = spec_declaring(&[]);
     let channel = build_channel(&[(1, b"secret")]);
-    let request = CommandRequest::new(&spec).with_inputs(&channel);
-
     assert!(
         matches!(
-            request.validate(),
+            rejection(&spec, &channel),
             Err(CommandError::ProtectedInput(BindingFault::Extra {
                 position: 0
             }))
@@ -79,11 +83,9 @@ fn an_extra_channel_value_is_rejected() {
 fn a_second_standard_input_declaration_is_rejected() {
     let spec = spec_declaring(&[("token", 1), ("other", 2)]);
     let channel = build_channel(&[(1, b"one"), (2, b"two")]);
-    let request = CommandRequest::new(&spec).with_inputs(&channel);
-
     assert!(
         matches!(
-            request.validate(),
+            rejection(&spec, &channel),
             Err(CommandError::UnsupportedDelivery { name }) if name.as_str() == "other"
         ),
         "only one declaration may request standard input"
@@ -112,11 +114,9 @@ fn delivery_modes_are_checked_before_binding() {
     // consulted, so the delivery fault precedes any binding fault.
     let spec = spec_declaring(&[("token", 1), ("other", 1)]);
     let channel = build_channel(&[]);
-    let request = CommandRequest::new(&spec).with_inputs(&channel);
-
     assert!(
         matches!(
-            request.validate(),
+            rejection(&spec, &channel),
             Err(CommandError::UnsupportedDelivery { name }) if name.as_str() == "other"
         ),
         "the delivery fault must precede the binding fault"

@@ -55,7 +55,7 @@ const MIRROR_BINDING: Source = Source {
     )),
 };
 
-const KERNELS: [Kernel; 12] = [
+const KERNELS: [Kernel; 13] = [
     Kernel {
         name: "capture_push",
         production: PRODUCTION_CAPTURE,
@@ -83,6 +83,11 @@ const KERNELS: [Kernel; 12] = [
     },
     Kernel {
         name: "protected_key_at",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING,
+    },
+    Kernel {
+        name: "protected_position_of",
         production: PRODUCTION_BINDING,
         mirror: MIRROR_BINDING,
     },
