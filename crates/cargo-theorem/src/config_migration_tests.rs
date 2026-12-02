@@ -103,7 +103,9 @@ proptest! {
     #[test]
     fn generated_chains_within_the_limit_load(files in 1usize..=64) {
         if let Err(error) = assert_chain_loads(files) {
-            prop_assert!(false, "chain property failed: {error}");
+            return Err(TestCaseError::fail(format!(
+                "chain property failed: {error}"
+            )));
         }
     }
 
@@ -111,7 +113,9 @@ proptest! {
     #[test]
     fn generated_chains_beyond_the_limit_fail(files in 65usize..=80) {
         if let Err(error) = assert_chain_fails(files) {
-            prop_assert!(false, "chain property failed: {error}");
+            return Err(TestCaseError::fail(format!(
+                "chain property failed: {error}"
+            )));
         }
     }
 
@@ -121,7 +125,9 @@ proptest! {
         values in proptest::collection::btree_map("[a-z]{1,6}", 0u64..1_000, 1..6)
     ) {
         if let Err(error) = assert_siblings_merge(&values) {
-            prop_assert!(false, "sibling property failed: {error}");
+            return Err(TestCaseError::fail(format!(
+                "sibling property failed: {error}"
+            )));
         }
     }
 
@@ -183,7 +189,9 @@ proptest! {
             .with_current_dir(directory.path())
             .with_var("THEOREMC_CONFIG_PATH", selector.as_str());
         if load(&["cargo-theorem"], environment).is_ok() {
-            prop_assert!(false, "missing selector {selector} must not fall back");
+            return Err(TestCaseError::fail(format!(
+                "missing selector {selector} must not fall back"
+            )));
         }
     }
 }
@@ -257,8 +265,8 @@ fn invalid_explicit_selector_fails_despite_a_valid_project_file() -> Result<()> 
         anyhow::bail!("an unusable explicit selector must not fall back");
     };
     ensure!(
-        !error.to_string().is_empty(),
-        "the selector failure must carry a diagnostic"
+        error.to_string().contains("missing.toml"),
+        "the selector failure must name the missing path: {error}"
     );
     Ok(())
 }
@@ -266,26 +274,7 @@ fn invalid_explicit_selector_fails_despite_a_valid_project_file() -> Result<()> 
 /// An `extends` chain longer than 64 files must be rejected.
 #[test]
 fn extends_chain_beyond_the_limit_is_rejected() -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let file_count = 65;
-    for index in 0..file_count {
-        let contents = if index + 1 == file_count {
-            String::from("color = \"always\"\n")
-        } else {
-            format!("extends = \"{}.toml\"\n", index + 1)
-        };
-        write_file(&directory, &format!("{index}.toml"), &contents)?;
-    }
-    let path = directory.path().join("0.toml");
-    let environment = MapEnv::new().with_var("THEOREMC_CONFIG_PATH", path.as_path());
-    let Err(error) = load(&["cargo-theorem"], environment) else {
-        anyhow::bail!("an over-depth extends chain must fail");
-    };
-    ensure!(
-        error.to_string().contains("maximum depth of 64 files"),
-        "unexpected extends depth diagnostic: {error}"
-    );
-    Ok(())
+    assert_chain_fails(65)
 }
 
 /// A chain of exactly 64 files is within the limit and must load.

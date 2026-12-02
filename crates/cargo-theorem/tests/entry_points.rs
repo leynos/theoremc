@@ -104,11 +104,12 @@ fn assert_explicit_selector_fails(
 
 #[test]
 fn unusable_explicit_selectors_fail_despite_a_valid_project_file() -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    assert_explicit_selector_fails(&directory, |command| {
+    let environment_directory = tempfile::tempdir()?;
+    assert_explicit_selector_fails(&environment_directory, |command| {
         command.env("THEOREMC_CONFIG_PATH", "missing.toml");
     })?;
-    assert_explicit_selector_fails(&directory, |command| {
+    let option_directory = tempfile::tempdir()?;
+    assert_explicit_selector_fails(&option_directory, |command| {
         command.args(["--config", "missing.toml"]);
     })
 }
