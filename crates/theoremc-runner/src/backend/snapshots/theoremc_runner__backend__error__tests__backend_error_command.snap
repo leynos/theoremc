@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/backend/error_tests.rs
+expression: "BackendError::Command(Box::new(CommandError::CancelledBeforeStart)).to_string()"
+---
+the command runner failed: the request was cancelled before it started

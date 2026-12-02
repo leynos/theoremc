@@ -3,7 +3,7 @@
 use rstest::rstest;
 
 use super::{BackendError, InvalidRequestReason, RunPlan, validate_run_plan};
-use crate::CommandSpec;
+use crate::{CommandSpec, OverflowPolicy, StreamLimit};
 
 /// Build a run plan over one command.
 fn plan(spec: CommandSpec) -> RunPlan {
@@ -26,7 +26,14 @@ fn an_absolute_utf8_command_passes() {
 )]
 #[case::over_the_ceiling(
     CommandSpec::new("/opt/fake/bin/fake", ["--version"], "/tmp")
-        .with_stderr(crate::StreamLimit::truncate(crate::MAX_RETAINED_BYTES + 1)),
+        .with_stderr(StreamLimit::truncate(crate::MAX_RETAINED_BYTES + 1)),
+    InvalidRequestReason::LimitExceeded
+)]
+#[case::malformed_bookend_pair(
+    CommandSpec::new("/opt/fake/bin/fake", ["--version"], "/tmp").with_stdout(StreamLimit {
+        bytes: 4,
+        policy: OverflowPolicy::Bookend { head_bytes: 8 },
+    }),
     InvalidRequestReason::LimitExceeded
 )]
 fn invalid_commands_are_rejected(#[case] spec: CommandSpec, #[case] reason: InvalidRequestReason) {

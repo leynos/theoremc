@@ -14,6 +14,7 @@ use proptest::{
 };
 
 use crate::StreamLimit;
+use crate::capture::CaptureAccount;
 
 use super::read_stream;
 
@@ -173,4 +174,61 @@ fn bookend_accounting_matches_the_concatenated_stream() {
         tally.far_over > 0,
         "the run must exercise streams far over their limit"
     );
+}
+
+/// The retained ends a concatenated stream must have.
+fn expected_ends(data: &[u8], head_bytes: usize, tail_bytes: usize) -> (Vec<u8>, Vec<u8>) {
+    let head_count = data.len().min(head_bytes);
+    let tail_count = data.len().saturating_sub(head_bytes).min(tail_bytes);
+    let head = data
+        .get(..head_count)
+        .expect("the head prefix is in range")
+        .to_vec();
+    let tail = data
+        .get(data.len() - tail_count..)
+        .expect("the tail suffix is in range")
+        .to_vec();
+    (head, tail)
+}
+
+#[test]
+fn chunked_pushes_match_the_concatenated_stream() {
+    // The reader flattens whatever its pipe hands it, so this property drives
+    // the generated chunk sequence straight into `push`, where each call is a
+    // distinct capture-account transition.
+    let strategy = (
+        proptest::collection::vec(proptest::collection::vec(any::<u8>(), 0..6), 0..7),
+        0usize..7,
+        0usize..7,
+    );
+    let config = ProptestConfig {
+        cases: 512,
+        max_shrink_iters: 64,
+        ..ProptestConfig::default()
+    };
+    let mut runner = TestRunner::new(config);
+
+    runner
+        .run(&strategy, |(chunks, head_bytes, tail_bytes)| {
+            let data: Vec<u8> = chunks.iter().flatten().copied().collect();
+            let limit = StreamLimit::bookend(head_bytes, tail_bytes);
+            let (head_limit, tail_limit) = limit.retention();
+            let mut account = CaptureAccount::new(head_limit, tail_limit);
+            for chunk in &chunks {
+                account.push(chunk);
+            }
+            let seen = account.seen();
+            let (head, tail) = account.finish();
+            let (expected_head, expected_tail) = expected_ends(&data, head_limit, tail_limit);
+
+            prop_assert_eq!(
+                seen,
+                u64::try_from(data.len()).expect("fits"),
+                "each push must account for its whole chunk"
+            );
+            prop_assert_eq!(head, expected_head, "the head must be the stream prefix");
+            prop_assert_eq!(tail, expected_tail, "the tail must be the stream suffix");
+            Ok(())
+        })
+        .expect("every generated chunk sequence must hold");
 }

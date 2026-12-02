@@ -10,16 +10,19 @@ use camino::Utf8PathBuf;
 
 use super::fake_protocol::{parse_outcomes, run_arguments};
 use crate::backend::{
-    BackendDescriptor, BackendError, BackendExecution, BackendId, BackendLifecycle,
-    BackendProvider, BackendReplay, BackendRunRequest, BackendRunResult, BackendVersion,
-    Capability, CapabilitySet, DiscoveryRequest, DownloadLimits, EnvironmentSnapshot,
-    ExpectedArtefact, HealthProbe, HealthReport, HealthStatus, HostTarget, InstallPlan,
-    InstallRequest, InstallStep, Installation, NotInstalledReason, OutputReason, PlanningContext,
-    PreparationPolicy, PreparationRequest, ProbeContext, ReleaseArtefact, ReleaseSource,
-    ReplayRequest, ReplayResult, RequiredToolchain, ResolvedRelease, RunPlan, Sha256Digest,
-    ToolchainName, VersionRequest,
+    BackendArgument, BackendDescriptor, BackendError, BackendExecution, BackendId,
+    BackendLifecycle, BackendProvider, BackendReplay, BackendRunRequest, BackendRunResult,
+    BackendVersion, Capability, CapabilitySet, DiscoveryRequest, DownloadLimits,
+    EnvironmentSnapshot, ExpectedArtefact, HealthProbe, HealthReport, HealthStatus, HostTarget,
+    InstallPlan, InstallRequest, InstallStep, Installation, NotInstalledReason, OutputReason,
+    PlanningContext, PreparationPolicy, PreparationRequest, ProbeContext, ReleaseArtefact,
+    ReleaseSource, ReplayRequest, ReplayResult, RequiredToolchain, ResolvedRelease, RunPlan,
+    Sha256Digest, ToolchainName, VersionRequest,
 };
-use crate::{CommandError, CommandOutput, CommandRequest, CommandSpec, StreamLimit};
+use crate::{
+    CommandError, CommandOutput, CommandRequest, CommandSpec, DeliveryMode,
+    ProtectedInputDeclaration, StreamLimit,
+};
 
 /// The environment variable that selects the fake installation root.
 pub const FAKE_HOME: &str = "FAKE_HOME";
@@ -117,10 +120,11 @@ impl FakeBackend {
 
     /// Run one probe and return its output.
     fn probe(probe: &ProbeContext<'_>, spec: &CommandSpec) -> Result<CommandOutput, BackendError> {
-        probe
-            .runner
-            .run(&CommandRequest::new(spec))
-            .map_err(map_command_error)
+        let mut request = CommandRequest::new(spec);
+        if let Some(cancellation) = probe.cancellation {
+            request = request.with_cancellation(cancellation);
+        }
+        probe.runner.run(&request).map_err(map_command_error)
     }
 
     /// Return the installation one successful probe describes.
@@ -297,7 +301,7 @@ impl BackendExecution for FakeBackend {
     ) -> Result<RunPlan, BackendError> {
         let args = run_arguments(request);
         let home = self.home();
-        let command = CommandSpec::new(
+        let mut command = CommandSpec::new(
             installation.program.clone().into_std_path_buf(),
             args,
             planning.workspace_root.as_std_path().to_path_buf(),
@@ -305,6 +309,15 @@ impl BackendExecution for FakeBackend {
         .with_stdout(StreamLimit::backend_default())
         .with_stderr(StreamLimit::backend_default())
         .with_env([(FAKE_HOME, home.as_str()), ("FAKE_MODE", "run")]);
+        for argument in &request.arguments {
+            if let BackendArgument::ProtectedSecret { name, input_ref } = argument {
+                command = command.with_protected_input(ProtectedInputDeclaration::new(
+                    name.clone(),
+                    *input_ref,
+                    DeliveryMode::Stdin,
+                ));
+            }
+        }
         let plan = RunPlan::new(command)
             .with_artefact(ExpectedArtefact::new("verdict.txt", "the fake verdict"));
         crate::backend::validate_run_plan(&plan)?;
@@ -349,3 +362,7 @@ impl BackendReplay for FakeBackend {
         Ok(ReplayResult::new(vec![request.artefact.clone()]))
     }
 }
+
+#[cfg(test)]
+#[path = "fake_backend_tests.rs"]
+mod tests;

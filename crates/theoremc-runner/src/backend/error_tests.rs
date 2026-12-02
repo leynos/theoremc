@@ -95,3 +95,46 @@ fn a_wrapped_command_failure_reports_its_telemetry_outcome(
         "the wrapped failure's outcome name must stay stable: {error:?}"
     );
 }
+
+#[test]
+fn backend_error_displays_are_stable() {
+    insta::assert_snapshot!(
+        "backend_error_unsupported",
+        BackendError::Unsupported {
+            capability: Capability::Replay,
+        }
+        .to_string()
+    );
+    insta::assert_snapshot!(
+        "backend_error_not_installed",
+        BackendError::NotInstalled {
+            reason: NotInstalledReason::MissingProgram,
+        }
+        .to_string()
+    );
+    insta::assert_snapshot!(
+        "backend_error_invalid_request",
+        BackendError::InvalidRequest {
+            reason: InvalidRequestReason::RelativeProgram,
+        }
+        .to_string()
+    );
+    insta::assert_snapshot!(
+        "backend_error_unsupported_host",
+        BackendError::UnsupportedHost {
+            host: HostTarget::new("arm64-macos"),
+        }
+        .to_string()
+    );
+    insta::assert_snapshot!(
+        "backend_error_unexpected_output",
+        BackendError::UnexpectedOutput {
+            reason: OutputReason::Unrecognized,
+        }
+        .to_string()
+    );
+    insta::assert_snapshot!(
+        "backend_error_command",
+        BackendError::Command(Box::new(CommandError::CancelledBeforeStart)).to_string()
+    );
+}

@@ -55,6 +55,11 @@ impl CapabilitySet {
         self.capabilities.insert(capability);
     }
 
+    /// Remove one capability.
+    pub fn remove(&mut self, capability: Capability) {
+        self.capabilities.remove(&capability);
+    }
+
     /// Return whether the set contains a capability.
     #[must_use]
     pub fn contains(&self, capability: Capability) -> bool {

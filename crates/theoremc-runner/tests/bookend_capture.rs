@@ -116,3 +116,87 @@ fn bookend_capture_keeps_a_stream_that_fits_whole() {
     assert_eq!(output.stderr.bytes, b"ERR", "stderr is retained whole");
     assert!(!output.stderr.truncated, "a short stderr is not truncated");
 }
+
+#[test]
+fn an_over_long_stdout_keeps_its_ends_while_stderr_fits_whole() {
+    let spec = shell(concat!(
+        "printf 'OUT-HEAD'; yes out | head -c 4080; printf 'OUT-TAIL'; ",
+        "printf 'ERR-SHORT' >&2",
+    ))
+    .with_stdout(StreamLimit::bookend(16, 16))
+    .with_stderr(StreamLimit::bookend(16, 16));
+
+    let output = SystemCommandRunner
+        .run(&CommandRequest::new(&spec))
+        .expect("the asymmetric script must succeed");
+
+    assert_eq!(
+        output.stdout.bytes_seen, 4096,
+        "stdout is the stream that overflows"
+    );
+    assert!(output.stdout.truncated, "stdout must be truncated");
+    assert_eq!(output.stdout.bytes_retained, 32, "stdout keeps both ends");
+    assert!(
+        output.stdout.head().starts_with(b"OUT-HEAD"),
+        "stdout keeps its head marker"
+    );
+    assert!(
+        output.stdout.tail().ends_with(b"OUT-TAIL"),
+        "stdout keeps its tail marker"
+    );
+    assert_eq!(
+        output.stderr.bytes, b"ERR-SHORT",
+        "a short stderr is retained whole"
+    );
+    assert_eq!(
+        output.stderr.bytes_seen, 9,
+        "a short stderr counts only its bytes"
+    );
+    assert!(!output.stderr.truncated, "a short stderr is not truncated");
+    assert!(
+        output.stderr.tail().is_empty(),
+        "a short stderr is entirely head"
+    );
+}
+
+#[test]
+fn an_over_long_stderr_keeps_its_ends_while_stdout_fits_whole() {
+    let spec = shell(concat!(
+        "printf 'OUT-SHORT'; ",
+        "printf 'ERR-HEAD' >&2; yes err | head -c 4080 >&2; printf 'ERR-TAIL' >&2",
+    ))
+    .with_stdout(StreamLimit::bookend(16, 16))
+    .with_stderr(StreamLimit::bookend(16, 16));
+
+    let output = SystemCommandRunner
+        .run(&CommandRequest::new(&spec))
+        .expect("the asymmetric script must succeed");
+
+    assert_eq!(
+        output.stderr.bytes_seen, 4096,
+        "stderr is the stream that overflows"
+    );
+    assert!(output.stderr.truncated, "stderr must be truncated");
+    assert_eq!(output.stderr.bytes_retained, 32, "stderr keeps both ends");
+    assert!(
+        output.stderr.head().starts_with(b"ERR-HEAD"),
+        "stderr keeps its head marker"
+    );
+    assert!(
+        output.stderr.tail().ends_with(b"ERR-TAIL"),
+        "stderr keeps its tail marker"
+    );
+    assert_eq!(
+        output.stdout.bytes, b"OUT-SHORT",
+        "a short stdout is retained whole"
+    );
+    assert_eq!(
+        output.stdout.bytes_seen, 9,
+        "a short stdout counts only its bytes"
+    );
+    assert!(!output.stdout.truncated, "a short stdout is not truncated");
+    assert!(
+        output.stdout.tail().is_empty(),
+        "a short stdout is entirely head"
+    );
+}

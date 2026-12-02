@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/backend/error_tests.rs
+expression: "BackendError::NotInstalled\n{ reason: NotInstalledReason::MissingProgram, }.to_string()"
+---
+the backend is not installed: MissingProgram

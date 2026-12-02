@@ -85,6 +85,17 @@ fn parent_directory_entries_are_not_normalized() {
 }
 
 #[test]
+fn relative_path_entries_yield_no_candidates() {
+    let environment = EnvironmentSnapshot::from_pairs([("PATH", "bin:./tools:/usr/bin")]);
+    let candidates = environment.program_candidates("fake");
+    assert_eq!(
+        candidates,
+        vec![Utf8PathBuf::from("/usr/bin/fake")],
+        "only absolute PATH entries may name a program candidate"
+    );
+}
+
+#[test]
 fn a_probe_context_exposes_the_attached_cancellation_signal() {
     let environment = EnvironmentSnapshot::default();
     let sources = ReleaseSourcePolicy::https_only();

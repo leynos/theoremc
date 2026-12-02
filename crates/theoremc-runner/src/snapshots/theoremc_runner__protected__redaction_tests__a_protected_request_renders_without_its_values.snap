@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/redaction_tests.rs
+expression: "format!(\"{request:?}\")"
+---
+CommandRequest { spec: CommandSpec { program: "true", argv: [], current_dir: "/tmp", env: [], stdout: StreamLimit { bytes: 16777216, policy: Fail }, stderr: StreamLimit { bytes: 65536, policy: Truncate }, deadline: 30s, protected_inputs: [ProtectedInputDeclaration { name: ProtectedInputName("token"), input_ref: ProtectedInputRef(1), delivery: Stdin }] }, inputs: Some(ProtectedInputChannel { inputs: 1 }), cancellation: None }

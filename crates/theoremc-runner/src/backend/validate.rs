@@ -30,6 +30,9 @@ pub enum ProviderContractError {
     /// Replay is offered without suite execution.
     #[error("the provider offers replay without declaring suite execution")]
     UndeclaredReplay,
+    /// Replay is declared but no replay object is offered.
+    #[error("the provider declares replay but offers no replay object")]
+    MissingReplay,
 }
 
 /// Check that a provider's declared capabilities match its objects.
@@ -73,6 +76,9 @@ fn check_replay_declared(
     declared: &super::descriptor::CapabilitySet,
     has_replay: bool,
 ) -> Result<(), ProviderContractError> {
+    if declared.contains(Capability::Replay) && !has_replay {
+        return Err(ProviderContractError::MissingReplay);
+    }
     if has_replay && !declared.contains(Capability::SuiteExecution) {
         return Err(ProviderContractError::UndeclaredReplay);
     }
@@ -103,6 +109,11 @@ pub(crate) fn validate_command_spec(spec: &CommandSpec) -> Result<(), BackendErr
     }
     for limit in [spec.stdout, spec.stderr] {
         if limit.bytes > MAX_RETAINED_BYTES {
+            return Err(invalid(InvalidRequestReason::LimitExceeded));
+        }
+        if let crate::OverflowPolicy::Bookend { head_bytes } = limit.policy
+            && head_bytes > limit.bytes
+        {
             return Err(invalid(InvalidRequestReason::LimitExceeded));
         }
     }

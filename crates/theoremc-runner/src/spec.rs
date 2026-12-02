@@ -163,7 +163,14 @@ impl StreamLimit {
             OverflowPolicy::Fail => (self.bytes, 0),
             OverflowPolicy::Truncate => (0, self.bytes),
             OverflowPolicy::Bookend { head_bytes } => {
-                (head_bytes, self.bytes.saturating_sub(head_bytes))
+                // The reported bound wins over a malformed policy pair, so the
+                // retained bytes can never exceed `bytes`.
+                let head = if head_bytes > self.bytes {
+                    self.bytes
+                } else {
+                    head_bytes
+                };
+                (head, self.bytes - head)
             }
         }
     }

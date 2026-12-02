@@ -217,3 +217,26 @@ fn replay_is_derived_into_the_capability_set() {
         "a suite provider with replay is valid"
     );
 }
+
+#[test]
+fn a_declared_replay_without_an_object_is_rejected() {
+    let provider = provider(
+        &[Capability::SuiteExecution, Capability::Replay],
+        true,
+        false,
+    );
+    assert_eq!(
+        validate_provider(&provider),
+        Err(ProviderContractError::MissingReplay),
+        "a declared Replay capability must have a replay object"
+    );
+}
+
+#[test]
+fn a_missing_replay_object_is_not_reported_as_a_capability() {
+    let provider = provider(&[Capability::SuiteExecution], true, false);
+    assert!(
+        !provider.capabilities().contains(Capability::Replay),
+        "the capability set must not invent Replay"
+    );
+}

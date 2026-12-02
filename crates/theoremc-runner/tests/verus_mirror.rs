@@ -39,6 +39,14 @@ const MIRROR_CAPTURE: Source = Source {
     )),
 };
 
+const MIRROR_CAPTURE_TAIL: Source = Source {
+    label: "verus/capture_accounting/tail.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../verus/capture_accounting/tail.rs"
+    )),
+};
+
 const PRODUCTION_BINDING: Source = Source {
     label: "crates/theoremc-runner/src/binding_kernel.rs",
     text: include_str!(concat!(
@@ -52,6 +60,14 @@ const MIRROR_BINDING: Source = Source {
     text: include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../verus/protected_binding.rs"
+    )),
+};
+
+const MIRROR_BINDING_SCAN: Source = Source {
+    label: "verus/protected_binding/scan.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../verus/protected_binding/scan.rs"
     )),
 };
 
@@ -69,12 +85,12 @@ const KERNELS: [Kernel; 13] = [
     Kernel {
         name: "capture_copy_range",
         production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
+        mirror: MIRROR_CAPTURE_TAIL,
     },
     Kernel {
         name: "capture_ordered_tail",
         production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
+        mirror: MIRROR_CAPTURE_TAIL,
     },
     Kernel {
         name: "capture_next_tail_start",
@@ -84,27 +100,27 @@ const KERNELS: [Kernel; 13] = [
     Kernel {
         name: "protected_key_at",
         production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
     },
     Kernel {
         name: "protected_position_of",
         production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
     },
     Kernel {
         name: "protected_find_key",
         production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
     },
     Kernel {
         name: "protected_contains_key",
         production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
     },
     Kernel {
         name: "protected_find_duplicate",
         production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
     },
     Kernel {
         name: "protected_bind_each",
