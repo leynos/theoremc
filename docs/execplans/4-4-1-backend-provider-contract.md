@@ -361,7 +361,18 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   - [x] (2026-12-02) Focused validation: 54 runner tests, 231 `cargo-theorem`
     tests, 38 + 72 doctests, and workspace Clippy all pass.
 - [ ] `EP-H1` JSON stream-isolation regression test, committed with 4.2.4.
-- [ ] `EP-M3` provider traits, contexts, and provider validation.
+- [x] `EP-M3` provider traits, contexts, and provider validation.
+  - [x] (2026-12-02) `src/backend/` now holds the identity, descriptor,
+    context, release, install, health, outcome, lifecycle, execution, replay,
+    provider, validate, and error modules; every normative type and trait is
+    exported from `theoremc_runner::backend`.
+  - [x] (2026-12-02) `validate_provider`, `validate_run_plan`,
+    `InstallPlan::validate`, and `interpret_runner_failure` are implemented.
+    Install, run, and download validation rejects relative or non-UTF-8
+    programs, non-UTF-8 arguments, unsafe install paths, disallowed release
+    sources, invalid digests, and out-of-bounds download or stream limits.
+  - [x] (2026-12-02) Focused validation: 92 runner tests and 66 runner
+    doctests pass; workspace Clippy is clean.
 - [ ] `EP-M4` scripted runner, fake provider, runner-contract suite, and the
   success scenario (end of PR B; roadmap criterion met).
 - [ ] `EP-M5` moved to roadmap 4.4.2 (`D29`).

@@ -28,6 +28,8 @@
 //! assert_eq!(spec.deadline, Duration::from_secs(30));
 //! ```
 
+pub mod backend;
+
 mod binding_kernel;
 mod cancel;
 mod capture;

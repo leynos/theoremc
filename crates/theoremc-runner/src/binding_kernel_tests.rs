@@ -128,7 +128,7 @@ fn binding_matches_the_oracle_over_every_small_case() {
             let actual = classify(bind_keys(&declared_refs, &supplied_refs));
             assert_eq!(
                 actual, expected,
-                "declared {declared:?}, supplied {supplied:?} mis-bound"
+                "declared {declared:?}, supplied {supplied:?} did not bind correctly"
             );
             match expected {
                 Expected::Bound(_) => tally.bound += 1,
