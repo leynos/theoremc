@@ -280,14 +280,16 @@ generated-output contracts are unchanged.
   scenarios ran under cargo-kani 0.67.0 and passed.
 - Reviews: CodeScene reports no issues in the branch delta, and hosted CI is
   green (`build-test` 8m16s at `bda11f0`, Kani, CodeScene, Gecko Security). The
-  local `coderabbit review --agent` completed on `bda11f0` with six minor
-  documentation findings. Four were fixed: the three local redirect pages now
-  expose the fragment targets the imported guide links to, and the explicit
-  selector wording now says a supplied selector must resolve. Two findings are
-  in the byte-for-byte imported `users-guide.md` and
-  `v0-12-0-migration-guide.md`; the import contract forbids editing those
-  files, and the application's own error handling already exits non-zero for
-  every configuration failure. A confirmation review runs on the fix commit.
+  first local `coderabbit review --agent` pass raised six minor documentation
+  findings. The three local redirect pages now expose every fragment target the
+  imported guide links to, and the explicit-selector wording now says a
+  supplied selector must resolve. The two findings in the byte-for-byte
+  imported guides are protected by the import contract and are absent from the
+  confirmation pass. That pass raised two further findings: the
+  `cmds.context.*` example was not runnable because `context` accepts no
+  command settings, and the recovery steps were tied to one worktree. Both are
+  fixed. The application itself exits non-zero for every configuration failure,
+  and the imported hashes are unchanged.
 - Size: 32 non-ExecPlan files, +189 net code lines, +2 net configuration
   lines, and +2,148 net documentation lines, all within the plan's tolerances.
 
@@ -634,16 +636,21 @@ and review to equilibrium before merging.
 
 ## Concrete steps
 
-Working directory for every command:
-`/home/leynos/.lody/repos/github---leynos---theoremc/worktrees/99bb2f9d-04bd-406b-8e1e-dde693073601`.
+Run every command from the repository checkout root.
 
 Documentation import:
 
 ```plaintext
-cp /tmp/ortho-config-v0.12.0-Amsvyb/users-guide.md \
-  docs/ortho-config/users-guide.md
-cp /tmp/ortho-config-v0.12.0-Amsvyb/v0-12-0-migration-guide.md \
-  docs/ortho-config/v0-12-0-migration-guide.md
+upstream=$(mktemp -d)
+git clone --quiet https://github.com/leynos/ortho-config.git "$upstream"
+git -C "$upstream" checkout --quiet \
+  00d273c3bf3fa0b8009195c67be354df907c4a41
+git -C "$upstream" show \
+  00d273c3bf3fa0b8009195c67be354df907c4a41:docs/users-guide.md \
+  > docs/ortho-config/users-guide.md
+git -C "$upstream" show \
+  00d273c3bf3fa0b8009195c67be354df907c4a41:docs/v0-12-0-migration-guide.md \
+  > docs/ortho-config/v0-12-0-migration-guide.md
 sha256sum docs/ortho-config/users-guide.md \
   docs/ortho-config/v0-12-0-migration-guide.md
 ```
@@ -817,3 +824,6 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
 - 2026-12-02: Recorded the completed CodeRabbit review and its dispositions,
   fixed the local redirect fragment targets and the explicit-selector wording,
   and stated the precise Windows applicability boundary.
+- 2026-12-02: Recorded the confirmation review, corrected the `cmds.context.*`
+  example against the actual command surface, and made the documentation-import
+  recovery steps portable.

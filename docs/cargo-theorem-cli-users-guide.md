@@ -567,10 +567,12 @@ built-in defaults
 
 An explicit command-line value outranks file and environment values even when
 it equals the built-in default; omit the flag to let a lower layer take effect.
-Nested environment variables with a shared parent deep-merge, so
-`THEOREMC_CMDS__CONTEXT__LEVEL` and `THEOREMC_CMDS__RUN__LEVEL` can be set
-together. Setting a parent key as a scalar while also setting a child key is a
-configuration error.
+Nested environment variables with a shared parent deep-merge into one
+namespace, and setting a parent key as a scalar while also setting a child key
+is a configuration error. No registered command accepts command settings yet:
+`context` defines only its `--json` flag, so `cmds.context.*` keys are rejected
+as unknown. The loader behaviour is covered by the migration tests and will
+apply as command settings are added.
 
 The selected subcommand receives only its relevant merged configuration.
 Configuration for `backend install` must not leak into `run`. OrthoConfig
