@@ -126,6 +126,12 @@
   v0.12.0](adrs/adr-0016-adopt-orthoconfig-v0-12-0.md)
   - Decision record for the 0.12.0 dependency upgrade, the fallible metadata
     bridge, and deferred optional capabilities.
+- [Architectural decision record (ADR) 0017: backend provider contract and
+  bookend
+  capture](adrs/adr-0017-backend-provider-contract-and-bookend-capture.md)
+  - Decision record for the provider traits and descriptor capabilities,
+    bookend capture, protected-input binding and request validation, the two
+    Verus kernels, and the approved roadmap 4.4.2 supersessions.
 
 ## Requests for comments
 

@@ -9,6 +9,11 @@ package-spec matching, fail-closed exclusions, and bounded usage diagnostics.
 Amended by ADR-0015 (2026-11-29): the runner's reaping guarantee is qualified
 by a bounded cleanup grace and a distinct cleanup failure.
 
+Amended by ADR-0017 (2026-12-02): the runner gains `CommandRequest`,
+protected-input declarations and validation, bookend capture, and the
+backend-provider contract; the 4.2.1 adapter's call sites migrate in the same
+change.
+
 ## Date
 
 2026-11-29.

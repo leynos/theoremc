@@ -507,7 +507,7 @@ outcome unblocks theorem execution in step 6.2 and the retirement of
 `rust-prover-tools`. This step may proceed in parallel with phase 5. See
 cargo-theorem-cli-design.md §12.
 
-- [ ] 4.4.1. Define a backend provider contract for discovery, release
+- [x] 4.4.1. Define a backend provider contract for discovery, release
   resolution, install planning, health checks, argument-vector execution,
   result parsing, and replay planning.
   - Requires 4.1.2.
@@ -525,7 +525,7 @@ cargo-theorem-cli-design.md §12.
   children in a cleared environment with absolute program paths.
   - Requires 4.4.1.
   - Supersedes the inherited-environment, `PATH`-lookup, and timed-out-error
-    guarantees of ADR-0014 and ADR-0015, as approved in ADR-0016, and migrates
+    guarantees of ADR-0014 and ADR-0015, as approved in ADR-0017, and migrates
     the 4.2.1 `cargo metadata` adapter in the same change.
   - See cargo-theorem-cli-design.md §§11.2, 12.1 and the 4.4.1 ExecPlan's
     carried-forward supervision scope.

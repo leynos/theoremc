@@ -1112,79 +1112,106 @@ explicit `--apply` workflow is separately designed.
 ### 12.1 Provider interface
 
 Backends implement narrow, library-owned capability interfaces rather than
-adding ad-hoc CLI branches:
+adding ad-hoc CLI branches. The delivered contract is
+[ADR-0017](adrs/adr-0017-backend-provider-contract-and-bookend-capture.md):
 
 ```rust
-pub trait BackendLifecycle {
-    fn descriptor(&self) -> BackendDescriptor;
-    fn discover(&self, context: &BackendContext) -> Result<Installation, BackendError>;
+pub trait BackendProvider: Send + Sync {
+    fn descriptor(&self) -> &BackendDescriptor;
+    fn lifecycle(&self) -> &dyn BackendLifecycle;
+    fn execution(&self) -> Option<&dyn BackendExecution>;
+    fn replay(&self) -> Option<&dyn BackendReplay>;
+    fn capabilities(&self) -> CapabilitySet;
+}
+
+pub trait BackendLifecycle: Send + Sync {
+    fn discover(&self, probe: &ProbeContext<'_>, request: &DiscoveryRequest)
+        -> Result<Installation, BackendError>;
     fn resolve(&self, request: &VersionRequest) -> Result<ResolvedRelease, BackendError>;
-    fn plan_install(&self, release: &ResolvedRelease) -> Result<InstallPlan, BackendError>;
-    fn check(&self, installation: &Installation) -> Result<CheckResult, BackendError>;
+    fn plan_install(&self, request: &InstallRequest<'_>) -> Result<InstallPlan, BackendError>;
+    fn check(&self, probe: &ProbeContext<'_>, installation: &Installation)
+        -> Result<HealthReport, BackendError>;
+    fn plan_preparation(&self, request: &PreparationRequest<'_>)
+        -> Result<InstallPlan, BackendError>;
 }
 
-pub trait BackendExecution {
-    fn plan_run(&self, request: &BackendRunRequest) -> Result<CommandSpec, BackendError>;
-    fn parse_run(&self, output: &CommandOutput) -> Result<BackendRunResult, BackendError>;
+pub trait BackendExecution: Send + Sync {
+    fn plan_run(&self, planning: &PlanningContext<'_>, installation: &Installation,
+                request: &BackendRunRequest) -> Result<RunPlan, BackendError>;
+    fn parse_run(&self, request: &BackendRunRequest, output: &CommandOutput)
+        -> Result<BackendRunResult, BackendError>;
 }
 
-pub trait BackendReplay {
-    fn plan_replay(&self, request: &ReplayRequest) -> Result<CommandSpec, BackendError>;
-}
-```
-
-These traits are illustrative rather than a frozen Rust API, but the separation
-is normative. Providers construct argument vectors, never shell command
-strings, and every operation that discovers, plans, executes, or parses remains
-fallible. The illustrative command boundary is:
-
-```rust
-pub struct CommandSpec {
-    pub program: PathBuf,
-    pub argv: Vec<PublicArgument>,
-    pub protected_inputs: Vec<ProtectedInputRef>,
-}
-
-pub trait CommandRunner {
-    fn run(
-        &self,
-        spec: &CommandSpec,
-        inputs: &ProtectedInputChannel,
-    ) -> Result<CommandOutput, CommandError>;
+pub trait BackendReplay: Send + Sync {
+    fn plan_replay(&self, planning: &PlanningContext<'_>, installation: &Installation,
+                   request: &ReplayRequest) -> Result<RunPlan, BackendError>;
+    fn parse_replay(&self, request: &ReplayRequest, output: &CommandOutput)
+        -> Result<ReplayResult, BackendError>;
 }
 ```
 
-Before creating a process, the runner resolves every entry in
-`CommandSpec::protected_inputs` through `ProtectedInputChannel`. Each
-`ProtectedSecret::input_ref` is represented by a `ProtectedInputRef`, and the
-channel must provide an exact one-to-one mapping: every declared secret has one
-matching input, and no input is unclaimed. Missing, extra, duplicate, or
-unsupported references are rejected before process creation, without starting a
-child or writing execution artefacts. The `input_ref` used for this binding
-remains an opaque, non-redeemable identifier at the command boundary; the
-channel, rather than a persisted run record, owns the protected value.
+The separation is normative: lifecycle concerns stay apart from execution and
+replay. `PlanningContext` is pure data (an injected `EnvironmentSnapshot`, the
+host target, the workspace root, and the `ReleaseSourcePolicy`), so planning
+methods are functions of their inputs and never spawn. `ProbeContext` adds the
+injected `CommandRunner` and an optional `CancellationSignal`, and only
+discovery and health checks receive it.
 
-`argv` is public-only. The injected command runner owns the process boundary,
-protected-input delivery through an in-memory value, OS-protected handle, or
-stdin-like non-argv channel, timeouts, cancellation, bounded stdout/stderr
-capture, and test doubles; lifecycle code does not spawn processes directly.
-Protected inputs are never serialized, logged, or included in provenance.
+Descriptors declare `Install`, `Preparation`, `SuiteExecution`, and
+`ProofFileExecution`; `Replay` is derived from `replay().is_some()`. A provider
+must declare a run target exactly when it offers an execution object, and
+replay requires suite execution. `validate_provider` enforces those
+relationships, and every planning method returns `BackendError::Unsupported`
+for a capability or target it did not declare.
 
-Roadmap task 4.2.1 creates `theoremc-runner` with a narrower first version of
-this boundary: `CommandSpec`, per-stream limits with `Fail` or `Truncate`
-overflow policy, `CapturedStream` with seen and retained byte counts,
-`CommandOutput` with the exit code or terminating signal, `CommandError`, the
-`CommandRunner` trait, and the production `SystemCommandRunner`. Protected
-inputs, cancellation tokens, file-streamed sinks, and process-tree ownership
-are deliberately absent. Roadmap task 4.4.1 extends the same trait and updates
-every caller in one change; no compatibility layer is introduced.
-[ADR-0014](adrs/adr-0014-workspace-and-package-selection.md) records the
-initial surface.
+Providers plan commands as argument vectors with absolute UTF-8 programs and
+UTF-8 arguments. `validate_run_plan` enforces that shape and the 16 MiB
+per-stream retention ceiling before a plan reaches a runner.
+`InstallPlan::validate` enforces the release-source policy (HTTPS only under
+production), a valid SHA-256 digest, positive bounded download limits, and
+install paths that are relative and cannot escape the staging root.
 
-Descriptors declare capabilities such as installation, theorem-suite execution,
-raw proof-file execution, replay, supported hosts, and required Rust toolchains.
-`backend get` exposes these capabilities so callers do not infer them from a
-backend name.
+Run results use ADR-0007's terminal statuses (`Proved`, `Falsified`,
+`Unreachable`, `Undetermined`, `Unsupported`, `ExecutionError`) with optional
+reasons. `interpret_runner_failure` maps a deadline to `Undetermined` with
+reason `TimedOut`, a stdout limit to `Undetermined` with reason
+`OutputTruncated`, and every other runner failure to `BackendError::Command`.
+
+Per-stream capture keeps a bounded prefix and suffix. `OverflowPolicy` has
+`Fail`, `Truncate`, and `Bookend { head_bytes }`; one accounting kernel serves
+all three, `StreamLimit::bookend` clamps to the ceiling, and
+`StreamLimit::backend_default` requests 4 MiB of head and 12 MiB of tail. The
+kernel is proved in `verus/capture_accounting.rs`.
+
+A `CommandSpec` may declare protected inputs. A `CommandRequest` binds each
+declaration to exactly one `ProtectedInputChannel` value and may carry a
+`CancellationSignal`. Before any process is created, `CommandRequest::validate`
+checks the cancellation signal, then the delivery modes, then the binding. The
+binding kernel rejects duplicate declarations, missing values, and extra values
+in that order and is proved in `verus/protected_binding.rs`. Protected values
+have a redacted `Debug` and no `Display`, `Clone`, or serialization; they never
+enter argv, the environment, renderings, error text, or logs. Only public names
+reach recorded commands.
+
+The production runner refuses a valid request that declares a protected input
+with `CommandError::ProtectedDeliveryUnavailable` until roadmap 4.4.2 adds
+stdin delivery. `UnsupportedDelivery` keeps its different meaning: the request
+is invalid for every runner. Both runners therefore reject invalid requests
+identically, and the test-support `ScriptedCommandRunner` records a valid
+protected request instead of refusing it.
+
+The `test-support` feature exports the scripted runner and a `FakeBackend` that
+exercises every capability through injected ports. A runner-contract suite runs
+against both runners, and a no-global-state fitness test keeps process
+environment access, current-directory changes, process-global state, and direct
+process construction out of the library.
+
+Roadmap 4.4.2 amends this contract under ADR-0017: the runner clears the child
+environment and requires absolute programs, and returns timeouts and
+cancellations as `Termination` data with the native status. It also adds
+process-group ownership, non-reaping supervision, a single-thread poll loop,
+and stdin delivery of protected inputs. `interpret_runner_failure` is then
+replaced by interpreting `Termination`; `parse_run` keeps its signature.
 
 ### 12.2 Configuration and lock file
 

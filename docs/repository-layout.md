@@ -14,6 +14,8 @@ in the [developer's guide](developers-guide.md).
 | `Cargo.toml`          | Workspace membership, root package metadata, feature flags, and workspace lint policy |
 | `Cargo.lock`          | Locked dependency graph for reproducible workspace builds                             |
 | `Makefile`            | Canonical local quality gates and formatting commands                                 |
+| `verus/`              | Verus proof roots and the production kernels they mirror                              |
+| `tools/verus/`        | Pinned Verus release and archive digests                                              |
 | `build.rs`            | Root build-script adapter that emits cfg and rerun metadata from build-support output |
 | `src/lib.rs`          | Public facade that re-exports `theoremc-core` and `theoremc-macros` APIs              |
 | `src/arg_lowering.rs` | Test-gated prototype for future argument-expression lowering                          |
@@ -25,7 +27,7 @@ in the [developer's guide](developers-guide.md).
 | Path                             | Responsibility                                                                                                                                                                   |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `crates/cargo-theorem/`          | Cargo CLI entry point, application configuration, command metadata, workspace and package selection, application diagnostics, and the Fluent message catalogues under `locales/` |
-| `crates/theoremc-runner/`        | Bounded command execution: the `CommandRunner` trait, `SystemCommandRunner`, stream limits, and process outcomes                                                                 |
+| `crates/theoremc-runner/`        | Bounded command execution and the backend-provider contract: `CommandRunner`, `CommandRequest`, bookend capture, protected inputs, and the provider traits                       |
 | `crates/theoremc-build-support/` | Workspace-internal theorem discovery, generated-suite writing, and build-script preparation                                                                                      |
 | `crates/theoremc-core/`          | Schema loading, validation, diagnostics, name mangling, collision checks, and theorem-file IO                                                                                    |
 | `crates/theoremc-macros/`        | `theorem_file!` proc-macro expansion, generated Kani harnesses, and typed action probes                                                                                          |
@@ -42,14 +44,15 @@ core schema or macro expansion logic owned by the workspace crates.
 
 **Table:** Test layout
 
-| Path                            | Responsibility                                                                     |
-| ------------------------------- | ---------------------------------------------------------------------------------- |
-| `tests/*.rs`                    | Integration and behaviour-driven development (BDD) test entrypoints                |
-| `tests/features/*.feature`      | `rstest-bdd` feature specifications                                                |
-| `tests/fixtures/*.theorem`      | Valid and invalid theorem documents used by schema and macro tests                 |
-| `tests/common/`                 | Shared integration-test support for fixture crates, schema loading, and assertions |
-| `crates/*/src/*_tests.rs`       | Unit tests colocated with the crate that owns the implementation                   |
-| `crates/theoremc-macros/tests/` | Proc-macro compile-pass and compile-fail fixtures                                  |
+| Path                            | Responsibility                                                                                                  |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `tests/*.rs`                    | Integration and behaviour-driven development (BDD) test entrypoints                                             |
+| `tests/features/*.feature`      | `rstest-bdd` feature specifications                                                                             |
+| `tests/fixtures/*.theorem`      | Valid and invalid theorem documents used by schema and macro tests                                              |
+| `tests/common/`                 | Shared integration-test support for fixture crates, schema loading, and assertions                              |
+| `crates/theoremc-runner/tests/` | Runner-contract suite, backend-provider BDD feature, no-global-state fitness test, and real-child capture tests |
+| `crates/*/src/*_tests.rs`       | Unit tests colocated with the crate that owns the implementation                                                |
+| `crates/theoremc-macros/tests/` | Proc-macro compile-pass and compile-fail fixtures                                                               |
 
 ## Documentation
 
