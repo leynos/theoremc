@@ -12,6 +12,9 @@ pub enum ApplicationError {
     /// Configuration could not be discovered, parsed, or validated.
     #[error("{0}")]
     Configuration(#[from] Arc<ortho_config::OrthoError>),
+    /// Generated command metadata could not be bridged into agent context.
+    #[error("could not build agent context: {0}")]
+    AgentContext(Arc<ortho_config::OrthoError>),
     /// Generated machine-readable output could not be encoded.
     #[error("could not encode agent context: {0}")]
     Serialization(#[from] serde_json::Error),
@@ -61,7 +64,7 @@ impl ApplicationError {
     const fn exit_class(&self) -> ExitClass {
         match self {
             Self::Configuration(_) => ExitClass::Configuration,
-            Self::Serialization(_) | Self::Output(_) => ExitClass::Internal,
+            Self::AgentContext(_) | Self::Serialization(_) | Self::Output(_) => ExitClass::Internal,
         }
     }
 }
@@ -86,10 +89,20 @@ mod tests {
                 .expect_err("incomplete JSON must fail to parse"),
         );
         let output = ApplicationError::Output(io::Error::other("closed stream"));
+        let agent_context =
+            ApplicationError::AgentContext(Arc::new(ortho_config::OrthoError::Validation {
+                key: String::from("bridge"),
+                message: String::from("invalid metadata"),
+            }));
 
         assert_eq!(configuration.exit_code(), ExitCode::from(3));
         assert_eq!(serialization.exit_code(), ExitCode::from(10));
         assert_eq!(output.exit_code(), ExitCode::from(10));
+        assert_eq!(
+            agent_context.exit_code(),
+            ExitCode::from(10),
+            "agent-context bridge failures are internal"
+        );
     }
 
     #[test]

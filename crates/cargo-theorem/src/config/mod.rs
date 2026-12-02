@@ -308,3 +308,7 @@ fn merge_error(error: &serde_json::Error) -> SelectedSubcommandMergeError {
 #[cfg(test)]
 #[path = "../config_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../config_migration_tests.rs"]
+mod migration_tests;

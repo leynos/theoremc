@@ -128,3 +128,55 @@ these values on its own wraps the fragment in a minimal valid document and
 reads the result from the loaded document: `doc.evidence` for `Evidence` and
 `doc.actions` for an `ActionSignature`. There is no supported standalone path
 for either type.
+
+## `cargo theorem` configuration
+
+The `cargo-theorem` foundation now uses OrthoConfig 0.12.0. The configuration
+file names, global flags, environment prefix, and generated agent-context
+document are unchanged, but five resolution rules behave differently.
+
+An explicit `--config` path or `THEOREMC_CONFIG_PATH` value must resolve even
+when a valid automatic project file exists:
+
+```bash
+THEOREMC_CONFIG_PATH=missing.toml cargo theorem context --json
+```
+
+The command exits with class 3 and reports a configuration error instead of
+falling back to `theoremc.toml`.
+
+An explicit command-line value outranks files and the environment even when it
+equals the built-in default. For example, a file setting `color = "never"` is
+ignored when `--color auto` is supplied; omit the flag to let the lower layer
+apply.
+
+Setting a parent environment key as a scalar while also setting a child key is
+now a configuration error. The `context` command loads configuration only when
+a selector is supplied, so pass a valid file:
+
+```bash
+# theoremc.toml sets color = "auto".
+THEOREMC_CMDS=scalar THEOREMC_CMDS__CONTEXT__LEVEL=6 \
+  cargo theorem --config theoremc.toml context --json
+```
+
+The command exits with class 3 and reports:
+
+```text
+Failed to merge CLI with configuration: environment key `cmds` conflicts:
+found object and string for key "CMDS" in `THEOREMC_` environment variable(s)
+```
+
+Remove both variables to recover; the following section explains why the child
+key is also unsupported. A valid selector without either variable succeeds:
+
+```bash
+cargo theorem --config theoremc.toml context --json
+```
+
+A single `extends` chain may name at most 64 files, counting the file that
+starts the chain. A longer chain fails with `ExtendsDepthExceeded` and a
+message beginning `extends chain exceeds the maximum depth of 64 files:`.
+
+No registered command accepts command settings yet. `context` defines only its
+`--json` flag, so `cmds.context.*` keys are rejected as unknown.

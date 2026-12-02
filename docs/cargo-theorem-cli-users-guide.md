@@ -27,7 +27,7 @@ in place:
   satisfies the CLI's own minimum supported Rust version (MSRV).
 
 The CLI is its own package, `cargo-theorem`, and it requires Rust 1.89 because
-`ortho_config` 0.10.0 requires it. The theoremc library packages also require
+`ortho_config` 0.12.0 requires it. The theoremc library packages also require
 Rust 1.89, because `serde-saphyr` 2.0.0 declares that floor;
 [ADR-0010](adrs/adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md) records
 the decision. Continuous integration (CI) tests the single workspace contract:
@@ -550,8 +550,10 @@ An explicit `--config <path>` or `THEOREMC_CONFIG_PATH` suppresses automatic
 discovery and selects one required file; `--config` takes precedence if both
 selectors are set. A missing file found during automatic discovery is optional;
 a selected file that is missing, unreadable, or malformed is an actionable
-configuration error. TOML `extends` entries can layer parent files, with
-relative paths resolved from the declaring file. Unknown keys are rejected.
+configuration error, even when a valid automatic project file exists. TOML
+`extends` entries can layer parent files, with relative paths resolved from the
+declaring file, and one chain may name at most 64 files. Unknown keys are
+rejected.
 
 Resolved values follow this precedence, from lowest to highest:
 
@@ -563,9 +565,18 @@ built-in defaults
 < command-line arguments
 ```
 
+An explicit command-line value outranks file and environment values even when
+it equals the built-in default; omit the flag to let a lower layer take effect.
+Nested environment variables with a shared parent deep-merge into one
+namespace, and setting a parent key as a scalar while also setting a child key
+is a configuration error. No registered command accepts command settings yet:
+`context` defines only its `--json` flag, so `cmds.context.*` keys are rejected
+as unknown. The loader behaviour is covered by the migration tests and will
+apply as command settings are added.
+
 The selected subcommand receives only its relevant merged configuration.
 Configuration for `backend install` must not leak into `run`. OrthoConfig
-0.10.0 forbids `cmds` inside profile bodies, so named profiles can override
+0.12.0 forbids `cmds` inside profile bodies, so named profiles can override
 global settings but cannot override command-specific settings. Global values
 follow the full precedence order above; command-specific values follow defaults
 < files < environment < explicit command-line values.
@@ -583,8 +594,8 @@ limits, and installation-cache defaults become configurable as their commands
 are implemented. One-shot command selection, theorem and package selectors,
 `--json`, `--deliver`, `--dry-run`, `--force`, `--compile`, `--config`, and
 `--profile` remain command-line inputs. Where a setting appears on both
-surfaces, a parser default is treated as absent so files and environment
-variables can override it.
+surfaces, an omitted flag defers to files and environment variables, while an
+explicit value equal to the parser default still wins.
 
 Each command's settings live under `[cmds.<command>]`. For example,
 `[cmds.run]` is selected only by `run`; its environment variables use the
@@ -593,13 +604,16 @@ top-level commands; unknown names are configuration errors. Settings for
 planned commands are not applied until those command handlers are implemented,
 and settings never leak between sibling commands.
 
+Upgrade notes for these resolution rules are in the
+[0.2.0 migration guide](v0-2-0-migration-guide.md#cargo-theorem-configuration).
+
 ## Working with profiles
 
 A profile is a named configuration overlay selected by `--profile <name>` or
 `THEOREMC_PROFILE`. It sits between discovered configuration files and
 `THEOREMC_*` environment variables for global settings, so it can specialize a
 project default without editing `theoremc.toml` and without exporting
-variables. OrthoConfig 0.10.0 rejects `cmds` and `inherits` in a profile body;
+variables. OrthoConfig 0.12.0 rejects `cmds` and `inherits` in a profile body;
 profiles therefore apply to global settings only. The selected subcommand
 receives only its relevant merged command-specific configuration, which has no
 profile tier.

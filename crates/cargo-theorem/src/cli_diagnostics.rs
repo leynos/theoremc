@@ -145,9 +145,9 @@ pub(super) fn report_application_error(
     if json_mode {
         let (diagnostic_code, class) = match &error {
             ApplicationError::Configuration(_) => ("configuration.invalid", "configuration"),
-            ApplicationError::Serialization(_) | ApplicationError::Output(_) => {
-                ("application.internal", "internal")
-            }
+            ApplicationError::AgentContext(_)
+            | ApplicationError::Serialization(_)
+            | ApplicationError::Output(_) => ("application.internal", "internal"),
         };
         let message = error.to_string();
         if !write_json_diagnostic(stderr, diagnostic_code, class, &message) {

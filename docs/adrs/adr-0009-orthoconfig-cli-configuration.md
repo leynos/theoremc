@@ -5,7 +5,11 @@
 Accepted. The application-only configuration boundary, discovery and precedence
 rules, profile support, and command metadata decisions remain in force. Its
 mixed-MSRV boundary was superseded on 2026-10-31 by
-[ADR-0010](adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md).
+[ADR-0010](adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md). Amended by
+[ADR-0016](adr-0016-adopt-orthoconfig-v0-12-0.md) (2026-12-02), which updates
+the dependency version from v0.10.0 to v0.12.0 and records the released
+client's changed discovery, environment-merging, and metadata behaviour. The
+configuration boundary and precedence decisions above are unchanged.
 
 ## Date
 
@@ -188,6 +192,19 @@ The roadmap restructure of this date promoted the former "Phase 3.1"
 project integration". Its former steps 3.1.1 to 3.1.5 are now steps 4.1 to 4.5,
 and the OrthoConfig adoption this record governs is task 4.1.2. References in
 this record to "Phase 3.1" name phase 4. The decision is unchanged.
+
+## Amendments
+
+### Amended by ADR-0016 (2026-12-02)
+
+[ADR-0016](adr-0016-adopt-orthoconfig-v0-12-0.md) replaces the v0.10.0
+dependency pins with the published v0.12.0 release. The application-only
+configuration boundary, file discovery and precedence, profile rules, command
+metadata, and localization decisions in this record still apply. The later
+record also documents the release's fail-closed explicit selectors, deep-merged
+nested environment siblings, bounded `extends` chains, and fallible metadata
+bridge. Version references in the body above describe v0.10.0 at the time of
+acceptance and are retained as history.
 
 ## Related documents
 
