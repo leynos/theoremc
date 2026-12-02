@@ -5,8 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (approval-readiness pass complete; reconciled against `main` at
-`5367a19`; awaiting user approval)
+Status: APPROVED (2026-12-02; approval-readiness pass complete; reconciled
+against `main` at `5367a19`)
 
 Branch: `4-4-1-backend-provider-contract`
 
@@ -323,7 +323,7 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   `D32` to `D36` were added.
 - [x] (2026-12-01) Q6 and Q7 answered (`D37`, `D38`); roadmap 4.4.3 now requires
   4.4.2.
-- [ ] Plan approved by the user.
+- [x] (2026-12-02) Plan approved by the user; implementation begins.
 - [ ] `EP-M0` feasibility probes.
 - [ ] `EP-M1` subprocess-output contract: bookend capture, its proof, and the
   real-child test (end of PR A).
