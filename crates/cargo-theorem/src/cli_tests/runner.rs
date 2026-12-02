@@ -276,6 +276,40 @@ fn clap_json_diagnostic_and_application_text_errors_keep_their_exit_classes() ->
 }
 
 #[test]
+fn agent_context_json_diagnostic_uses_the_internal_class() -> Result<()> {
+    let error = application::ApplicationError::AgentContext(Arc::new(
+        ortho_config::OrthoError::Validation {
+            key: String::from("bridge"),
+            message: String::from("invalid metadata"),
+        },
+    ));
+    let mut stderr = Vec::new();
+    let status = application::report_application_error(&error, &mut stderr, true);
+    ensure!(
+        status == ExitCode::from(10),
+        "agent-context failures use exit 10"
+    );
+    let diagnostic: serde_json::Value = serde_json::from_slice(&stderr)?;
+    ensure!(
+        diagnostic
+            .get("error")
+            .and_then(|payload| payload.get("code"))
+            .and_then(serde_json::Value::as_str)
+            == Some("application.internal"),
+        "agent-context failures use the internal diagnostic code"
+    );
+    ensure!(
+        diagnostic
+            .get("error")
+            .and_then(|payload| payload.get("class"))
+            .and_then(serde_json::Value::as_str)
+            == Some("internal"),
+        "agent-context failures use the internal class"
+    );
+    Ok(())
+}
+
+#[test]
 fn failed_json_diagnostic_write_returns_failure() {
     let error = application::ApplicationError::Output(io::Error::other("closed stream"));
     let status = application::report_application_error(&error, &mut FailingWriter, true);
