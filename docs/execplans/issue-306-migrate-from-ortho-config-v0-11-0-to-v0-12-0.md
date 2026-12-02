@@ -271,14 +271,16 @@ generated-output contracts are unchanged.
   boundary regressions, and one executable-level regression covering both
   selector forms cover the changed semantics; the focused suite passes 244 of
   244.
-- Gates: all ten pass on `8952549`. `make check-fmt`, `make markdownlint` (80
+- Gates: all ten pass on `dce211e`. `make check-fmt`, `make markdownlint` (80
   files, 0 errors), `make nixie` (9 diagrams), `make spelling`,
   `make check-adr-rfc-names` (45 pytest cases, 17 records, 113 links),
   `make test-workflow-contracts`, `make lint` (interrogate, yamllint,
-  actionlint, rustdoc, Clippy, Whitaker; 506s), `make test` (nextest 1,242 of
-  1,242 passed, 0 failed, 0 skipped; trybuild in 191.9s; doctests 130 passed, 7
-  ignored; 2,024s), `make msrv` (Rust 1.89, 272s), and
-  `make check-agent-native` (cargo-orthohelp 0.12.0, mode deny, 0 findings).
+  actionlint, rustdoc, Clippy, Whitaker; 229s), `make test` (nextest 1,249 of
+  1,249 passed, 0 failed, 0 skipped; trybuild in 123.6s; doctests 130 passed, 7
+  ignored), `make msrv` (Rust 1.89, 569s), and `make check-agent-native`
+  (cargo-orthohelp 0.12.0, mode deny, 0 findings). The aggregate `make test`
+  invocation was stopped by the harness limit at 1,222 of 1,249 passing tests;
+  the direct nextest and doctest runs completed the evidence with no failure.
 - Test inventory: the baseline listed 1,236 nextest tests; the migrated tree
   lists 1,249, the thirteen additions being five configuration regressions,
   five property tests, two boundary regressions, and one executable selector
@@ -286,13 +288,13 @@ generated-output contracts are unchanged.
   unchanged `ignore`-marked examples, no test carries `#[ignore]`, and both
   Kani scenarios ran under cargo-kani 0.67.0 and passed.
 - Reviews: CodeScene reports no issues in the branch delta, and hosted CI is
-  green (`build-test` 8m16s at `bda11f0`, Kani, CodeScene, Gecko Security). The
-  first local `coderabbit review --agent` pass raised six minor documentation
-  findings. The three local redirect pages now expose every fragment target the
-  imported guide links to, and the explicit-selector wording now says a
-  supplied selector must resolve. The two findings in the byte-for-byte
-  imported guides are protected by the import contract and are absent from the
-  confirmation pass. That pass raised two further findings: the
+  green on `dce211e` (`build-test` 10m18s, Kani 1m49s, CodeScene, Gecko
+  Security). The first local `coderabbit review --agent` pass raised six minor
+  documentation findings. The three local redirect pages now expose every
+  fragment target the imported guide links to, and the explicit-selector
+  wording now says a supplied selector must resolve. The two findings in the
+  byte-for-byte imported guides are protected by the import contract and are
+  absent from the confirmation pass. That pass raised two further findings: the
   `cmds.context.*` example was not runnable because `context` accepts no
   command settings, and the recovery steps were tied to one worktree. Both are
   fixed. The application itself exits non-zero for every configuration failure,
