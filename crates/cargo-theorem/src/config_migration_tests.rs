@@ -1,4 +1,4 @@
-//! Regressions for the OrthoConfig v0.12.0 configuration contract.
+//! Regressions for the `OrthoConfig` v0.12.0 configuration contract.
 //!
 //! Each case runs through the application's derived loader with injected
 //! sources, so it exercises the locked release at the boundary the CLI uses.
