@@ -74,7 +74,7 @@ fn a_missing_path_yields_no_candidates() {
 }
 
 #[test]
-fn parent_directory_entries_are_not_normalised() {
+fn parent_directory_entries_are_not_normalized() {
     let environment = EnvironmentSnapshot::from_pairs([("PATH", "/opt/../usr/bin")]);
     let candidates = environment.program_candidates("fake");
     assert_eq!(
