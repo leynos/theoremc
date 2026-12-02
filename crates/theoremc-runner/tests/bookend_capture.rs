@@ -11,7 +11,9 @@
 
 use std::time::Duration;
 
-use theoremc_runner::{CommandRunner, CommandSpec, StreamLimit, SystemCommandRunner};
+use theoremc_runner::{
+    CommandRequest, CommandRunner, CommandSpec, StreamLimit, SystemCommandRunner,
+};
 
 /// Build a `/bin/sh` spec with a bound generous enough for a loaded host.
 fn shell(script: &str) -> CommandSpec {
@@ -32,7 +34,7 @@ fn bookend_capture_keeps_both_ends_of_an_over_long_stream() {
         .with_stderr(StreamLimit::bookend(16, 16));
 
     let output = SystemCommandRunner
-        .run(&spec)
+        .run(&CommandRequest::new(&spec))
         .expect("the marker script must succeed");
 
     for (stream, head_marker, tail_marker) in [
@@ -96,7 +98,7 @@ fn bookend_capture_keeps_a_stream_that_fits_whole() {
         .with_stderr(StreamLimit::bookend(16, 16));
 
     let output = SystemCommandRunner
-        .run(&spec)
+        .run(&CommandRequest::new(&spec))
         .expect("the short script must succeed");
 
     assert_eq!(output.stdout.bytes_seen, 3, "stdout produced three bytes");

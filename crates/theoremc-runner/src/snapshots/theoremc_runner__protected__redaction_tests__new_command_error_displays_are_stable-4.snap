@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/redaction_tests.rs
+expression: "CommandError::UnsupportedDelivery\n{ name: ProtectedInputName::new(\"token\"), }.to_string()"
+---
+protected input 'token' requests an unsupported delivery mode

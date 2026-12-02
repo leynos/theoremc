@@ -15,7 +15,7 @@ use anyhow::{Result, ensure};
 use camino::Utf8PathBuf;
 use ortho_config::MapEnv;
 use pretty_assertions::assert_eq;
-use theoremc_runner::{CapturedStream, CommandOutput, CommandRunner, CommandSpec, ProcessExit};
+use theoremc_runner::{CapturedStream, CommandOutput, CommandRequest, CommandRunner, ProcessExit};
 use tracing::Subscriber;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id};
@@ -163,7 +163,10 @@ struct FixtureRunner {
 }
 
 impl CommandRunner for FixtureRunner {
-    fn run(&self, _spec: &CommandSpec) -> Result<CommandOutput, theoremc_runner::CommandError> {
+    fn run(
+        &self,
+        _request: &CommandRequest<'_>,
+    ) -> Result<CommandOutput, theoremc_runner::CommandError> {
         Ok(self.output.clone())
     }
 }

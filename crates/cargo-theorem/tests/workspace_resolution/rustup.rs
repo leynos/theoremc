@@ -13,7 +13,7 @@ use cargo_theorem::workspace::{
     resolve_selection,
 };
 use ortho_config::MapEnv;
-use theoremc_runner::{CommandRunner, CommandSpec, SystemCommandRunner};
+use theoremc_runner::{CommandRequest, CommandRunner, CommandSpec, SystemCommandRunner};
 
 use super::root;
 use crate::workspace_fixture::WorkspaceFixture;
@@ -22,7 +22,7 @@ use crate::workspace_fixture::WorkspaceFixture;
 fn rustup_supports_no_download() -> bool {
     let rustup =
         CommandSpec::new("rustup", ["--version"], ".").with_deadline(Duration::from_secs(10));
-    let Ok(output) = SystemCommandRunner.run(&rustup) else {
+    let Ok(output) = SystemCommandRunner.run(&CommandRequest::new(&rustup)) else {
         tracing::warn!("skipping the rustup proxy test: rustup is unavailable");
         return false;
     };
@@ -122,9 +122,9 @@ struct PinnedToolchainRunner {
 impl CommandRunner for PinnedToolchainRunner {
     fn run(
         &self,
-        spec: &CommandSpec,
+        request: &CommandRequest<'_>,
     ) -> std::result::Result<theoremc_runner::CommandOutput, theoremc_runner::CommandError> {
-        let mut augmented = spec.clone();
+        let mut augmented = request.spec().clone();
         // Start from auto-install enabled so the adapter's later override is
         // the only thing that keeps rustup from dialling the endpoint.
         augmented.env.insert(
@@ -142,7 +142,7 @@ impl CommandRunner for PinnedToolchainRunner {
             std::ffi::OsString::from("RUSTUP_DIST_SERVER"),
             std::ffi::OsString::from(&self.dist_server),
         ));
-        SystemCommandRunner.run(&augmented)
+        SystemCommandRunner.run(&CommandRequest::new(&augmented))
     }
 }
 
