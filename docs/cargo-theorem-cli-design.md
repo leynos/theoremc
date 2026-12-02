@@ -1155,21 +1155,26 @@ replay. `PlanningContext` is pure data (an injected `EnvironmentSnapshot`, the
 host target, the workspace root, and the `ReleaseSourcePolicy`), so planning
 methods are functions of their inputs and never spawn. `ProbeContext` adds the
 injected `CommandRunner` and an optional `CancellationSignal`, and only
-discovery and health checks receive it.
+discovery and health checks receive it. A probe carries the signal into the
+runner request it builds, so an already-raised signal refuses the probe before
+a process starts.
 
 Descriptors declare `Install`, `Preparation`, `SuiteExecution`, and
 `ProofFileExecution`; `Replay` is derived from `replay().is_some()`. A provider
-must declare a run target exactly when it offers an execution object, and
-replay requires suite execution. `validate_provider` enforces those
-relationships, and every planning method returns `BackendError::Unsupported`
-for a capability or target it did not declare.
+must declare a run target exactly when it offers an execution object, replay
+requires suite execution, and a declared `Replay` must have a replay object.
+`validate_provider` enforces those relationships, and
+`BackendProvider::capabilities` removes an unbacked `Replay` declaration, and
+every planning method returns `BackendError::Unsupported` for a capability or
+target it did not declare.
 
 Providers plan commands as argument vectors with absolute UTF-8 programs and
-UTF-8 arguments. `validate_run_plan` enforces that shape and the 16 MiB
-per-stream retention ceiling before a plan reaches a runner.
-`InstallPlan::validate` enforces the release-source policy (HTTPS only under
-production), a valid SHA-256 digest, positive bounded download limits, and
-install paths that are relative and cannot escape the staging root.
+UTF-8 arguments. `validate_run_plan` enforces that shape, the 16 MiB per-stream
+retention ceiling, and a `Bookend` head no larger than its reported bound
+before a plan reaches a runner. `InstallPlan::validate` enforces the
+release-source policy (HTTPS only under production), a valid SHA-256 digest,
+positive bounded download limits, and install paths that are relative and
+cannot escape the staging root.
 
 Run results use ADR-0007's terminal statuses (`Proved`, `Falsified`,
 `Unreachable`, `Undetermined`, `Unsupported`, `ExecutionError`) with optional
@@ -1180,15 +1185,17 @@ reason `TimedOut`, a stdout limit to `Undetermined` with reason
 Per-stream capture keeps a bounded prefix and suffix. `OverflowPolicy` has
 `Fail`, `Truncate`, and `Bookend { head_bytes }`; one accounting kernel serves
 all three, `StreamLimit::bookend` clamps to the ceiling, and
-`StreamLimit::backend_default` requests 4 MiB of head and 12 MiB of tail. The
-kernel is proved in `verus/capture_accounting.rs`.
+`StreamLimit::retention` clamps a malformed pair to the reported bound before
+an account is built. `StreamLimit::backend_default` requests 4 MiB of head and
+12 MiB of tail. The kernel is proved in `verus/capture_accounting.rs`.
 
 A `CommandSpec` may declare protected inputs. A `CommandRequest` binds each
 declaration to exactly one `ProtectedInputChannel` value and may carry a
 `CancellationSignal`. Before any process is created, `CommandRequest::validate`
 checks the cancellation signal, then the delivery modes, then the binding. The
 binding kernel rejects duplicate declarations, missing values, and extra values
-in that order and is proved in `verus/protected_binding.rs`. Protected values
+in that order and is proved in `verus/protected_binding.rs`; its success
+contract is a bijection, with coverage of every supplied key. Protected values
 have a redacted `Debug` and no `Display`, `Clone`, or serialization; they never
 enter argv, the environment, renderings, error text, or logs. Only public names
 reach recorded commands.

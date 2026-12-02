@@ -452,6 +452,11 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
     `make nixie`, `make spelling`, and `make check-adr-rfc-names` (45 tests, 17
     records, 113 links) all pass; the stale-claim search finds only ADR-0014's
     historical consequence, which its ADR-0016 amendment note supersedes.
+  - [x] (2026-12-03) Rebased onto the repaired PR B and recorded `D41` and
+    `D42`: ADR-0016, design §12.1, and the developers' guide now state the
+    bookend clamp and validation, the replay derivation and `MissingReplay`,
+    the binding bijection, and the proof submodules. Roadmap 4.2.4 carries the
+    `#260` re-check.
   - [ ] PR C publication.
 
 ## Surprises & discoveries
@@ -976,17 +981,21 @@ budget exception below is the only open item.
   unit tests raised `theoremc-runner` from 85.92% to 94.49% line coverage and
   the workspace to 92.79% with the Kani scenarios skipped, as the hosted CI
   does.
-- Budget: against `5367a19`, PR A measures 13 files and 1,205 code lines,
-  within its limits. PR B measures 78 files and about 8,795 net code lines
-  against 62 and 6,400. The stack measures 91 files and 10,000 net code lines
-  against a cumulative 8,350, an overrun of 1,650 lines (19.8 %); configuration
-  (88 of 160) and documentation (114 of 900 before PR C) remain within their
-  limits. An earlier record of 7,836 undercounted the stack.
+- Budget: against `5367a19`, PR A measures 21 files, 1,380 code lines, 62
+  configuration lines, and 114 documentation lines, all within its limits. PR B
+  measures 84 files and 8,818 net code lines against 62 and 6,400. PR C
+  measures 8 files and 280 documentation lines, within its limits. The stack
+  measures 103 files and 10,198 net code lines against a cumulative 94 and
+  8,350, an overrun of 9 files and 1,848 lines (22.13 %); configuration (92 of
+  160) and documentation (394 of 900) remain within their limits. An earlier
+  record of 7,836 undercounted the stack.
 - Cause: the same compression that 4.2.1 recorded in its `D20`. The estimate
   assumed 6,400 code lines for PR B, but every public item carries a rustdoc
   example, the proof mirrors are larger than estimated, and the assessment
   repairs added asymmetric real-child cases, redaction over records and span
-  fields, three snapshots, and the bijection proof.
+  fields, nine snapshots, and the bijection proof. The extra files are the ADR,
+  the two split proof sources, and the six error-display snapshots requested by
+  the same assessment.
 - Exception requested: accept the measured code overrun. A maintainer
   decision is the only open assessment item; the alternative is to remove
   substantial proof or test coverage, which the same assessments require.

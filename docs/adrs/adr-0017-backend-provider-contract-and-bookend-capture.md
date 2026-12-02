@@ -84,8 +84,10 @@ resolution, installation planning, health, preparation) stay separate from
 execution and replay. A descriptor declares `Install`, `Preparation`,
 `SuiteExecution`, and `ProofFileExecution`; `Replay` is derived from
 `replay().is_some()`. `validate_provider` rejects a declared run target without
-an execution object, an execution object with no declared target, and replay
-without suite execution.
+an execution object, an execution object with no declared target, replay
+without suite execution, and a declared `Replay` with no replay object.
+`BackendProvider::capabilities` removes an unbacked `Replay` declaration, so
+the reported set follows the objects rather than the descriptor alone.
 
 Planning methods receive `PlanningContext` and return argument-vector plans.
 `validate_run_plan` requires an absolute UTF-8 program, UTF-8 arguments, and
@@ -104,10 +106,12 @@ every other runner failure to `BackendError::Command`.
 bytes. One capture-accounting kernel serves `Fail`, `Truncate`, and `Bookend`;
 `StreamLimit::bookend` clamps the pair to 16 MiB and
 `StreamLimit::backend_default` requests 4 MiB of head and 12 MiB of tail.
-`CapturedStream` records `head_bytes` and exposes `head()` and `tail()`.
-`verus/capture_accounting.rs` proves the accounting relation over unbounded
-chunk sequences, and `tests/verus_mirror.rs` fails when a marked production
-body and its mirror drift.
+`StreamLimit::retention` clamps a malformed pair to the reported `bytes`, and
+`validate_command_spec` rejects such a pair, so retained bytes can never exceed
+the advertised bound. `CapturedStream` records `head_bytes` and exposes
+`head()` and `tail()`. `verus/capture_accounting.rs` proves the accounting
+relation over unbounded chunk sequences, and `tests/verus_mirror.rs` fails when
+a marked production body and its mirror drift.
 
 ### Protected inputs and request validation
 
@@ -116,9 +120,10 @@ binds each declaration to exactly one `ProtectedInputChannel` entry and may
 carry a `CancellationSignal`. `CommandRequest::validate` rejects, in order, a
 raised cancellation signal, an unsupported delivery mode, and a missing, extra,
 or duplicate binding. The binding kernel is mirrored in
-`verus/protected_binding.rs`, which proves soundness, completeness, and
-witnesses. Values have a redacted `Debug`, no `Display`, no `Clone`, and no
-serialization; the channel's `Debug` reports only its size.
+`verus/protected_binding.rs`, which proves an injective binding, full
+supplied-key coverage on success, completeness, and genuine witnesses. Values
+have a redacted `Debug`, no `Display`, no `Clone`, and no serialization; the
+channel's `Debug` reports only its size.
 
 `SystemCommandRunner` validates every request and refuses a valid request that
 declares a protected input with `CommandError::ProtectedDeliveryUnavailable`
