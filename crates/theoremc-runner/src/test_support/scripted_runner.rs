@@ -199,3 +199,7 @@ impl CommandRunner for ScriptedCommandRunner {
             })
     }
 }
+
+#[cfg(test)]
+#[path = "scripted_runner_tests.rs"]
+mod tests;

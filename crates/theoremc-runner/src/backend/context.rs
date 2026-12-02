@@ -185,3 +185,7 @@ impl<'a> ProbeContext<'a> {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "context_tests.rs"]
+mod tests;

@@ -86,3 +86,7 @@ fn parse_reason(reason: &str) -> Option<StatusReason> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "fake_protocol_tests.rs"]
+mod tests;
