@@ -1105,7 +1105,38 @@ locale needs a matching script arm there;
 [section 7 of the translator's guide](translators-guide.md#7-adding-or-updating-a-locale)
 lists the full steps.
 
-### 3.9 Roadmap and ExecPlan conventions
+### 3.9 Formal verification with Verus
+
+The command runner's two security- and accounting-critical kernels are proved
+with Verus:
+
+- `verus/capture_accounting.rs` proves the bookend capture accounting that
+  design §8.6 describes. Every overflow policy (`Fail`, `Truncate`, and
+  `Bookend`) runs through one kernel: a retained prefix, a lazily grown ring
+  tail, and a saturating `bytes_seen` total.
+- `verus/protected_binding.rs` proves the protected-input binding kernel that
+  design §§11.3 and 16 require: every declaration binds exactly once, and a
+  missing, extra, or duplicate reference is rejected before any process starts.
+
+Run `make verus` to verify the proof root `verus/runner_contract.rs`. It is
+deliberately outside `make all`, `make test`, and `make lint`, because it needs
+the pinned Verus download installed by `make install-verus`. The ordinary test
+gate instead runs `crates/theoremc-runner/tests/verus_mirror.rs`, which fails
+when a marked production body and its Verus mirror differ after comments are
+removed, whitespace is collapsed, and the mirror's `// ghost` lines are dropped.
+
+The mirror rule: put a production kernel body between `// MIRROR-BEGIN <name>`
+and `// MIRROR-END <name>`, use the same markers around the Verus `exec fn`
+body, and tag every proof-only line in the mirror with `// ghost`. Verus files
+contain no `assume`, `admit`, or `#[verifier::external_body]`. The pins and
+their archive digest live in [`tools/verus/`](../tools/verus/README.md), and
+`.github/workflows/verus.yml` runs the proofs in CI.
+
+Kani remains reserved for generated harnesses (`make kani`); the kernels'
+proofs need unbounded reasoning over chunk sequences and declaration lists,
+which a bounded model check cannot give.
+
+### 3.10 Roadmap and ExecPlan conventions
 
 [`docs/roadmap.md`](roadmap.md) uses the roadmap grammar that `mapsplice`
 edits. Phases are `## N.` headings, each opening with a falsifiable `Idea:`;
