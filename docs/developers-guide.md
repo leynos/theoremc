@@ -1074,8 +1074,9 @@ with Verus:
   `Bookend`) runs through one kernel: a retained prefix, a lazily grown ring
   tail, and a saturating `bytes_seen` total.
 - `verus/protected_binding.rs` proves the protected-input binding kernel that
-  design §§11.3 and 16 require: every declaration binds exactly once, and a
-  missing, extra, or duplicate reference is rejected before any process starts.
+  design §§11.3 and 16 require: every declaration binds exactly once, every
+  supplied key is covered on success, and a missing, extra, or duplicate
+  reference is rejected before any process starts.
 
 Run `make verus` to verify the proof root `verus/runner_contract.rs`. It is
 deliberately outside `make all`, `make test`, and `make lint`, because it needs
@@ -1086,7 +1087,10 @@ removed, whitespace is collapsed, and the mirror's `// ghost` lines are dropped.
 
 The mirror rule: put a production kernel body between `// MIRROR-BEGIN <name>`
 and `// MIRROR-END <name>`, use the same markers around the Verus `exec fn`
-body, and tag every proof-only line in the mirror with `// ghost`. Verus files
+body, and tag every proof-only line in the mirror with `// ghost`. A proof may
+declare submodules (`verus/capture_accounting/tail.rs`,
+`verus/protected_binding/scan.rs`) to keep each file below 400 lines; the
+tripwire names the source file that holds each marked kernel. Verus files
 contain no `assume`, `admit`, or `#[verifier::external_body]`. The pins and
 their archive digest live in [`tools/verus/`](../tools/verus/README.md), and
 `.github/workflows/verus.yml` runs the proofs in CI.

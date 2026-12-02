@@ -451,6 +451,8 @@ cargo-theorem-cli-design.md §§6.4, 8.5, 9.3, 10.3.
     success, exactly one JSON diagnostic on stderr and an empty stdout on
     failure, and its markers only in the runner's captures. If 4.2.3 lands
     first, it carries the test instead.
+  - Before running that test, re-check `EP-H1` against `#260`'s then-current
+    head; if `#260` has not rebased, record that and keep the re-check here.
   - See cargo-theorem-cli-design.md §10.3 and theoremc-design.md §§6, 7.
   - Success: `check` never performs installation or network mutation, and
     every failing component produces a stable diagnostic code and application
