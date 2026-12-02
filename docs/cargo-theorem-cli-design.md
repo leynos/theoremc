@@ -33,7 +33,7 @@ functionality:
 The CLI uses `ortho_config` for configuration discovery and merging, generated
 command documentation, recursive subcommand metadata, localization, and compact
 agent context. Its direct runtime dependency `cargo-orthohelp` converts the
-generated documentation metadata into the agent-context schema. Both v0.10.0
+generated documentation metadata into the agent-context schema. Both v0.12.0
 packages are application-only and require Rust 1.89.0. The command surface
 follows the agent-native principles described by Trevin Chow and the stricter
 reusable contract in OrthoConfig's agent-native CLI
@@ -105,7 +105,7 @@ an unrelated `theoremc` executable beside the Cargo subcommand.
 
 ### 4.2 Workspace minimum supported Rust version policy
 
-`serde-saphyr` 2.0.0, `ortho_config` 0.10.0, and `cargo-orthohelp` 0.10.0 all
+`serde-saphyr` 2.0.0, `ortho_config` 0.12.0, and `cargo-orthohelp` 0.12.0 all
 declare Rust 1.89.0. Every workspace package therefore declares Rust 1.89 as
 its minimum supported Rust version (MSRV).
 [ADR-0010](adrs/adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md) records
@@ -194,7 +194,7 @@ Project and artefact filesystem services use `camino`, `cap_std`, and
 
 ### 6.1 Required OrthoConfig capabilities
 
-`cargo theorem` treats these OrthoConfig v0.10.0 capabilities as hard ship-time
+`cargo theorem` treats these OrthoConfig v0.12.0 capabilities as hard ship-time
 dependencies:
 
 - recursive whole-CLI metadata through `OrthoConfigSubcommandDocs`;
@@ -204,6 +204,10 @@ dependencies:
 - generated and localizable human help;
 - behaviour metadata for the agent-context foundation; and
 - agent-native policy checks through `cargo orthohelp --check-agent-native`.
+
+Version 0.12.0 returns a fallible result from the documentation-IR to
+agent-context bridge. The application maps a bridge failure to its internal
+exit class, while configuration loading keeps its configuration class.
 
 Profiles, delivery targets, feedback stores, skill-manifest validation, and the
 execution-ledger contract are soft dependencies in OrthoConfig's design. Until
@@ -310,7 +314,7 @@ built-in defaults
 
 The selected subcommand receives only its relevant merged configuration.
 Configuration for `backend install` must not leak into `run`. OrthoConfig
-0.10.0 forbids `cmds` inside a profile body, so named profiles can override
+0.12.0 forbids `cmds` inside a profile body, so named profiles can override
 global settings but cannot override command-specific settings. Global values
 follow the full precedence order above; command-specific values follow defaults
 < files < environment < explicit command-line values.
@@ -340,7 +344,7 @@ only accepted configuration-file format in this foundation. TOML `extends`
 entries may layer parent files, with paths relative to the file that declares
 them. Unknown configuration keys are errors.
 
-OrthoConfig 0.10.0's selected-subcommand file helper discovers prefix-derived
+OrthoConfig 0.12.0's selected-subcommand file helper discovers prefix-derived
 dotfiles and does not accept the canonical project filename or an explicit
 `--config` selector. The application resolves the authoritative file chain once
 through OrthoConfig's configured discovery and source-injection APIs, then
@@ -474,7 +478,7 @@ already-resolved configuration chain described in §6.3.
 Named profiles are supported through OrthoConfig's `profiles` derive option.
 `--profile <name>` and `THEOREMC_PROFILE` select `[profile.<name>]`, which
 overlays global file settings and remains below environment variables and
-explicit flags. In v0.10.0, profile bodies cannot contain `cmds` or `inherits`;
+explicit flags. In v0.12.0, profile bodies cannot contain `cmds` or `inherits`;
 profiles therefore do not carry command-specific settings. The selector does
 not conflict with the separate `profile` management subcommand.
 Profile-management handlers remain a later roadmap item.
@@ -1568,7 +1572,7 @@ Implementation proceeds through vertical slices rather than building the entire
 command tree as empty scaffolding:
 
 1. Establish the `cargo-theorem` crate, workspace MSRV CI, the OrthoConfig
-   v0.10.0 configuration and profile spine, behaviour metadata, JSON protocol,
+   v0.12.0 configuration and profile spine, behaviour metadata, JSON protocol,
    and `context --json`.
 2. Add Cargo workspace discovery plus read-only `list`, `get`, and `check`.
 3. Add mutation plans, `init`, theorem/action scaffolding, and build-script

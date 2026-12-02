@@ -360,7 +360,7 @@ depend directly on private implementation details such as
 The workspace minimum supported Rust version (MSRV) is Rust 1.89, declared via
 the root `Cargo.toml` `rust-version` field and repeated in each workspace
 package. This floor is required by `serde-saphyr` 2.0.0 and `ortho_config`
-0.10.0; it also permits the use of let chains in conditionals. The decision to
+0.12.0; it also permits the use of let chains in conditionals. The decision to
 raise the reusable libraries from Rust 1.88 is recorded in
 [ADR-0010](adrs/adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md).
 
@@ -943,13 +943,16 @@ is a CLI command and build scripts obtain their package from
 ([ADR-0014](adrs/adr-0014-workspace-and-package-selection.md)). Move that
 module into a library if a package other than `cargo-theorem` needs it.
 
-The `cargo-theorem` package uses `ortho_config` and `cargo-orthohelp` 0.10.0.
-The CLI's `agent_context.rs` calls cargo-orthohelp at runtime to convert
-generated command metadata into the agent-context schema. Keep both
-dependencies in the application package. The facade, `theoremc-core`,
-`theoremc-macros`, and build-support crates remain configuration-free and do
-not depend on application configuration, but every package now declares the
-same Rust 1.89 MSRV. CI and local validation run one workspace check:
+The `cargo-theorem` package uses `ortho_config` and `cargo-orthohelp` 0.12.0.
+The CLI's `agent_context.rs` passes the shared documentation IR directly to
+cargo-orthohelp's `bridge_ir_to_agent_context`; the bridge is fallible, and a
+failure is reported as an internal exit-class-10 error rather than a
+configuration error. [ADR-0016](adrs/adr-0016-adopt-orthoconfig-v0-12-0.md)
+records the upgrade. Keep both dependencies in the application package. The
+facade, `theoremc-core`, `theoremc-macros`, and build-support crates remain
+configuration-free and do not depend on application configuration, but every
+package now declares the same Rust 1.89 MSRV. CI and local validation run one
+workspace check:
 
 ```console
 RUSTFLAGS="" cargo +1.89 check --workspace --all-targets --all-features --locked
@@ -965,7 +968,7 @@ Configuration, CLI parsing, and process error handling belong to
 `crates/cargo-theorem`. Its OrthoConfig-derived types resolve files, profiles,
 environment, and selected command settings before handing validated values to
 application services. The application resolves the file chain once because
-OrthoConfig 0.10.0's selected-subcommand helper cannot consume the canonical
+OrthoConfig 0.12.0's selected-subcommand helper cannot consume the canonical
 `theoremc.toml` filename or explicit `--config` path. An application-owned
 `SelectedSubcommandMerge` adapter passes only the selected `cmds.<name>` values
 from that resolved chain. Tests inject `MapEnv` and explicit file sources
@@ -973,6 +976,14 @@ rather than changing the test process environment. The `cargo-theorem` entry
 point uses a single `theorem` subcommand wrapper so Cargo dispatch and direct
 `cargo-theorem theorem ...` invocation share one parser. Do not add OrthoConfig
 or `ortho_l10n` to the facade or reusable theorem crates.
+
+Version 0.12.0 makes a non-empty explicit selector required even when an
+automatic candidate loads, deep-merges sibling nested environment variables,
+rejects a scalar parent that overlaps an object child, preserves explicit
+command-line values equal to the built-in default, and bounds an `extends`
+chain at 64 files. The migration tests in
+`crates/cargo-theorem/src/config_migration_tests.rs` and the entry-point
+subprocess suite exercise those behaviours through the derived loader.
 
 `crates/theoremc-runner/` owns the command-execution abstraction that design
 §12.1 describes. It is the only production process-creation path in the

@@ -20,7 +20,7 @@ use crate::workspace::{PackageSpec, SelectionRequest};
 
 /// A test-only command that derives `OrthoConfig`.
 ///
-/// `ortho_config` 0.10.0 refuses a `#[command(flatten)]` field whose type is a
+/// `ortho_config` refuses a `#[command(flatten)]` field whose type is a
 /// non-`OrthoConfig` `clap::Args` struct, even with `#[serde(skip)]` and
 /// `#[ortho_config(skip_cli)]`: the derive still requires `Serialize` for the
 /// field. Later commands therefore merge the selectors through

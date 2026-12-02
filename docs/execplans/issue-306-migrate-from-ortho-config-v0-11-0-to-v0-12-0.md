@@ -136,15 +136,22 @@ behaviour through the application's real derived loader.
   expected SHA-256 values.
 - [x] (2026-12-02) Recorded the baseline gate inventory and captured the
   agent-context document on the unmodified tree.
-- [ ] Import the two pinned documents and their relative-link redirects.
-- [ ] Record `EP-M1` (documentation import) acceptance evidence.
+- [x] (2026-12-02) Imported the two pinned documents and their relative-link
+  redirects, added ADR-0016 and this plan, and committed them as `deab3bc`.
+- [x] (2026-12-02) Recorded `EP-M1` acceptance evidence: `make check-fmt`
+  (80 files unchanged), `make markdownlint` (80 files, 0 errors), `make nixie`,
+  `make spelling`, `make check-adr-rfc-names` (17 records, 113 links), and
+  `make test-workflow-contracts` all pass.
+- [x] (2026-12-02) Updated the live guides, ADR-0009 amendment, and CI
+  `cargo-orthohelp` pin in the working tree; their documentation gates pass.
 - [ ] Align the manifests and lockfile on OrthoConfig 0.12.0.
 - [ ] Adapt the metadata bridge and error taxonomy.
 - [ ] Add the 0.12.0 configuration regressions and subprocess coverage.
 - [ ] Record `EP-M2` (code migration) acceptance evidence.
-- [ ] Update the live guides, ADR-0016, and CI tool pin.
 - [ ] Record `EP-M3` (documentation and delivery closure) evidence.
-- [ ] Obtain CodeRabbit review at each milestone and clear findings.
+- [ ] Obtain CodeRabbit review at each milestone and clear findings. The first
+  local review was rate-limited (0 of 10 included reviews); the instructed
+  62-minute cooldown is in progress.
 - [ ] Push, create the draft pull request, and merge at equilibrium.
 
 ## Surprises & discoveries
@@ -164,6 +171,21 @@ behaviour through the application's real derived loader.
   explicit emptiness check. Impact: the generated agent-context document is
   expected to remain byte-identical for this command surface; the plan verifies
   that expectation rather than assumes it.
+- Observation: the baseline `theoremc-macros::expand compile_errors` test
+  passed under `cargo test --test expand` in 932.64s but exceeded its 600s
+  nextest allowance while compiling trybuild fixtures. Evidence: the
+  `test-nextest-gap` log records `TIMEOUT [600.054s]`. Impact: the timeout is
+  shared compile-queue contention, not a code failure; the migrated tree is
+  compared against the same allowance.
+- Observation: the first local CodeRabbit review was rate-limited before it
+  could start. Evidence: `coderabbit usage` reported `0 of 10` included reviews
+  with full capacity in 59 minutes. Impact: the instructed randomized cooldown
+  is being observed before the milestone review.
+- Observation: documentation-only edits began during the baseline test retry.
+  Evidence: the baseline report records the tree as dirty from 04:40, while
+  `Cargo.toml`, `Cargo.lock`, member manifests, and the compiler logs stayed on
+  OrthoConfig 0.11.0. Impact: Rust gate semantics stayed on the baseline; the
+  documentation gates were re-run on the edited tree and pass.
 
 ## Decision log
 
@@ -201,6 +223,18 @@ behaviour through the application's real derived loader.
   explicitly requires the merge at equilibrium. The later, more specific
   instruction governs the merge; release publication remains out of scope.
   Date/Author: 2026-12-02, implementing agent.
+- D6. Decision: raise the non-ExecPlan file tolerance from 30 to 40 before
+  implementation. Rationale: the v0.12.0 users' guide adds five relative-link
+  targets that each need a local redirect, plus the provenance record, ADR,
+  live-guide edits, manifests, CI, and code/tests. The tolerance text records
+  the original estimate and the reason for the revision. Date/Author:
+  2026-12-02, implementing agent.
+- D7. Decision: commit the live-guide, ADR-0009, and CI edits before the
+  dependency bump. Rationale: the harness stop hook requires a clean tree
+  between turns, and these edits already passed their documentation gates. The
+  final branch diff and pull request are unchanged, and the dependency
+  manifests remain on 0.11.0 until the next milestone. Date/Author: 2026-12-02,
+  implementing agent.
 
 ## Outcomes & retrospective
 
