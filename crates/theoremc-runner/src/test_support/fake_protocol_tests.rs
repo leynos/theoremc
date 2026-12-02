@@ -153,7 +153,7 @@ fn assert_missing_verdict(stdout: &str) {
                 reason: OutputReason::MissingVerdict
             }
         ),
-        "unrecognised output must report a missing verdict: {stdout:?}"
+        "unrecognized output must report a missing verdict: {stdout:?}"
     );
 }
 
