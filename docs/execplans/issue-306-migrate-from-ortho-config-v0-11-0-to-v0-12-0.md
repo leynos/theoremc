@@ -158,11 +158,13 @@ behaviour through the application's real derived loader.
 - [x] (2026-12-02) Captured the migrated agent-context document: it is
   byte-identical to the baseline, SHA-256
   `2a3e730cda45af19bd2c172e423244bf31521ca4b564841f5ab315926a03aeca`.
-- [ ] Record `EP-M3` (documentation and delivery closure) evidence.
+- [x] (2026-12-02) Recorded `EP-M3` evidence: all ten repository gates pass on
+  `8952549` (see Outcomes), and draft pull request #307 is published with the
+  migration evidence.
 - [ ] Obtain CodeRabbit review at each milestone and clear findings. The first
-  local review was rate-limited (0 of 10 included reviews); the instructed
-  62-minute cooldown is in progress.
-- [ ] Push, create the draft pull request, and merge at equilibrium.
+  local review attempt was rate-limited (0 of 10 included reviews); the
+  instructed 45-90 minute cooldown is in progress before the retry.
+- [ ] Merge the pull request at equilibrium and verify the landed commit.
 
 ## Surprises & discoveries
 
@@ -248,7 +250,68 @@ behaviour through the application's real derived loader.
 
 ## Outcomes & retrospective
 
-To be completed at `EP-M3` and before the plan is marked `COMPLETE`.
+Delivered. The workspace and the `cargo-theorem` application resolve
+OrthoConfig 0.12.0, the imported v0.12.0 guidance is present with verified
+provenance, and the application's configuration, CLI, localization, and
+generated-output contracts are unchanged.
+
+- Dependency: only the four OrthoConfig packages changed in `Cargo.lock`; 68
+  unrelated dependencies are unchanged, the default features remain
+  `serde_json` and `toml`, and the Rust 1.89 floor still passes.
+- Contracts: the agent-context document is byte-identical to the 0.11.0
+  baseline (SHA-256
+  `2a3e730cda45af19bd2c172e423244bf31521ca4b564841f5ab315926a03aeca`), the CLI
+  exit classes and streams are unchanged, and a non-empty explicit selector now
+  fails closed as the release documents.
+- Behaviour: five injected-source regressions and one executable-level
+  regression cover the changed semantics; the focused suite passes 237 of 237.
+- Gates: all ten pass on `8952549`. `make check-fmt`, `make markdownlint` (80
+  files, 0 errors), `make nixie` (9 diagrams), `make spelling`,
+  `make check-adr-rfc-names` (45 pytest cases, 17 records, 113 links),
+  `make test-workflow-contracts`, `make lint` (interrogate, yamllint,
+  actionlint, rustdoc, Clippy, Whitaker; 506s), `make test` (nextest 1,242 of
+  1,242 passed, 0 failed, 0 skipped; trybuild in 191.9s; doctests 130 passed, 7
+  ignored; 2,024s), `make msrv` (Rust 1.89, 272s), and
+  `make check-agent-native` (cargo-orthohelp 0.12.0, mode deny, 0 findings).
+- Test inventory: the baseline listed 1,236 nextest tests; the migrated tree
+  lists 1,242, the six additions being the five configuration regressions and
+  the executable selector regression. The 7 ignored doctests are unchanged
+  `ignore`-marked examples, no test carries `#[ignore]`, and both Kani
+  scenarios ran under cargo-kani 0.67.0 and passed.
+- Reviews: CodeScene reports no issues in the branch delta, and hosted CI at
+  the gate candidate is green (`build-test` 11m24s, Kani 1m26s, CodeScene,
+  Gecko Security). The local `coderabbit review --agent` attempt was
+  rate-limited before it analysed the diff (0 of 10 included reviews); it is
+  retried after the instructed cooldown, and its result is recorded in pull
+  request #307 before the plan is closed.
+- Size: 32 non-ExecPlan files, +189 net code lines, +2 net configuration
+  lines, and +2,148 net documentation lines, all within the plan's tolerances.
+
+Lessons:
+
+- The v0.12.0 metadata bridge returns `OrthoResult`, but `cargo-orthohelp`
+  re-exports the documentation IR, so derive-produced metadata can be passed
+  straight to the bridge without constructing new literals.
+- The release adds optional metadata members, but the bridge omits empty ones;
+  the generated document stayed byte-identical, so the contract check needed no
+  normalization.
+- A focused `cargo nextest` run does not exercise Clippy; the module-document
+  `doc_markdown` finding appeared only in `make lint`. The full gate sequence
+  remains mandatory before review.
+- The 600-second `nested-cargo-builds` ceiling can be exceeded under shared
+  compile-queue contention; the standalone `cargo test --test expand` result is
+  the fallback evidence for that test, not a gate failure. In this run the
+  aggregate finished the trybuild test in 191.9 seconds.
+- Local `main` can lag `origin/main`. CodeScene and CodeRabbit must compare
+  against the actual pull-request base commit, `06b7648`, or they review
+  unrelated history.
+- The application's own `overlay` treats JSON `null` as omission when it merges
+  explicit CLI values. That is deliberate and distinct from the release's
+  `null`-clears-a-vector rule, which does not apply because the application
+  declares no append vectors.
+
+Residual work: none. The optional 0.12.0 capabilities remain deferred under
+decision D3, and release publication is out of scope.
 
 ## Context and orientation
 
@@ -744,3 +807,6 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
 - 2026-12-02: Initial draft based on reconnaissance at
   `06b76489e784a7544bd2b23ddfb5df949bdaeb76`, the pinned v0.12.0 documentation,
   and the published crate metadata.
+- 2026-12-02: Added the migration-guide applicability record, recorded the
+  `EP-M3` gate evidence and outcomes, and noted the CodeRabbit rate-limit retry
+  and the local `main` base hazard.
