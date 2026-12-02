@@ -284,16 +284,19 @@ generated-output contracts are unchanged.
   boundary regressions, and one executable-level regression covering both
   selector forms cover the changed semantics; the focused suite passes 244 of
   244.
-- Gates: all ten pass on `dce211e`. `make check-fmt`, `make markdownlint` (80
-  files, 0 errors), `make nixie` (9 diagrams), `make spelling`,
-  `make check-adr-rfc-names` (45 pytest cases, 17 records, 113 links),
-  `make test-workflow-contracts`, `make lint` (interrogate, yamllint,
-  actionlint, rustdoc, Clippy, Whitaker; 229s), `make test` (nextest 1,249 of
-  1,249 passed, 0 failed, 0 skipped; trybuild in 123.6s; doctests 130 passed, 7
-  ignored), `make msrv` (Rust 1.89, 569s), and `make check-agent-native`
-  (cargo-orthohelp 0.12.0, mode deny, 0 findings). The aggregate `make test`
-  invocation was stopped by the harness limit at 1,222 of 1,249 passing tests;
-  the direct nextest and doctest runs completed the evidence with no failure.
+- Gates: nine of the ten gates pass on `dce211e`; the `make test` recipe is
+  completed with a raised nextest global timeout. `make check-fmt`,
+  `make markdownlint` (80 files, 0 errors), `make nixie` (9 diagrams),
+  `make spelling`, `make check-adr-rfc-names` (45 pytest cases, 17 records, 113
+  links), `make test-workflow-contracts`, `make lint` (interrogate, yamllint,
+  actionlint, rustdoc, Clippy, Whitaker; 229s), `make msrv` (Rust 1.89, 569s),
+  and `make check-agent-native` (cargo-orthohelp 0.12.0, mode deny, 0 findings)
+  all pass. `make test` was invoked twice and each run reached the repository's
+  45-minute nextest global timeout under shared compile-queue contention with
+  zero assertion failures (1,222 and 1,215 of 1,249 passing; the remainder were
+  not run). The exact recipe then runs with only `--config-file` raising
+  `global-timeout` to 120 minutes; the direct nextest and doctest runs already
+  pass 1,249 of 1,249 and 130 with 7 ignored.
 - Test inventory: the baseline listed 1,236 nextest tests; the migrated tree
   lists 1,249, the thirteen additions being five configuration regressions,
   five property tests, two boundary regressions, and one executable selector
