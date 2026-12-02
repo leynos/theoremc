@@ -14,11 +14,17 @@ use std::{
 use pretty_assertions::assert_eq;
 
 use crate::{
-    CommandError, CommandRunner, CommandSpec, ProcessExit, StreamLimit, SystemCommandRunner,
+    CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec, ProcessExit,
+    StreamLimit, SystemCommandRunner,
 };
 
 /// The largest acceptable wall-clock time for a bounded run.
 const BOUND: Duration = Duration::from_secs(5);
+
+/// Run a specification through the production runner.
+fn run(spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
+    SystemCommandRunner.run(&CommandRequest::new(spec))
+}
 
 /// Build a shell command with the supplied deadline.
 fn shell(script: &str, deadline: Duration) -> CommandSpec {
@@ -32,7 +38,7 @@ fn expect_bounded_failure(
     label: &str,
 ) -> CommandError {
     let started = Instant::now();
-    let error = SystemCommandRunner.run(spec).expect_err(label);
+    let error = run(spec).expect_err(label);
     assert!(expected(&error), "{label}: unexpected error {error:?}");
     assert!(
         started.elapsed() < BOUND,
@@ -44,9 +50,7 @@ fn expect_bounded_failure(
 
 #[test]
 fn a_normal_exit_returns_captured_output_and_elapsed() {
-    let output = SystemCommandRunner
-        .run(&shell("printf hello", Duration::from_secs(5)))
-        .expect("printf must succeed");
+    let output = run(&shell("printf hello", Duration::from_secs(5))).expect("printf must succeed");
 
     assert_eq!(output.exit, ProcessExit::Code(0));
     assert_eq!(output.stdout.bytes, b"hello");
@@ -62,9 +66,7 @@ fn stdout_over_a_fail_limit_is_reported_and_the_child_is_reaped() {
     let script = format!("echo $$ > {}; printf 0123456789abcdef", pid_file.display());
     let spec = shell(&script, Duration::from_secs(5)).with_stdout(StreamLimit::fail(4));
 
-    let error = SystemCommandRunner
-        .run(&spec)
-        .expect_err("stdout must exceed the limit");
+    let error = run(&spec).expect_err("stdout must exceed the limit");
 
     assert!(
         matches!(error, CommandError::StdoutLimitExceeded { limit_bytes: 4 }),
@@ -92,9 +94,7 @@ fn stderr_over_a_truncate_limit_keeps_the_final_bytes() {
     )
     .with_stderr(StreamLimit::truncate(1024));
 
-    let output = SystemCommandRunner
-        .run(&spec)
-        .expect("a truncated stream still succeeds");
+    let output = run(&spec).expect("a truncated stream still succeeds");
 
     assert!(output.stderr.truncated, "stderr must report truncation");
     assert_eq!(output.stderr.bytes_seen, 1_048_587);
@@ -120,9 +120,7 @@ fn a_deadline_kills_and_reaps_the_child() {
 fn a_missing_program_is_a_spawn_error() {
     let spec = CommandSpec::new("/nonexistent/theoremc-test-binary", ["--help"], "/tmp");
 
-    let error = SystemCommandRunner
-        .run(&spec)
-        .expect_err("the program does not exist");
+    let error = run(&spec).expect_err("the program does not exist");
 
     assert!(
         matches!(error, CommandError::Spawn { .. }),
@@ -132,8 +130,7 @@ fn a_missing_program_is_a_spawn_error() {
 
 #[test]
 fn a_non_zero_exit_is_returned_as_data() {
-    let output = SystemCommandRunner
-        .run(&shell("exit 3", Duration::from_secs(5)))
+    let output = run(&shell("exit 3", Duration::from_secs(5)))
         .expect("a non-zero exit is not a runner failure");
 
     assert_eq!(output.exit, ProcessExit::Code(3));
@@ -160,8 +157,7 @@ fn a_grandchild_holding_the_pipes_is_reported_as_held_open() {
 
 #[test]
 fn a_child_killed_by_signal_reports_the_signal() {
-    let output = SystemCommandRunner
-        .run(&shell("kill -9 $$", Duration::from_secs(5)))
+    let output = run(&shell("kill -9 $$", Duration::from_secs(5)))
         .expect("a signalled child still produces a wait status");
 
     assert_eq!(output.exit, ProcessExit::Signal(9));
@@ -206,9 +202,7 @@ fn a_killed_child_with_a_grandchild_keeps_the_combined_bound() {
     let deadline = Duration::from_millis(200);
     let spec = shell("sleep 30 & sleep 30", deadline);
 
-    let error = SystemCommandRunner
-        .run(&spec)
-        .expect_err("the deadline expires while the grandchild holds the pipes");
+    let error = run(&spec).expect_err("the deadline expires while the grandchild holds the pipes");
 
     assert!(
         matches!(error, CommandError::TimedOut { .. }),
@@ -246,9 +240,7 @@ fn stderr_over_a_fail_limit_is_reported_as_a_stderr_limit() {
     let spec =
         shell("printf 0123456789 >&2", Duration::from_secs(5)).with_stderr(StreamLimit::fail(4));
 
-    let error = SystemCommandRunner
-        .run(&spec)
-        .expect_err("stderr must exceed the limit");
+    let error = run(&spec).expect_err("stderr must exceed the limit");
 
     assert!(
         matches!(error, CommandError::StderrLimitExceeded { limit_bytes: 4 }),
@@ -261,9 +253,7 @@ fn an_unrepresentable_deadline_is_rejected_before_spawning() {
     let spec = CommandSpec::new("/nonexistent/theoremc-never-started", ["--help"], "/tmp")
         .with_deadline(Duration::MAX);
 
-    let error = SystemCommandRunner
-        .run(&spec)
-        .expect_err("the deadline cannot be represented");
+    let error = run(&spec).expect_err("the deadline cannot be represented");
 
     assert!(
         matches!(

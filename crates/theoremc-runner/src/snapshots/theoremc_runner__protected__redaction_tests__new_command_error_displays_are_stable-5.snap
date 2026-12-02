@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/redaction_tests.rs
+expression: "CommandError::ProtectedDeliveryUnavailable\n{ name: ProtectedInputName::new(\"token\"), }.to_string()"
+---
+the production runner cannot deliver protected input 'token' yet

@@ -7,5 +7,6 @@
 // ADR-0016 and design §12.1.
 
 mod capture_accounting;
+mod protected_binding;
 
 fn main() {}

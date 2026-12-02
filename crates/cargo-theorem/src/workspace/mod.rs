@@ -216,12 +216,14 @@ impl ResolvedSelection {
 /// };
 /// use camino::Utf8PathBuf;
 /// use ortho_config::MapEnv;
-/// use theoremc_runner::{CommandError, CommandOutput, CommandRunner, CommandSpec};
+/// use theoremc_runner::{CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec};
 ///
 /// struct Fails;
 /// impl CommandRunner for Fails {
-///     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
-///         Err(CommandError::TimedOut { deadline: spec.deadline })
+///     fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError> {
+///         Err(CommandError::TimedOut {
+///             deadline: request.spec().deadline,
+///         })
 ///     }
 /// }
 ///

@@ -347,7 +347,19 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
     the binary then passed 26 of 26 under the documented raised-ceiling
     re-run, and all workspace doctests pass. The timeout is environmental, not
     a candidate defect.
-- [ ] `EP-M2` protected inputs and request validation.
+- [x] `EP-M2` protected inputs and request validation.
+  - [x] (2026-12-02) `protected.rs`, `binding_kernel.rs`, `cancel.rs`, and
+    `request.rs` added; `CommandSpec` carries declarations; `CommandError`
+    gains the four variants; `CommandRunner::run` takes `&CommandRequest`.
+  - [x] (2026-12-02) Every caller and double migrated: the `cargo metadata`
+    adapter, `resolve_selection`'s doctests, the recording, fixture, and
+    pinned-toolchain runners, and the runner's own system tests.
+  - [x] (2026-12-02) `verus/protected_binding.rs` verifies 27 items with no
+    `assume`, `admit`, or trusted body; the mirror tripwire covers all seven
+    binding kernels. A seeded removal of the duplicate scan fails the
+    enumeration, the named cases, and the tripwire.
+  - [x] (2026-12-02) Focused validation: 54 runner tests, 231 `cargo-theorem`
+    tests, 38 + 72 doctests, and workspace Clippy all pass.
 - [ ] `EP-H1` JSON stream-isolation regression test, committed with 4.2.4.
 - [ ] `EP-M3` provider traits, contexts, and provider validation.
 - [ ] `EP-M4` scripted runner, fake provider, runner-contract suite, and the
@@ -408,6 +420,13 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   `get`/`copied` cannot be called from ghost code; the binding proof therefore
   compares keys through a mirrored `key_at` helper whose postcondition gives
   the value form.
+- Observation (2026-12-02): the binding proof is tractable only when split into
+  small mirrored helpers (`key_at`, `find_key`, `contains_key`,
+  `find_duplicate`, `bind_each`, `find_extra`) whose contracts carry the
+  witnesses, and when the caller states the returned bound map through the
+  ground predicate `bound_ok` rather than restating its quantified clauses.
+  Restating the clauses left the solver unable to instantiate the helper's
+  postcondition quantifier.
 
 ## Decision log
 
@@ -799,6 +818,17 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
 - D38. Decision (maintainer, Q7): [#280], [#281], and [#285] are not
   notified. Their owners renumber their ADRs at merge time under the "lowest
   pull-request number wins" rule (`D24`). Date/Author: 2026-12-01, maintainer.
+- D39. Decision: request validation checks cancellation, then delivery modes,
+  then binding, exactly as the abstract model states. Because `DeliveryMode`
+  has only `Stdin` and a command may declare at most one standard-input input,
+  any request with two declarations is rejected as `UnsupportedDelivery` before
+  the binding kernel runs. The kernel's duplicate witness is therefore
+  unreachable through `CommandRequest::validate` in 4.4.1 and is covered by the
+  kernel's exhaustive enumeration; the runner-contract suite's two-declaration
+  case asserts the delivery fault. The public `CommandRequest::spec()` accessor
+  was added so a `CommandRunner` implementation can read the deadline without
+  exposing request fields. Date/Author: 2026-12-02, planning agent (consequence
+  of the normative interface).
 
 ## Open questions for the maintainer
 

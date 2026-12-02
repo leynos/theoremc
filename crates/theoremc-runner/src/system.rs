@@ -20,8 +20,8 @@ use wait_timeout::ChildExt;
 
 use crate::stream::{Reader, collect};
 use crate::{
-    CapturedStream, CommandError, CommandOutput, CommandRunner, CommandSpec, OverflowPolicy,
-    ProcessExit, StreamLimit,
+    CapturedStream, CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec,
+    OverflowPolicy, ProcessExit, StreamLimit,
 };
 
 /// Poll interval while waiting for the child.
@@ -36,17 +36,32 @@ const CLEANUP_GRACE: Duration = Duration::from_millis(500);
 /// # Examples
 ///
 /// ```no_run
-/// use theoremc_runner::{CommandRunner, CommandSpec, SystemCommandRunner};
+/// use theoremc_runner::{CommandRequest, CommandRunner, CommandSpec, SystemCommandRunner};
 ///
 /// let spec = CommandSpec::new("true", Vec::<String>::new(), ".");
-/// let output = SystemCommandRunner.run(&spec).expect("`true` must run");
+/// let output = SystemCommandRunner
+///     .run(&CommandRequest::new(&spec))
+///     .expect("`true` must run");
 /// assert_eq!(output.exit_code(), Some(0));
 /// ```
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemCommandRunner;
 
 impl CommandRunner for SystemCommandRunner {
-    fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
+    fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError> {
+        let validated = request.validate()?;
+        if let Some(declaration) = validated.spec().protected_inputs.first() {
+            return Err(CommandError::ProtectedDeliveryUnavailable {
+                name: declaration.name.clone(),
+            });
+        }
+        Self::run_spec(validated.spec())
+    }
+}
+
+impl SystemCommandRunner {
+    /// Run one already-validated specification.
+    fn run_spec(spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
         let span = tracing::info_span!(
             "process.run",
             program = %spec.program_name(),
