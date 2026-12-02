@@ -25,7 +25,7 @@ pub trait BackendReplay: Send + Sync {
     /// # Errors
     ///
     /// Returns [`BackendError::UnexpectedOutput`] when the output is
-    /// unrecognised.
+    /// unrecognized.
     fn parse_replay(
         &self,
         request: &ReplayRequest,

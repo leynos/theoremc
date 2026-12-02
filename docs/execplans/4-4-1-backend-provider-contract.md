@@ -373,8 +373,18 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
     sources, invalid digests, and out-of-bounds download or stream limits.
   - [x] (2026-12-02) Focused validation: 92 runner tests and 66 runner
     doctests pass; workspace Clippy is clean.
-- [ ] `EP-M4` scripted runner, fake provider, runner-contract suite, and the
+- [x] `EP-M4` scripted runner, fake provider, runner-contract suite, and the
   success scenario (end of PR B; roadmap criterion met).
+  - [x] (2026-12-02) `test_support` feature with `ScriptedCommandRunner`,
+    `RecordedCommand`, `ScriptError`, `FakeBackend`, and
+    `FakeBackend::without_replay`. The scripted runner applies the shared
+    `CommandRequest::validate` and records only public protected names.
+  - [x] (2026-12-02) `tests/runner_contract.rs` runs the same validation cases
+    against both runners, plus the argument-vector property test and the named
+    metacharacter case. `tests/no_global_state.rs` is the no-process-global-state
+    fitness test. The feature file has six scenarios and all pass.
+  - [x] (2026-12-02) Focused validation: 109 runner tests, 70 runner doctests,
+    and runner Clippy pass.
 - [ ] `EP-M5` moved to roadmap 4.4.2 (`D29`).
 - [ ] `EP-M6` documentation, ADR, and roadmap closure (end of PR C).
 
@@ -431,6 +441,11 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   `get`/`copied` cannot be called from ghost code; the binding proof therefore
   compares keys through a mirrored `key_at` helper whose postcondition gives
   the value form.
+- Observation (2026-12-02): Gherkin placeholders written inside quotes capture
+  the quotes as part of the value, so the behavioural steps strip them before
+  using a name, code, status, or reason. The fake backend also splits `PATH`
+  manually instead of using `std::env::split_paths`, because the fitness test
+  forbids any `std::env` token in the crate.
 - Observation (2026-12-02): the binding proof is tractable only when split into
   small mirrored helpers (`key_at`, `find_key`, `contains_key`,
   `find_duplicate`, `bind_each`, `find_extra`) whose contracts carry the

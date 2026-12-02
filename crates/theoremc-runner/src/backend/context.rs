@@ -70,9 +70,11 @@ impl EnvironmentSnapshot {
         let Some(search) = self.get("PATH") else {
             return Vec::new();
         };
-        std::env::split_paths(search)
-            .filter_map(|directory| Utf8PathBuf::from_path_buf(directory).ok())
-            .map(|directory| directory.join(program))
+        let separator = if cfg!(windows) { ';' } else { ':' };
+        search
+            .split(separator)
+            .filter(|directory| !directory.is_empty())
+            .map(|directory| Utf8PathBuf::from(directory).join(program))
             .collect()
     }
 }

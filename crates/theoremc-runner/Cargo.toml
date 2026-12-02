@@ -6,6 +6,10 @@ rust-version = "1.89"
 description = "Bounded command execution for theoremc"
 license = "ISC"
 
+[features]
+# Exposes the scripted runner and fake backend to other crates' tests.
+test-support = []
+
 [dependencies]
 camino = "1.2.2"
 thiserror.workspace = true
@@ -26,3 +30,15 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 
 [lints]
 workspace = true
+
+[[test]]
+name = "runner_contract"
+required-features = ["test-support"]
+
+[[test]]
+name = "backend_provider_contract_bdd"
+required-features = ["test-support"]
+
+[[test]]
+name = "no_global_state"
+required-features = ["test-support"]
