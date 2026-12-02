@@ -68,15 +68,14 @@ Tasks cite these sources with `§` section references. ADRs are cited by number.
 ## Sequencing rules
 
 - Phases record delivery intent, not a strict barrier: a task may start once
-  every item in its `Requires` bullet is complete. Phase 5 depends only on the
-  completed compile-time foundation, not on phase 4, so steps 4.2 to 4.5 may
-  proceed alongside phase 5. Theorem execution in step 6.2 joins the two
-  streams.
+  every item in its `Requires` bullet is complete. Phase 5 can proceed
+  alongside phase 4 except that task 5.1.1 depends on the Verus verification
+  infrastructure in 4.4.1. Theorem execution in step 6.2 joins the two streams.
 - Keep work off the vertical-slice path unless it directly blocks the slice,
   as ADR-0011 decision 7 requires. That covers build-support crate extraction
   (4.3.1), stable ID aliases (step 6.1), rich report rendering (step 6.3),
   concrete playback (step 6.4), Dylint enforcement (step 7.1), localization
-  (phase 8), the full RFC 0001 law catalogue, and Verus bindings.
+  (phase 8), the full RFC 0001 law catalogue, and Verus backend bindings.
 - Do not implement high-level `cargo theorem run` until both Kani execution
   semantics and the backend provider and pin-check contracts are stable.
 - Make the real version 1 Kani proof and counterexample in step 5.1 the next
@@ -616,13 +615,19 @@ discovery, and suite writing; `HarnessPlan` belongs in `theoremc-core` per
 ADR-0006. Schema version 2 laws, rich reports, and non-Kani backends are out of
 scope. See theoremc-design.md §§8.1-8.4, ADR-0006, and ADR-0011.
 
-- [ ] 5.1.1. Introduce the internal backend-neutral `HarnessPlan` in
-  `theoremc-core` with resolved invocations, source provenance, stable
-  obligation identities, and explicitly opaque Rust predicates.
-  - Requires 3.3.2.
+- [ ] 5.1.1. Introduce the internal backend-neutral `HarnessPlan` and formally
+  verify its flat binding-scope kernel in `theoremc-core`.
+  - Requires 3.3.2, 4.4.1.
   - See ADR-0006, ADR-0007, ADR-0008, and ADR-0011.
-  - Success: plan fixtures contain no token streams, Kani syntax, or generated
-    local names as semantic identities.
+  - Deliver resolved invocations, structural provenance, stable obligation
+    identities and opaque Rust predicates. Keep backend-generated identifiers
+    out of semantic identity fields.
+  - Success: the shared 4.4.1 Verus target proves prefix extension, soundness,
+    completeness and deterministic earliest scope failure on arbitrary finite
+    event sequences. The ordinary test gate checks the production mirror.
+    Independent exhaustive and generated tests cover the adapter and validator.
+    Seeded defects fail the proof, production tests and mirror check at their
+    respective boundaries.
 - [ ] 5.1.2. Lower the supported version 1 subset into the shared plan:
   ordered typed `Forall`, `Assume`, `Let`, infallible `call` with bound results,
   `Prove`, and `Witness`.
@@ -685,6 +690,14 @@ scope. See theorem-file-specification.md §4 and theoremc-design.md §§4.4, 8.2
     ADR-0011.
   - Success: Kani explores both branches under bounded settings and nested
     obligations retain structural identities.
+- [ ] 5.2.4. Extend the verified binding-scope kernel to nested lexical
+  scopes introduced by `maybe`.
+  - Requires 5.1.1, 5.2.3.
+  - Reuse the production-to-proof mirror check and Verus gates established by
+    4.4.1 and 5.1.1.
+  - Success: machine-checked proofs establish scope entry, branch-local
+    visibility, scope exit, and the existing flat-kernel guarantees for
+    nested finite event sequences.
 
 ### 5.3. Enforce expected results and non-vacuity at run time
 
