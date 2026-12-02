@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (design review applied; awaiting user approval)
+Status: DRAFT (reconciled with PR #258; awaiting implementation approval)
 
 Branch: `5-1-1-internal-backend-neutral-harness-plan`
 
@@ -33,26 +33,13 @@ This task introduces that plan as a data model whose invariants are enforced at
 construction. It does not lower theorem documents into the plan (task 5.1.2),
 render the plan to Kani (task 5.1.3), or run Kani (task 5.1.4). After this task
 a developer can build, in Rust, the plan of the longhand idempotence theorem
-that ADR-0011 decision 6 prefers as the first vertical-slice example:
-
-```rust,no_run
-let plan = HarnessPlan::try_new(theorem, provenance, evidence, vec![
-    Operation::Symbolic(/* forall[0]: x: u8 */),
-    Operation::Assume(/* assume[0]: opaque Rust `x <= 200` */),
-    Operation::Invoke(/* let[0]: once = demo.normalize(value: x) */),
-    Operation::Invoke(/* let[1]: twice = demo.normalize(value: once) */),
-    Operation::Assert(/* prove[0]: opaque Rust `once == twice` */),
-    Operation::Cover(/* witness[0]: opaque Rust `once != x` */),
-])?;
-```
-
-and observe three things. The plan is accepted and lists the operation
-identities `forall[0]`, `assume[0]`, `let[0]`, `let[1]`, `prove[0]`, and
-`witness[0]`. The same operations with the two invocations swapped are rejected
-with an error naming binding `once`, site `let[1]`, and argument `value`,
-because a plan cannot exist in an ill-formed state. And a snapshot of the plan
-contains no `kani::` syntax, no token streams, and no mangled `theorem__…__h…`,
-`__theoremc__…`, or `crate::theorem_actions::…` names.
+that ADR-0011 decision 6 selects. Its six operations have the identities
+`forall[0]`, `assume[0]`, `let[0]`, `let[1]`, `prove[0]`, and `witness[0]`.
+Swapping the invocations reports binding `once` at `let[1]` in argument
+`value`. A developer can run `make verus` to check the scope rule behind that
+diagnostic and `make test` to check the production mirror and the diagnostic
+produced from actual operations. The snapshot shows which values come from the
+author and which identify operations.
 
 No user-visible behaviour changes. `cargo build`, `theorem_file!` expansion,
 diagnostics, and the `cargo theorem` command line are untouched, so
@@ -72,31 +59,34 @@ well-formedness contract that renderers may rely on.
   re-export `harness_plan` from the `theoremc` facade: the plan is an internal
   interface with no public stability commitment (ADR-0006 non-goals; ADR-0007
   "What may break after theoremc 0.2").
-- Do not change the public schema domain model (`schema::types`,
-  `schema::arg_value`, `schema::newtypes`) or the loader's return types
-  (ADR-0006 decision 3). Moving crate-private validation modules is allowed
-  (milestone `EP-M1`, decision D13) provided every public path is unchanged.
+- Do not change the public schema domain model (including the re-exports
+  from `theoremc_core::schema` and the public `schema::arg_value` module) or
+  the loader's return types (ADR-0006 decision 3). Moving crate-private
+  validation modules is allowed (milestone `EP-M1`, decision D13) provided
+  every public path is unchanged.
 - The plan model must not depend on structural schema types. It may import
   only this allow-list of shared leaf items: `CanonicalActionName` (from
   `crate::canonical_action_name`), `schema::TheoremName`,
   `schema::KaniExpectation`, `schema::validate_identifier`, and the
-  crate-private `crate::rust_syntax` validators. It must never import
-  `TheoremDoc`, `Step`, `LetBinding`, `ActionCall`, `Assertion`, `Assumption`,
+  crate-private `crate::rust_syntax` validators. Use the existing
+  `crate::path_format` helper for separators. It must never import `TheoremDoc`,
+  `Step`, `LetBinding`, `ActionCall`, `Assertion`, `Assumption`,
   `WitnessCheck`, `ArgValue`, or `LiteralValue`. A boundary test enforces this
   list.
-- No type reachable from `HarnessPlan` may contain `proc_macro2` values,
-  `syn` syntax trees, `quote` output, Kani attribute or macro names, mangled
-  action, module, or harness identifiers, or any other generated Rust local
-  name (ADR-0006 decision 1; ADR-0007 invariant 7; roadmap success criterion).
-  `syn` may be used inside constructors to validate and canonicalize text;
-  parsed trees must be discarded.
+- Represent semantic data with owned domain values. Keep parsed syntax trees,
+  token streams, renderer paths and generated identifiers out of model fields.
+  Constructors may parse Rust transiently. Authored expressions and type text
+  may contain arbitrary valid identifiers, paths and literals, including names
+  that resemble renderer output.
 - Every opaque Rust predicate is an explicit `Predicate::OpaqueRust` value
   (ADR-0006 decision 3; ADR-0007 invariant 6).
 - Do not add a backend trait, capability checker, Law IR, `Branch` or
   `Compare` operations, `must` semantics, lowering from `TheoremDoc`, renderer
   queries, or a plan-equivalence relation. Those belong to tasks 5.1.2 to 5.4.x
   (ADR-0006 "Minimum plan repertoire"; ADR-0011 decisions 2 and 3).
-- Do not add Verus tooling, proofs, or CI in this task (decision D11).
+- Prove the flat scope kernel using 4.4.1's proof entry point and mirror
+  checker. Extend their inventory and CI paths, retaining the existing install,
+  pins, checksum, schedule and ordinary test-gate convention.
 - No new production dependency. The only authorized new development
   dependency is `insta` 1.47.2 for `theoremc-core`, matching `theoremc-macros`.
   `googletest`, `pretty_assertions`, `proptest`, and `rstest` are already
@@ -113,74 +103,65 @@ well-formedness contract that renderers may rely on.
 
 ## Tolerances (exception triggers)
 
-The comparison base is commit `4c059669c0503ff0cb95764283449e27128e7781`
-(`4c05966`, the base of this branch). Every size limit below excludes this
-ExecPlan file, including when it is updated in the same commit. Each category
-is enforced independently: spare capacity in one category never offsets another.
+The comparison base is the exact 4.4.1 head recorded in `Progress` when this
+plan is reconciled. At EP-M0 record the accepted parent landing as the new
+comparison base so upstream churn is excluded. The 5.1.1 ExecPlan is excluded
+from all size limits. Every category is enforced independently. Spare capacity
+in one category does not offset another.
 
-Classification uses whole-file rules:
+Count net lines by changed hunk purpose. Production Rust and tests, including
+fixtures and negative controls, are code. Verus specifications and verified
+mirrors are proof code. Cargo manifests, Makefile additions, CI configuration,
+and tool metadata are configuration. Other Markdown is documentation. Snapshot
+files are excluded from line totals but included in changed-file counts. Count
+each changed line once. Count all Rustdoc code examples, including compile-fail
+examples, under doctests. Count controls implemented in tests under controls
+and shared fixtures under fixtures. Use
+`git diff --find-renames --numstat "$base"` and inspect mixed hunks with
+`git diff --unified=0 "$base"`. Include new files in the staged diff. Exclude
+generated lockfile lines. Count the lockfile as a changed file. Moves count
+once for file totals and use net line changes. Record the exact comparison SHA,
+paths, commands, and category totals before the first implementation commit and
+after each delivery plateau.
 
-- Code: `crates/**/*.rs`, `tests/**/*.rs`, and `crates/**/tests/**/*.rs`.
-- Configuration: `**/Cargo.toml`.
-- Documentation: `docs/**/*.md` except `docs/execplans/`.
-- Generated exclusions from line counts (still counted as files):
-  `Cargo.lock` and `insta` `*.snap` files.
-- File moves count once in the file count and contribute their net line
-  change (normally zero).
+- Files: more than 45 changed non-ExecPlan files.
+- Production Rust: more than 1,600 net lines, excluding Rustdoc examples.
+- Rustdoc examples, including `compile_fail`: more than 650 net lines.
+- Fixtures: more than 350 net lines.
+- Exhaustive oracle and coverage classification: more than 1,100 net lines.
+- Property and generated tests: more than 1,050 net lines.
+- M1-M7 negative controls: more than 650 net lines.
+- Named unit, integration, snapshot, and boundary tests: more than 1,000 net
+  lines.
+- Verus specification, proofs, and mirror: more than 1,000 net lines.
+- Total code: more than 7,400 net lines.
+- Configuration: more than 200 net lines, excluding unchanged 4.4.1 shared
+  infrastructure.
+- Documentation: more than 700 net lines, excluding this ExecPlan.
+- Interface: any stable public API change, facade re-export, or schema public
+  path change.
+- Architecture: a second Verus installation, pin, checksum convention, CI
+  workflow, mirror framework, or validator; a competing canonical theorem
+  identity; or an expansion into lowering, Kani rendering, nested scopes,
+  semantic-law expansion, or theorem execution.
+- Verification: any need for `assume`, `admit`, trusted external proof bodies,
+  or an unverified claim that the proof establishes operation-adapter or whole
+  validator properties.
+- Iterations: stop and escalate if a focused acceptance gate still fails
+  after five fix attempts.
+- Time: stop and report if any implementation plateau exceeds its upper estimate
+  by more than 25% of active working time. Re-estimate before continuing; do
+  not silently absorb a materially larger proof or integration effort.
+- Ambiguity: stop only if new evidence makes an accepted identity, scope, or
+  representation decision materially ambiguous.
 
-Count net lines per category with:
-
-```sh
-git diff --numstat 4c05966 -- <category paths> ':(exclude)docs/execplans/**' \
-  ':(exclude)Cargo.lock' ':(exclude)**/*.snap' \
-  | awk '{ net += $1 - $2 } END { print net }'
-```
-
-Count changed files with:
-
-```sh
-git diff --name-only --find-renames 4c05966 -- ':(exclude)docs/execplans/**' | wc -l
-```
-
-- Files: more than 36 changed non-ExecPlan files.
-- Code: more than 2,600 net lines. Within that, production (non-test) source
-  under `crates/theoremc-core/src/harness_plan/` more than 1,500 net lines.
-- Configuration: more than 20 net lines.
-- Documentation: more than 450 net lines.
-- Interface: any change to a public item outside
-  `theoremc_core::harness_plan`, or any re-export of it from another crate.
-- Dependencies: any dependency beyond those authorized in `Constraints`.
-- Architecture: any need to change the schema domain types, the loader, the
-  macro crate, or the build-support crate; any need for line or column spans in
-  the plan (decision D3); any need to import a schema item outside the
-  allow-list.
-- Iterations: if a gate still fails after 5 fix attempts, stop and escalate.
-- Time: if any milestone exceeds 6 hours of active work, stop and escalate.
-- Ambiguity: if ADR-0006, ADR-0007, ADR-0011, or the roadmap admit two
-  materially different readings of a requirement, stop and present options.
-
-Budget rationale. The survey in `Context and orientation` estimates about 1,300
-production lines across 14 small modules (each with Rustdoc examples), about
-1,050 test lines (unit tables, the exhaustive and generated differential tests,
-the snapshot, and the boundary test), and the `rust_syntax` move (net near
-zero): roughly 2,350 code lines, so 2,600 leaves about 10% contingency. The
-estimated file count is 30 (14 production files, 8 test files, 1 snapshot, 2
-moved files and their 2 moved test files, the core manifest, `Cargo.lock`, and
-5 documentation files, counting `lib.rs` and `schema/mod.rs` edits), so 36
-tolerates two 400-line splits. Comparable completed plans set 500 to 700 net
-lines across 8 to 12 files (`2-2-2`, `3-2-2`, `3-3-1`, `3-3-2`, `1-2-4`) and
-none revised their budgets; their surprises were the 400-line file limit and
-tooling, not underestimated scope. This task's surface is roughly three times
-theirs because it introduces a new module family of a dozen types with their
-own tests. Configuration covers one development-dependency line. Documentation
-covers one design-document section (about 200 lines), the developers' guide
-(about 120 lines), and layout, contents, and roadmap edits.
+The measured comparisons and estimates appear under Plan of work.
 
 ## Risks
 
 - Risk: the 400-line file limit forces late splits. Severity: low. Likelihood:
   medium. Mitigation: the layout places each concern in its own file with a
-  sibling `*_tests.rs` file; the file tolerance allows two splits.
+  sibling `*_tests.rs` file; check file counts per plateau.
 - Risk: Whitaker or Clippy pedantic lints (`missing_const_for_fn`,
   `must_use_candidate`, `needless_pass_by_value`, `shadow_*`,
   `missing_docs_in_private_items`) force API churn. Severity: low. Likelihood:
@@ -198,11 +179,10 @@ covers one design-document section (about 200 lines), the developers' guide
 - Risk: CodeScene "String Heavy Arguments" scoring on newtype constructors.
   Severity: low. Likelihood: medium. Mitigation: only leaf newtypes accept
   `&str`; aggregate constructors take newtypes.
-- Risk: local `make test` fails in the two Kani scenarios for environmental
-  reasons unrelated to this work (a known shadow-loading problem with
-  `librustc_driver`). Severity: low. Likelihood: medium. Mitigation: record the
-  baseline in milestone `EP-M0`; treat an identical pre-existing failure as
-  baseline, not regression, and say so in the PR.
+- Risk: nested Cargo fixture timeouts obscure test results on a busy host.
+  Use the inherited warm-up, shared target and bounded runner. Record terminal
+  results on the candidate and distinguish compilation or timeout failures from
+  failed assertions.
 - Risk: `make check-fmt` does not inspect committed Markdown, because
   `mdtablefix --git` only sees uncommitted files. Severity: low. Likelihood:
   high. Mitigation: run `mdtablefix --check` on each changed Markdown file
@@ -210,11 +190,19 @@ covers one design-document section (about 200 lines), the developers' guide
 - Risk: positional identities change when authors reorder items. Severity:
   low. Likelihood: certain. Mitigation: this is ADR-0006 decision 6's accepted
   scheme; stable external aliases are roadmap step 6.1. Document it.
-- Risk: the flat scope kernel is adopted by task 5.2.3 without restating its
-  contract for nested scopes. Severity: medium. Likelihood: medium. Mitigation:
-  the design document records the flat kernel's contract and the unproved lemma
-  statements, says explicitly that block scoping changes them, and the proposed
-  roadmap task (decision D11) owns the scoped proof.
+- A passing mirror check compares marked text. A helper, changed field type or
+  executable statement hidden by a ghost marker could invalidate the claim.
+  Review the entire call graph, layouts and annotations, and mutate a real
+  marked body. A difference with semantic effect blocks the proof plateau.
+- Ordered vector membership can be quadratic in plan size. Exercise long
+  collision-free prefixes and late errors on representative fixtures; record
+  sizes and timings before considering a representation change. Any change
+  affecting the proof needs a matching verified representation.
+- Branch-local definitions expire on exit. Task 5.2.4 must state scoped
+  prefix extension in terms of visible bindings and retain flat sequences as a
+  special case. Apply the same proof, mirror and oracle checks there.
+- The provider branch is moving. Verify parent delivery and refresh paths,
+  measurements, tests and tool contracts at EP-M0 before consuming them.
 
 ## Progress
 
@@ -227,15 +215,23 @@ covers one design-document section (about 200 lines), the developers' guide
 - [x] (2026-11-16) Design review by a four-member community-of-experts panel
   (structure, contracts, alternatives and viability, failure modes and cost);
   verdict "revise"; revisions applied (decisions D11 to D20).
-- [ ] Plan approved by the user.
-- [ ] `EP-M0` Baseline gates recorded.
-- [ ] `EP-M1` Neutral Rust-syntax module, identity, provenance, and leaf
-  values.
-- [ ] `EP-M2` Resolved invocations, operations, and evidence.
-- [ ] `EP-M3` Well-formed `HarnessPlan` with executable verification.
-- [ ] `EP-M4` Documentation, roadmap, and delivery closure.
+- [x] (2026-12-02) Replayed the two plan commits from boundary
+  `4c059669c0503ff0cb95764283449e27128e7781` and child `051db9a` onto
+  `4-4-1-backend-provider-contract` at
+  `975b660a0b3c796f41fbc7913b522c6c75090441`. The only resolution retained both
+  the 4.2.1 and 5.1.1 index entries. Range-diff preserved the series. Revised
+  the plan and roadmap for this parent.
+- [ ] Explicit approval for implementation.
+- [ ] EP-M0 record final parent, dependency contracts and green baseline.
+- [ ] EP-M1 share syntax validation and implement typed leaf values.
+- [ ] EP-M2 deliver the flat event scan, proofs, mirror and controls.
+- [ ] EP-M3 deliver the immutable operations, validator and differential tests.
+- [ ] EP-M4 verify the architecture and document the completed contract.
 
 ## Surprises & discoveries
+
+The observations below informed the November draft. The reconciled module paths
+and current verification dependencies appear in Context and orientation.
 
 - Observation: the schema domain model keeps no source spans or document index.
   Evidence: `TheoremDoc` (`crates/theoremc-core/src/schema/types.rs`) has no
@@ -375,25 +371,26 @@ covers one design-document section (about 200 lines), the developers' guide
   on `TheoremDoc`. Rationale: lowering is task 5.1.2; keeping the model free of
   structural schema imports is what the allow-list boundary test enforces.
   Date/Author: 2026-11-16, planning agent, revised after review (Pandalump).
-- D11. Decision: do not adopt Verus in this task. State the flat kernel's
-  abstract model and lemma statements (`L-step`, `L-sound`, `L-complete`) in
-  the design document as unproved obligations, discharge them for this task by
-  a small-scope exhaustive differential test and a generated differential test,
-  and propose a new roadmap task after 5.2.3, "Prove the scoped binding and
-  identity kernel with Verus", whose model is the tree-shaped kernel with a
-  scope stack. Rationale: three of four reviewers independently found that task
-  5.2.3's block-scoped `maybe` changes the kernel's meaning rather than
-  extending it: a binding defined inside a branch must not be visible after it,
-  so `L-step` over a growing set of definitions is false for scoped plans and
-  the proof would be rewritten. The Verus on-ramp requires a kernel that is
-  "small and stable enough to prove" and keeps Verus off the pull-request gate;
-  ADR-0011 decision 7 keeps noncritical work off the vertical-slice path, and
-  this task blocks 5.1.2 to 5.1.4. The scoped kernel is where bounded tests
-  weaken and an unbounded proof earns its upkeep. Superseded draft: a Verus
-  milestone with ADR-0014, pins, Makefile targets, a CI job, and contract
-  tests. This is a user-visible scope choice: the user may direct its
-  reinstatement. Date/Author: 2026-11-16, planning agent, revised after review
-  (Wafflecat, Dinolump, Doggylump, Pandalump).
+- D11 (historical; superseded by D21 on 2026-12-02). Decision: do not adopt
+  Verus in this task. State the flat kernel's abstract model and lemma
+  statements (`L-step`, `L-sound`, `L-complete`) in the design document as
+  unproved obligations, discharge them for this task by a small-scope
+  exhaustive differential test and a generated differential test, and propose a
+  new roadmap task after 5.2.3, "Prove the scoped binding and identity kernel
+  with Verus", whose model is the tree-shaped kernel with a scope stack.
+  Rationale: three of four reviewers independently found that task 5.2.3's
+  block-scoped `maybe` changes the kernel's meaning rather than extending it: a
+  binding defined inside a branch must not be visible after it, so `L-step`
+  over a growing set of definitions is false for scoped plans and the proof
+  would be rewritten. The Verus on-ramp requires a kernel that is "small and
+  stable enough to prove" and keeps Verus off the pull-request gate; ADR-0011
+  decision 7 keeps noncritical work off the vertical-slice path, and this task
+  blocks 5.1.2 to 5.1.4. The scoped kernel is where bounded tests weaken and an
+  unbounded proof earns its upkeep. Superseded draft: a Verus milestone with
+  ADR-0014, pins, Makefile targets, a CI job, and contract tests. This is a
+  user-visible scope choice: the user may direct its reinstatement.
+  Date/Author: 2026-11-16, planning agent, revised after review (Wafflecat,
+  Dinolump, Doggylump, Pandalump).
 - D12. Decision: plan fixtures (the longhand idempotence plan and its
   variants) live in `harness_plan::test_fixtures`, compiled for unit tests and
   behind the existing `test-support` feature, matching `schema::test_fixtures`.
@@ -437,18 +434,18 @@ covers one design-document section (about 200 lines), the developers' guide
   keeps snapshots machine-independent. Leading `./` removal and the full
   canonical external ID remain task 4.2.2. Date/Author: 2026-11-16, planning
   agent, after review (Telefono, Doggylump).
-- D17. Decision: operation sites are typed, so an operation's kind and section
-  always agree (`INV-section-kind` holds by construction): `SymbolicBinding`
-  takes a `forall` position, `PredicateObligation` has `assumption`,
-  `assertion`, and `witness` constructors, and an invocation site is
-  `InvocationSite::Let(position)` (which requires a result binding) or
-  `InvocationSite::Do(position)` (result optional). Rationale: a renderer that
-  labels a failure with the wrong section breaks ADR-0011's identity acceptance
-  criterion. The `Do`-without-`as` rule for non-unit results is task 5.2.1's
-  and is not enforced here. Section order is not enforced: version 2 laws may
-  interleave operations, and rustc reports an opaque predicate that names a
-  later binding. Date/Author: 2026-11-16, planning agent, after review
-  (Telefono, Doggylump).
+- D17 (construction mechanism corrected by D22). Decision: operation sites are
+  typed, so an operation's kind and section always agree (`INV-section-kind`
+  holds by construction): `SymbolicBinding` takes a `forall` position,
+  `PredicateObligation` has `assumption`, `assertion`, and `witness`
+  constructors, and an invocation site is `InvocationSite::Let(position)`
+  (which requires a result binding) or `InvocationSite::Do(position)` (result
+  optional). Rationale: a renderer that labels a failure with the wrong section
+  breaks ADR-0011's identity acceptance criterion. The `Do`-without-`as` rule
+  for non-unit results is task 5.2.1's and is not enforced here. Section order
+  is not enforced: version 2 laws may interleave operations, and rustc reports
+  an opaque predicate that names a later binding. Date/Author: 2026-11-16,
+  planning agent, after review (Telefono, Doggylump).
 - D18. Decision: errors carry structural locations. `PlanError` variants are
   `UndefinedBinding { binding, site, argument: ArgumentPath }`,
   `DuplicateBinding { binding, site }`, `DuplicateIdentity { id }`,
@@ -462,13 +459,14 @@ covers one design-document section (about 200 lines), the developers' guide
   lowering has no source text after loading, so a structural location is the
   only location it can report. Date/Author: 2026-11-16, planning agent, after
   review (Telefono).
-- D19. Decision: the scope kernel is a pure function generic over binding and
-  identity key types that uses only `Eq` and `Ord`, over events whose uses are
-  an ordered sequence. Rationale: genericity makes renaming invariance
-  (`L-abstraction`) hold by parametricity rather than by argument, lets the
-  exhaustive test enumerate small integer keys, and gives a future Verus model
-  the same shape. Ordered uses make "first undefined use" well defined.
-  Date/Author: 2026-11-16, planning agent, after review (Doggylump).
+- D19 (representation superseded by D23). Decision: the scope kernel is a pure
+  function generic over binding and identity key types that uses only `Eq` and
+  `Ord`, over events whose uses are an ordered sequence. Rationale: genericity
+  makes renaming invariance (`L-abstraction`) hold by parametricity rather than
+  by argument, lets the exhaustive test enumerate small integer keys, and gives
+  a future Verus model the same shape. Ordered uses make "first undefined use"
+  well defined. Date/Author: 2026-11-16, planning agent, after review
+  (Doggylump).
 - D20. Decision: no behaviour-driven development (BDD) suite in this task.
   Rationale: the plan model has no external actor; every candidate scenario
   restated a named `rstest` case, and adding `rstest-bdd` to `theoremc-core`
@@ -478,709 +476,738 @@ covers one design-document section (about 200 lines), the developers' guide
   scenarios are retained in `Validation and acceptance` as named-test
   acceptance. Date/Author: 2026-11-16, planning agent, after review (Dinolump).
 
+- D21 (2026-12-02). Deliver unbounded flat-scope proofs with the first
+  production kernel. The upstream investment in pinned tooling, a shared proof
+  entry point and a mandatory mirror check supersedes D11's cost premise.
+  Roadmap 5.2.4 generalizes the verified contract after 5.2.3.
+- D22 (2026-12-02). A public predicate payload could be rewrapped under the
+  wrong variant in D17. Make the operation opaque. Each constructor takes a
+  source position and derives its section. A let call requires a result binding
+  at the type boundary. Renderers receive a borrowed read-only view.
+- D23 (2026-12-02). D19's generic ordered-set approach leaves a mismatch
+  between representation and proof. Use the same ordered vectors and typed
+  equality keys on both sides. The adapter assigns ordinals separately to
+  binding and obligation identities; they are ephemeral and private to a
+  validation run. Structural identity and diagnostics retain the domain values.
+  Prove injective renaming for the mathematical scan.
+- D24 (2026-12-02). Compute the earliest scope failure and the earliest
+  inconsistent signature with their operation indices. Select the smaller
+  index, breaking ties in favour of scope. An action conflict at index 1
+  therefore survives a scope error at index 2. A clean structural result
+  precedes any check for a missing witness.
+
 ## Outcomes & retrospective
 
-Not started.
+Implementation awaits approval.
 
 ## Context and orientation
 
-Base revision: `4c059669c0503ff0cb95764283449e27128e7781`. Line numbers below
-refer to that revision; relocate symbols with `rg -n '<symbol>' crates`.
+The revised plan is reconciled against 4.4.1 pull request #258 at head
+975b660a0b3c796f41fbc7913b522c6c75090441. That revision records the
+approval-ready 4.4.1 plan. PR #257 (4.2.1) is merged at 5367a19; workspace
+resolution and its bounded command runner are already part of the repository
+baseline. PR #258 was open at reconciliation on 2 December 2026. PR #259
+targets that parent. Milestones that consume Verus, production-to-proof mirror
+checking, or their gates depend on those 4.4.1 deliverables being merged and
+available on the stack base.
 
-### The workspace
+### Stack maintenance
 
-`Cargo.toml` at the repository root declares the `theoremc` facade package and
-the workspace members `crates/theoremc-core`, `crates/theoremc-macros`,
-`crates/theoremc-build-support`, `crates/cargo-theorem`, and
-`crates/test-helpers`. The toolchain is pinned in `rust-toolchain.toml`
-(`nightly-2026-11-16`); the minimum supported Rust version is 1.89. Workspace
-lints in the root `Cargo.toml` deny, among others, `expect_used`, `unwrap_used`,
-`indexing_slicing`, `missing_docs`, `missing_docs_in_private_items`,
-`missing_assert_message`, `missing_const_for_fn`, `must_use_candidate`, and
-`shadow_*`.
+PR #259 owns only the child range above PR #258. Preserve its old head, parent
+boundary and expected remote SHA before synchronization. On parent movement,
+fetch both PRs and inspect the stack map. Replay only the child's commits onto
+the new parent when integration is needed. Compare the old and new ranges with
+`git range-diff`, inspect the parent-relative diff, rerun the gates and publish
+with an explicit lease. After a squash merge, inspect GitHub's updated child
+head and base first. If necessary replay from the **old parent tip** onto fresh
+`origin/main`, retarget the child to `main` and recheck the diff and gates.
+Preserve recovery refs until parity is confirmed. Use `gh stack link` with
+existing PR numbers for the hosted chain; prune only after acceptance.
 
-### The current pipeline
+### The workspace and current pipeline
 
-The root `build.rs` calls `theoremc_build_support::prepare_build_script()`,
-which discovers `theorems/**/*.theorem` and writes `OUT_DIR/theorem_suite.rs`
-containing one `theorem_file!("<path>");` line per file. The root `src/lib.rs`
-includes that suite. The `theorem_file!` macro
-(`crates/theoremc-macros/src/lib.rs`, `expand_theorem_file_at`) loads documents
-through `theoremc_core::load_theorem_file_from_manifest_dir`, builds a
-macro-local `ExpansionPlan` in `crates/theoremc-macros/src/query.rs`
-(`plan_expansion`), and renders tokens in
-`crates/theoremc-macros/src/render.rs`. The output is a per-file module with
-action probes, referenced-type probes, and a `#[cfg(kani)]` module of empty
-`#[kani::proof]` harnesses whose unwind comes from `doc.evidence.kani`. Nothing
-consumes `Let`, `Do`, `Assume`, `Prove`, or `Witness` yet. The root crate's
-test-only `src/arg_lowering.rs` prototype turns `ArgValue` into `TokenStream`s;
-task 5.1.3 promotes it.
+The root `theoremc` facade shares its workspace with `theoremc-core`,
+`theoremc-macros`, `theoremc-build-support`, `cargo-theorem`, `test-helpers` and
+`theoremc-runner`. The toolchain is `nightly-2026-11-30`, with library MSRV
+1.89. Merged 4.2.1 adds Cargo metadata-backed package selection through
+`crates/cargo-theorem/src/workspace/` and the bounded injected command runner.
+Its manifest resolution supplies package context for future lowering. The pure
+plan takes a package-relative path and never discovers workspaces, spawns a
+process or depends on the runner.
 
-### The schema domain model (input to future lowering)
+The build script emits `theorem_file!` calls. The macro validates documents,
+constructs a macro-local expansion plan and emits probes and empty Kani
+harnesses. The root `src/arg_lowering.rs` remains a test-only prototype.
 
-`crates/theoremc-core/src/schema/types.rs` defines `TheoremDoc` with
-`theorem: TheoremName`, `forall: IndexMap<ForallVar, String>`,
-`actions: IndexMap<CanonicalActionName, ActionSignature>`,
-`assume: Vec<Assumption>`, `witness: Vec<WitnessCheck>`,
-`let_bindings: IndexMap<String, LetBinding>`, `do_steps: Vec<Step>`,
-`prove: Vec<Assertion>`, and `evidence: Evidence`. Expressions
-(`Assumption.expr`, `Assertion.assert_expr`, `WitnessCheck.cover`) and Rust
-types (`ActionSignature.params: IndexMap<String, String>`,
-`ActionSignature.returns: String`) are strings validated with `syn` and then
-discarded. `KaniEvidence` has `unwind: u32` (zero is rejected by
-`schema/validate_evidence.rs`), `expect: KaniExpectation`,
-`allow_vacuous: bool`, and `vacuity_because: Option<String>`. Argument values
-are `schema::ArgValue` (`Literal(LiteralValue)`, `Reference(String)`,
-`RawSequence(Vec<TheoremValue>)`, `RawMap(IndexMap<String, TheoremValue>)`);
-`LiteralValue` holds `Bool`, `Integer(i64)`, `Float(f64)`, or `String` and is
-`PartialEq` but not `Eq`.
+### Schema, action validation, and identity
 
-Validators to reuse rather than duplicate:
+The schema façade in `crates/theoremc-core/src/schema/types.rs` delegates to
+`types_signature.rs`, `types_invocation.rs` and `types_evidence.rs`.
+`schema/mod.rs` re-exports their public domain types. `validate_actions.rs`
+checks declared parameter identifiers and types, return types and existence of
+every referenced signature. The collision layer compares signatures across
+documents. Reuse the identifier and canonical action-name rules. A hand-built
+plan still needs its own consistency check for repeated resolved actions.
+Compare canonical parameter types, names in declaration order and return type.
 
-- `schema::validate_identifier(&str)` (public; implemented in the private
-  `schema/identifier.rs`) for identifiers;
-- `schema/expr.rs` `validate_rust_expr` (private module) and
-  `schema/rust_type.rs` `parse`, `parse_with_free_named_lifetime`, and
-  `canonical_token_stream` (`pub(crate)`), which milestone `EP-M1` moves to
-  `crate::rust_syntax` (decision D13);
-- `CanonicalActionName` (`crates/theoremc-core/src/canonical_action_name.rs`);
-- `path_format::normalize_path_separators`;
-- `schema::str_newtype::StrNewtype` and the `&str`-backed newtype convention in
-  `docs/developers-guide.md` §3.5.1. Do not add inherent `new` or `as_str`
-  methods that shadow the trait (they make it unreachable and trip
-  `unused_imports`).
+The schema continues to retain validated expressions and Rust types as source
+strings. The existing parsing helpers live in private `schema/expr.rs` and
+`schema/rust_type.rs`. EP-M1 moves these helpers and their tests to a
+crate-private top-level `rust_syntax` module so both schema and the harness
+model can share syntax rules without the model depending on schema validation.
+Update the private imports in `types_signature.rs`, `validate_types.rs` and
+`validate_expressions.rs`, including sibling test paths. Preserve public
+re-exports from `schema/mod.rs` and its `arg_value` module. Keep error
+translation and theorem-specific messages with the schema validators.
 
-### Naming and identity today
+The current generated-name functions live in `mangle.rs`, `mangle_harness.rs`,
+and `mangle_path.rs`. `mangle::theorem_key` forms the literal `path#theorem`
+key used by existing duplicate detection and harness hashing. The roadmap's
+canonical external theorem ID work remains 4.2.2 and is not implemented by this
+base. Keep plan theorem identity aligned with the existing key inputs, and keep
+external theorem IDs and backend-generated Rust identifiers in distinct
+domains. Do not introduce a second canonical external-ID scheme or move the
+future 4.2.2 external serialization and leading `./` removal into this task.
+The planned theorem path can normalize separators and reject unsafe absolute or
+parent-traversing paths as required by the harness-plan boundary, while its
+identity remains a separate structural value. The workspace resolver's
+`PackageId` identifies Cargo packages. It supplies neither a theorem identity
+nor a theorem path. At the final replay inspect 4.2.2 again: reuse a landed
+package-relative path or theorem identity if it owns these semantics.
 
-`crates/theoremc-core/src/mangle.rs`, `mangle_path.rs`, and `mangle_harness.rs`
-hold pure functions: `mangle_action_name` yields
-`crate::theorem_actions::{slug}__h{hash12}`, `mangle_module_path` yields
-`__theoremc__file__…__{hash12}`, and `mangle_theorem_harness` yields
-`theorem__{slug}__h{hash12(P#T)}`. These are generated Rust names. They must
-not appear in the plan. `mangle::theorem_key(path, theorem)` builds `{P}#{T}`;
-canonical external theorem IDs with path normalization are roadmap task 4.2.2
-and are not part of this task.
+### Dependencies and auto-trait boundary
 
-### Test infrastructure
+Core requests `syn = "3.0.3"` and `proc-macro2 = "1.0.106"`; the lockfile
+selects 3.0.10 and 1.0.107 respectively. The macro crate requests
+`insta = "1.47.2"` (locked 1.49.0) and `trybuild = "1.0.116"` (locked 1.0.125).
+The CLI now requests OrthoConfig 0.11.0. The pinned `proc-macro2` source
+(`src/marker.rs`) embeds `PhantomData<Rc<()>>` in `ProcMacroAutoTraits`, which
+makes its macro representation types neither Send nor Sync. Syntax trees that
+retain those types therefore cannot satisfy those auto traits. Store validated
+source and canonical token text in the production plan, as the existing
+decision requires, and use `Send + Sync` assertions as regression evidence for
+that representation. Such assertions exercise the property of the concrete
+plan. They do not prove by themselves that no parser-specific representation
+could be introduced. Keep the import-boundary test and review the plan fields
+as separate evidence.
 
-Unit tests live in sibling `*_tests.rs` files declared with
-`#[cfg(test)] #[path = "…"] mod tests;`. `rstest` 0.28, `googletest` 0.14,
-`pretty_assertions` 1.4, and `proptest` 1.11 are `theoremc-core` development
-dependencies; `insta` 1.47.2 is used by `theoremc-macros`. `make kani` runs two
-Kani scenarios; Kani is pinned in `tools/kani/VERSION` (0.67.0) and installed by
-`rust-prover-tools` (`tools/rust-prover-tools/REF`). Verus is not wired
-anywhere, and this task does not wire it.
+### Test infrastructure and gates
 
-### Gates
+`theoremc-core` uses `rstest`, `proptest` and `googletest`. The macro crate
+already uses `insta`. Workspace tests run through cargo-nextest, with doctests
+run separately. The existing Kani installation and proof targets are separate
+from the emerging Verus tooling.
 
-- `make check-fmt`: `cargo fmt --all -- --check` and `mdtablefix --check`.
-- `make lint`: rustdoc, Clippy, and Whitaker, in that order.
-- `make test`: `cargo nextest run --workspace --all-targets --all-features`
-  then doctests.
-- `make markdownlint`, `make nixie`, and `make spelling` for documentation.
+The 4.4.1 EP-M0 log records Verus `0.2026.11.29.f823b28` and four verified
+probe functions with zero errors. The 4.4.1 plan introduces a pinned Verus tool
+through the shared `rust-prover-tools` installer, Make targets for installation
+and proof execution, CI wiring, production-to-proof mirror checking in the
+ordinary test gate, and negative controls. Reuse those repository mechanisms
+and conventions once their implementation is merged. Do not prescribe a
+separate Verus version pin, checksum format, installer, workflow, mirror
+framework, or test-gate integration.
 
-### Budget survey
-
-The new module family is about 14 production files of 50 to 150 lines, each
-with Rustdoc examples, judged against the nearest analogues
-(`schema/newtypes.rs`, about 200 lines for two newtypes, and
-`crates/theoremc-macros/src/query.rs`). Completed comparable plans:
-`2-2-2-deterministic-harness-naming.md` (12 files, 700 lines, not revised),
-`3-2-2-gate-generated-kani-harnesses.md` (10 files, 600 lines, not revised),
-`3-3-1-emit-typed-action-probes.md` and
-`3-3-2-referenced-type-probes-for-generated-struct-literal-synthesis.md` (8
-files, 500 lines, not revised; 3-3-1 stopped once for a design gap that became
-ADR-0004), and `1-2-4-enforce-non-vacuity-defaults.md` (8 files, 500 lines, not
-revised). Their recorded surprises were file-size splits, Kani tooling, and
-Markdown formatting gates, which are carried into `Risks`. The first draft of
-this plan set 3,000 code lines and 45 files including a Verus milestone; review
-found that a smell, and the Verus deferral (decision D11) removed about 8 files
-and 500 lines.
+The test target fetches the locked graph, warms nested trybuild fixtures, runs
+workspace Nextest and then doctests. Lint includes Python docstring coverage,
+YAML and workflow checks, rustdoc, Clippy and Whitaker. Run `make check-fmt`,
+`make lint`, `make test`, `make markdownlint`, `make nixie` and `make spelling`
+in sequence. Implementation milestones should run only applicable gates after
+each change and use the exact Make targets present on the rebased candidate.
 
 ### Signposts
 
-Documents: `docs/roadmap.md` (task 5.1.1 and step 5.1);
-`docs/adrs/adr-0006-backend-neutral-harness-planning-boundary.md`;
-`docs/adrs/adr-0007-verus-backend-preservation-invariants.md`;
-`docs/adrs/adr-0008-workspace-build-support-boundary.md`;
-`docs/adrs/adr-0011-vertical-slice-first-roadmap-sequencing.md`;
-`docs/adrs/adr-0001-theorem-symbol-stability-and-non-vacuity-policy.md`
-(decision 4);
-`docs/adrs/adr-0003-architectural-boundary-enforcement-for-schema-layers.md`;
-`docs/theoremc-design.md` (DES) §§3, 4.3 to 4.6, 5.4, 5.5, 8.1 to 8.4;
-`docs/theorem-file-specification.md` (TFS) §§2.3, 2.4, 3.6 to 3.11, 4, 5, 6,
-7.4; `docs/rfcs/rfc-0001-semantic-law-templates-over-composable-primaries.md`
-("Lowering architecture", "Non-vacuity policy", "Stable sub-obligation
-identities"); `docs/developers-guide.md` §§2, 3.3, 3.5.1, 3.6.1, 3.9;
-`docs/rust-testing-with-rstest-fixtures.md`; `docs/rust-doctest-dry-guide.md`;
-`docs/reliable-testing-in-rust-via-dependency-injection.md` (no environment
-access is introduced);
-`docs/complexity-antipatterns-and-refactoring-strategies.md`;
-`docs/rstest-bdd-users-guide.md` (why BDD is deferred, decision D20);
-`docs/documentation-style-guide.md`; `docs/ortho-config-users-guide.md` (not
-affected: no configuration surface is added).
-
-Skills: `rust-router` then `rust-types-and-apis` (newtypes, smart constructors),
-`rust-errors` (error enums), `rust-unit-testing` (rstest, googletest, insta),
-`proptest`, `rust-verification` (method selection), `verus` (for the deferral
-rationale and the proposed follow-up), `hexagonal-architecture` (pure kernel
-and adapter split), `addressing-whitaker-findings`, `execplans`, `mapsplice`
-(roadmap edit), `commit-message`, `pr-creation`, and `en-gb-oxendict-style`.
+- docs/roadmap.md, steps 4.2 and 5.1 through 5.4.
+- ADR-0001, especially decisions 4 and 5 on non-vacuity and stable external
+  theorem IDs.
+- ADR-0003 on schema layering and architecture checks.
+- ADR-0006 on the backend-neutral harness-plan boundary and minimum repertoire.
+- ADR-0007 on backend-preservation invariants and theorem and obligation
+  identity.
+- ADR-0008 on the build-support boundary.
+- ADR-0011 on vertical-slice sequencing and stable obligation identity.
+- ADR-0014 and the 4.4.1 ExecPlan for workspace selection and the provider proof
+  contract.
+- RFC 0001 on non-vacuity policy and stable sub-obligation identities.
+- docs/theoremc-design.md, docs/theorem-file-specification.md,
+  docs/name-mangling-rules.md, and docs/developers-guide.md.
+- crates/theoremc-core/src/schema/ for schema module boundaries and validation.
+- rust-router, execplans, mapsplice, and roadmap-grooming skills.
 
 ## Conformance basis
 
-Upstream artefacts at base revision `4c05966`:
+The conformance basis is the repository documentation and the inherited
+implementation at 4.4.1 head 975b660a0b3c796f41fbc7913b522c6c75090441, with
+workspace and package resolution from merged PR #257 at 5367a19. PR #258 is
+still in progress. The published head records the approval-ready plan. Local
+upstream commit `0c4dde9` records approval. Implementation evidence from that
+worktree is provisional. The 5.1.1 plan treats the infrastructure described by
+4.4.1 as an explicit upstream dependency and must verify concrete target names
+and APIs again after the parent lands.
 
-- `docs/roadmap.md` task 5.1.1 and step 5.1.
-- ADR-0006 (accepted 2026-08-19, addendum 2026-11-15), decisions 1 to 6, 8,
-  9, 10, and "Minimum plan repertoire".
-- ADR-0007 (accepted 2026-08-19), invariants 2, 6, 7, 9, 11, and 12.
-- ADR-0008 (accepted 2026-10-11), the build-support boundary.
-- ADR-0011 (accepted 2026-08-19), decisions 1, 2, 6, and 7.
-- ADR-0001 decision 4 (non-vacuity witness policy).
-- ADR-0003 (schema layer contract) and developers' guide §2 (neutral modules).
-- RFC 0001, "Non-vacuity policy" and "Stable sub-obligation identities".
-- DES §§3, 5.5, 8.1 to 8.4; TFS §§2.3, 3.6 to 3.11, 4.1, 7.4.
-- `AGENTS.md` and `docs/developers-guide.md` conventions.
+There is no repository Terms of Reference document. The roadmap, accepted ADRs,
+RFC 0001, theorem design, and theorem-file specification define the
+requirements. The relevant roadmap item remains 5.1.1, with later tasks
+5.1.2–5.1.4 consuming its plan representation. Task 4.2.2 remains the owner of
+canonical external theorem ID generation. Task 5.2.3 owns nested lexical
+`maybe` scopes. Task 5.2.4 subsequently extends the flat proof to the nested
+semantics.
 
-No Terms of Reference document exists for this repository; the roadmap and ADRs
-are the governing artefacts.
+Requirements trace to these decisions and artefacts:
 
-Requirements:
+- REQ-location: place the internal plan in theoremc-core without importing
+  structural schema types. Preserve public schema module paths while sharing
+  Rust syntax validation through a neutral crate-private module.
+- REQ-invocation: represent a resolved action invocation with action identity,
+  a consistent declared signature, ordered typed arguments, passing modes,
+  invocation mode, and optional result binding.
+- REQ-provenance: retain theorem identity, source document index, and
+  structural source operation position.
+- REQ-identity: retain deterministic obligation identity whose section agrees
+  with the operation kind, without using generated Rust names as semantic
+  identity.
+- REQ-opaque: represent author-supplied Rust predicates explicitly and retain
+  their source text. Backend-generated names and arbitrary author source are
+  distinct. The model cannot promise that author source text contains no text
+  resembling backend syntax or generated names.
+- REQ-backend-free: keep backend APIs, token streams, generated local names,
+  and parser trees out of the production plan's semantic representation.
+- REQ-repertoire: implement only the minimum repertoire specified by ADR-0006.
+  Leave lowering, nested scopes, semantic-law expansion, Kani rendering, and
+  theorem execution to their roadmap tasks.
+- REQ-vacuity: preserve witness intent and vacuity policy as theorem
+  semantics, with missing-witness validation after structural validation.
+- REQ-no-adapters: do not insert implicit clones, defaults, or coercions.
+- REQ-verified-scope: formally verify the flat binding-scope kernel from its
+  first implementation, with a precise link from specification to proof mirror,
+  production kernel, and operation-to-event adapter.
 
-- `REQ-location`: the plan lives in `theoremc-core` as an internal module that
-  depends on no structural schema type (ADR-0006 d2; roadmap 5.1; ADR-0008;
-  ADR-0003).
-- `REQ-invocation`: action use is represented by one resolved-invocation type
-  carrying the action identity, declared signature, arguments in declared
-  parameter order with declared types and passing modes, invocation mode, and
-  optional result binding (ADR-0006 d4, d5).
-- `REQ-provenance`: the plan records the source theorem, the document, and the
-  source position of every operation (ADR-0006 d1; ADR-0011 acceptance).
-- `REQ-identity`: every operation has a deterministic structural identity in
-  ADR-0006's textual form whose section matches its kind, independent of
-  generated names and of document order (ADR-0006 d6; ADR-0007 inv 9).
-- `REQ-opaque`: opaque Rust assumptions, assertions, and covers are explicit
-  `OpaqueRust` predicate nodes (ADR-0006 d3; ADR-0007 inv 6).
-- `REQ-backend-free`: the plan contains no token streams, Kani syntax, or
-  generated local names as identity (roadmap success; ADR-0007 inv 7).
-- `REQ-repertoire`: the plan supports typed symbolic binding, opaque
-  assumption, resolved infallible invocation with result binding, opaque
-  assertion, opaque cover, stable identity, and Kani unwind evidence, and
-  nothing more (ADR-0006 "Minimum plan repertoire").
-- `REQ-vacuity`: the plan preserves source witness intent and the vacuity
-  policy as semantics (ADR-0007 inv 11; ADR-0001 d4; RFC 0001).
-- `REQ-no-adapters`: the plan introduces no implicit clones, defaults, or
-  coercions (ADR-0006 d5; ADR-0007 inv 12).
-
-Gaps from the baseline:
-
-- `GAP-no-plan`: no harness-plan type exists.
-- `GAP-no-identity`: no structural obligation identity exists.
-- `GAP-no-provenance`: theorem path and document index are not retained beyond
-  the loader.
-- `GAP-binding-uniqueness`: nothing rejects a binding name defined twice.
-- `GAP-shared-syntax`: Rust expression validation is private to `schema`.
+The plan's tests and proof artefacts must distinguish structural
+well-formedness, Rust syntax validation, Rust compilation, backend capability
+validation, and successful proof execution. Evidence for one boundary does not
+establish another boundary's guarantees.
 
 Trace links:
 
-```plaintext
-ADR-0006 d2, ADR-0003 -> REQ-location -> EP-M1, EP-M3 -> boundary_tests::imports_only_allowed_schema_leaves
-developers' guide §2 -> GAP-shared-syntax -> EP-M1 -> rust_syntax tests pass after the move
-ADR-0006 d4,d5 -> REQ-invocation -> EP-M2 -> invocation_tests::arguments_follow_declared_order
-ADR-0006 d1 -> REQ-provenance -> EP-M1 -> identity_tests::theorem_identity_excludes_document_index
-ADR-0006 d6 -> REQ-identity -> EP-M1, EP-M2 -> identity_tests::display_table; site_tests::section_matches_kind
-ADR-0006 d3 -> REQ-opaque -> EP-M2 -> predicate_tests; plan snapshot
-roadmap 5.1.1 -> REQ-backend-free -> EP-M3 -> plan_snapshot_tests; boundary_tests
-ADR-0006 repertoire -> REQ-repertoire -> EP-M2 -> operation_tests::minimum_repertoire_is_representable
-ADR-0007 inv 11 -> REQ-vacuity -> EP-M3 -> well_formed_tests::witness_policy_table
-ADR-0007 inv 12 -> REQ-no-adapters -> EP-M2 -> invocation_tests::values_are_stored_verbatim
-GAP-binding-uniqueness -> INV-unique-binding -> EP-M3 -> kernel_exhaustive_tests; kernel_property_tests
+```text
+ADR-0006 boundary, ADR-0003 layering -> REQ-location -> plan model and import-boundary tests
+ADR-0006 invocation decisions -> REQ-invocation -> typed constructors and invocation tests
+ADR-0006 provenance, ADR-0011 -> REQ-provenance -> identity and provenance tests
+ADR-0006 obligation IDs -> REQ-identity -> typed sites and identity tests
+ADR-0007 backend preservation -> REQ-backend-free -> representation review and boundary tests
+ADR-0006 minimum repertoire -> REQ-repertoire -> operation tests
+ADR-0007 invariant 11, ADR-0001 decision 4, RFC 0001 -> REQ-vacuity -> validation-order tests
+ADR-0007 invariant 12 -> REQ-no-adapters -> argument and invocation tests
+4.4.1 Verus contracts -> REQ-verified-scope -> proofs, mirror checks, differential oracle, negative controls
+roadmap 5.2.3 -> 5.2.4 scoped-kernel follow-up -> post-flat proof extension milestone
+roadmap 4.2.2 -> stable external IDs -> keep canonical ID generation outside 5.1.1
 ```
 
-At each milestone boundary, check: the assigned requirements hold; nothing in
-`harness_plan` depends on `proc_macro2`, `quote`, Kani, or a schema item
-outside the allow-list; no public item outside `harness_plan` changed; no new
-dependency appeared beyond `insta`; and the trace links above still name real
-tests.
+At each milestone, verify its assigned requirements against the actual rebased
+source. Preserve the established schema API paths, do not add a competing
+identity scheme, and keep proof claims within the boundary exercised by the
+formal kernel and its adapter evidence.
 
 ## Verification plan
 
-### Abstract model
+### Assurance boundary and model
 
-A harness plan is a quadruple `(T, P, E, ops)`. `T` is the theorem identity
-`(path, theorem_name)`. `P` is provenance, the document index. `E` is evidence:
-a vacuity policy `V ∈ {RequireWitness, AllowVacuous(r)}` with `r` a non-empty
-rationale, and an optional Kani evidence `(unwind > 0, expect)`. `ops` is a
-finite sequence `o_0 … o_{n-1}` of operations.
+The assurance argument links the mathematical specification, a Verus proof, a
+production-to-proof mirror check, an independent differential oracle, and
+adapter and validator tests. Verus proves the flat scope and identity scan. The
+mandatory mirror check equates its executable body with the production kernel.
+The oracle independently states the specification and compares it with the
+production scan. Adapter tests check how operations and nested arguments become
+events. Validator tests check action consistency, combined diagnostic order,
+and witness policy.
 
-Each operation `o_i` has:
+This claim applies to the flat scan over successfully constructed events. It
+does not prove operation decoding, leaf validity, action-signature consistency,
+opaque Rust expression validity, Rust compilation, backend capability, or
+successful theorem execution. Later tasks compile and execute rendered theorems.
 
-- a kind in `{Symbolic, Assume, Invoke, Assert, Cover}`;
-- a site `id(o_i)`, a section and a position, whose section is determined by
-  the kind (`Symbolic ↦ forall`, `Assume ↦ assume`, `Invoke ↦ let | do`,
-  `Assert ↦ prove`, `Cover ↦ witness`);
-- a defined binding `def(o_i)`: the binding of a `Symbolic` operation, the
-  result binding of an `Invoke` operation if any (always present at a `let`
-  site), otherwise none;
-- an ordered sequence of used bindings `uses(o_i)`: for an `Invoke`
-  operation, the `Binding` values of its arguments in declared parameter order,
-  each argument traversed depth-first (list elements in order, record fields in
-  order); otherwise empty. Opaque predicates contribute no uses: the plan does
-  not interpret Rust text (residual gap `GAP-R1`). Parameter and field names
-  are never uses.
+A plan is `(T, P, E, ops)`, where `T` is theorem identity `(path, name)`, `P`
+is source provenance, `E` is evidence policy, and `ops` is a finite ordered
+sequence. Each operation maps to one `ScopeEvent` containing only an optional
+defined binding ordinal, an ordered sequence of used binding ordinals, and an
+identity ordinal. Events contain no action-signature data. Binding and identity
+keys remain distinct semantic domains and receive separate ordinal interning
+tables. Parameter names and record field names are not keys.
 
-Well-formedness of the operation sequence, `wf(ops)`, is the conjunction of:
+For an invocation, uses are collected in declared parameter order, traversing
+each argument depth-first. Lists retain element order and records retain field
+order. The scan reports a use's ordinal in this ordered sequence. The adapter
+keeps a parallel per-operation path vector with one `ArgumentPath` at each use
+ordinal for diagnostic construction. The paths are not part of `ScopeEvent`.
+Opaque predicate text contributes no uses because the plan treats Rust source
+as uninterpreted text. This leaves `GAP-R1`: rustc reports unresolved or
+forward references that appear only inside authored expressions.
 
-- scope: for every `i` and every `b` in `uses(o_i)`, some `j < i` has
-  `def(o_j) = b` (strictly earlier, so `let x = f(&x)` is ill-formed);
-- unique definitions: for all `i < j`, if `def(o_i)` and `def(o_j)` are both
-  present then they differ;
-- unique identities: for all `i < j`, `id(o_i) ≠ id(o_j)`.
+The mathematical predicate `wf(events)` holds exactly when every use at index
+`i` has an equal definition at some index `j < i`, no defined binding occurs
+twice, and no identity occurs twice. At each event, scope precedence is the
+first undefined use in use order, then duplicate definition, then duplicate
+identity. The first scope violation at the least operation index is the scope
+scan result. The separate action-signature scan returns the least operation
+index with an inconsistent signature. The validator combines the two candidates
+by lexicographic minimum `(operation index, category rank)`, where scope ranks
+before action consistency at the same operation. Therefore an earlier action
+conflict cannot be masked by a later scope violation. The validator checks
+missing-witness policy only after both structural scans return no violation. If
+the policy requires a witness and there is no `Cover` at a `witness` site, it
+then returns `MissingWitness`.
 
-Plan well-formedness `WF(T, P, E, ops)` is `wf(ops)` and:
+### Production shape and verified kernel
 
-- consistent actions: any two `Invoke` operations naming the same action carry
-  equal resolved signatures;
-- witness: if `V = RequireWitness`, some `o_i` is a `Cover` at a `witness`
-  site.
+Use one production event and kernel-state shape in the Verus executable mirror.
+The adapter interns binding identities and obligation identities separately
+into numeric ordinals using equality-preserving lookup. The event stores only
+those ordinals, definitions, and ordered uses. The kernel keeps ordered vectors
+of prior binding ordinals and prior identity ordinals and uses ordinary
+primitive equality for membership. It uses no hash table, custom comparison, or
+trusted comparison function. The Verus `exec fn` uses the same event fields,
+vector state, and equality operations. The mathematical specification may use
+`Seq` and quantified predicates, with proof lemmas connecting the vector scan
+to the specification. This follows 4.4.1's representation-shape rule.
 
-Leaf validity (enforced by constructors, before a plan exists): binding,
-parameter, and field names are Rust identifiers that are not keywords, and
-binding names are neither `_` nor prefixed `__theoremc`; expressions parse as
-one `syn::Expr` and are not statement-like; types parse as `syn::Type` without
-a free named lifetime; rationales are non-empty after trimming; theorem paths
-are relative and contain no `..`; floats are finite; an action's parameter
-names are distinct; an invocation supplies exactly one argument per declared
-parameter and no other, stored in declared order; a `Record` argument targets a
-parameter whose type, after at most one reference layer, is a plain path
-without generic arguments; a `let` invocation site has a result binding.
+The model ranges over arbitrary finite sequences and arbitrary finite equality
+classes. Ordinal interning is injective and equality-preserving within each
+semantic domain. The executable claim is limited to indices and ordinals
+representable by the target integer types and sequences whose allocations
+succeed. Conversion and increment operations must be checked where overflow is
+possible, with no wrapping or saturating arithmetic. Scan loops advance only
+while the current index is below the sequence length, with a termination
+measure equal to the remaining suffix. The proof must establish that increments
+cannot overflow for representable lengths and that each loop terminates.
+Resource exhaustion lies outside the semantic theorem.
 
-Result contract: `HarnessPlan::try_new(T, P, E, ops)` returns `Ok(plan)`
-exactly when `WF(T, P, E, ops)` holds, and the plan exposes its inputs
-unchanged. Otherwise it returns a deterministic error: the first scan violation
-in operation order; within one operation an undefined use (first in `uses`
-order) before a duplicate definition before a duplicate identity before an
-inconsistent action; a missing witness only when the scan is clean. This
-priority is documented, tested behaviour, not a proof obligation.
+Prove these properties for arbitrary finite sequences in the mathematical model:
 
-### Invariants and lemmas
+- `L-step` (prefix extension, also called `L-prefix`): a sequence with one event
+  appended is well formed exactly when its prefix is well formed and the
+  appended event is admissible against that prefix. Admissibility requires
+  every use to have a definition in the prefix, the optional definition to be
+  fresh and the identity to be fresh.
+- `L-sound`: if the scan returns no scope violation, the sequence satisfies
+  `wf(events)`.
+- `L-complete`: if `wf(events)` holds, the scan returns no scope violation.
+- `L-first`: the reported operation index is the least index with a scope
+  violation. At that index, the reported category follows the specified scope
+  precedence, and an undefined use reports its first ordered-use ordinal.
+- `L-renaming`: injective renamings of binding and identity equality classes,
+  applied independently and preserving equality within each domain, preserve
+  the scan result modulo renamed keys. Prove this by preservation and
+  reflection of equality on the finite support of each sequence.
 
-- `INV-scope` (from `REQ-invocation`, `REQ-backend-free`): every binding used
-  by an invocation in an accepted plan is defined by a strictly earlier
-  operation.
-- `INV-unique-binding` (from `GAP-binding-uniqueness`, decision D7): no
-  binding is defined twice in an accepted plan.
-- `INV-unique-identity` (from `REQ-identity`): no two operations in an accepted
-  plan share an identity.
-- `INV-section-kind` (from `REQ-identity`, decision D17): every operation's
-  section matches its kind. Type-level, by typed site constructors.
-- `INV-consistent-action` (from `REQ-invocation`, decision D8): invocations of
-  one action in an accepted plan carry one signature.
-- `INV-witness` (from `REQ-vacuity`, decision D5): an accepted plan with
-  `RequireWitness` contains a `Cover` at a `witness` site; `AllowVacuous`
-  always carries a non-empty rationale (type-level).
-- `INV-arguments` (from `REQ-invocation`): a resolved invocation's arguments
-  correspond one-to-one with the declared parameters and appear in declared
-  order, whatever order the caller supplied, with values unchanged.
-- `INV-passing-mode` (from `REQ-invocation`): a parameter declared `&mut T`
-  has passing mode `MutableBorrow`, `&T` (including `&'static T`) has
-  `SharedBorrow`, and every other type has `Move`; nested references such as
-  `Box<&mut T>` are `Move`. Passing mode classifies the declared type; how a
-  renderer passes each value shape is task 5.1.3's decision (DES §5.5.3).
-- `INV-identity-display` (from `REQ-identity`): identity display is
-  deterministic and injective over roots.
-- `INV-leaf-validity`: every rule in the leaf-validity paragraph rejects
-  invalid input with a typed error and never produces a value.
-- `INV-canonical-equality` (decision D2): two `RustType` or `RustExpression`
-  values are equal exactly when their canonical token texts are equal.
-- `INV-opaque` (from `REQ-opaque`): every predicate is `OpaqueRust`
-  (type-level).
-- `INV-backend-free` (from `REQ-backend-free`): `HarnessPlan` is `Send + Sync`,
-  which excludes `proc_macro2` values, and therefore `syn` trees, at any depth
-  (premise `AXIOM-proc-macro2-auto-traits`); the debug rendering of every plan
-  fixture contains none of `kani::`, `#[kani`, `TokenStream`, `theorem__`,
-  `__theoremc__`, `crate::theorem_actions`, or `__h` followed by twelve
-  hexadecimal digits; and the `harness_plan` sources import nothing from
-  `proc_macro2`, `quote`, or `kani`, and from `schema` only the allow-list.
-- `INV-no-adapters` (from `REQ-no-adapters`): plan values are stored exactly
-  as supplied.
-- `INV-immutable`: an accepted plan cannot be mutated (type-level).
+No proof may use `assume`, `admit`, trusted external proof bodies, or
+equivalent escape hatches. Verus and Z3 soundness for the proved fragment
+remains a named trusted toolchain assumption.
 
-Lemmas over the scope kernel. The production kernel (decision D19) is a pure
-function `first_violation(events) -> Option<(usize, Violation)>` over a slice of
-`ScopeEvent<B, I> { defines: Option<B>, uses: Vec<B>, identity: I }`, generic
-over `B: Ord` and `I: Ord`, threading a set of defined bindings and a set of
-seen identities. `HarnessPlan::try_new` maps operations to events (the adapter)
-and checks the consistent-action and witness clauses afterwards. These
-statements are unproved hypotheses about the eventual proof structure; in this
-task they are discharged by exhaustive and generated testing, and the design
-document records them for the proposed Verus task.
+To connect the unbounded theorem to executable code, specify a total scan over
+mathematical sequences and prove its result for every finite length by
+induction on the remaining suffix. Then verify that the marked executable scan
+refines that result for every representable vector. At each successful
+iteration the visited prefix satisfies `wf`; the state contains exactly its
+definitions and identities, and the next use index delimits the checked prefix
+of that event. Require the exact indexed violation, including the use position,
+in the executable postcondition. Check that the proof root actually includes
+every executable helper and that only ghost code is stripped.
 
-- `L-step` (prefix extension): `wf(s ++ [e])` holds if and only if `wf(s)`
-  holds and `e` is admissible against `s`: every use of `e` is defined in `s`,
-  the definition of `e` (if any) is not defined in `s`, and the identity of `e`
-  is not an identity in `s`.
-- `L-sound`: if `first_violation(s)` is none, then `wf(s)`.
-- `L-complete`: if `wf(s)`, then `first_violation(s)` is none.
-- `L-abstraction`: the kernel's result is invariant under any injective
-  renaming of bindings and identities. Holds by parametricity: the kernel is
-  generic and uses only `Eq` and `Ord`.
-- `L-adapter`: for each operation kind and value shape, the adapter's
-  `defines` and `uses` equal `def(o)` and `uses(o)`.
-- `L-witness`: with a clean scan and consistent actions, `try_new` rejects with
-  `MissingWitness` exactly when the policy is `RequireWitness` and no `Cover`
-  sits at a `witness` site.
+### Wider validator and operation adapter
 
-For nested `maybe` scopes (task 5.2.3), `L-step` is false as stated: a branch
-binding must not be visible after the branch. The scoped kernel needs a stack
-of scopes and restated lemmas. The design document says so explicitly.
+The `HarnessPlan` validator preserves original operation order while
+constructing the scope events and action-signature candidates. It performs two
+independent earliest-candidate scans. The scope kernel returns the least
+operation index and local scope violation. The action consistency scan returns
+the least operation index with a conflicting action signature. A shared
+candidate selector chooses the lexicographic minimum `(index, rank)`, with
+scope before action at the same index. The test oracle implements the same
+contract by scanning operations in order: compare each operation directly to
+its strict prefix, check its nested values, category and site, and return the
+first specified diagnostic. It uses neither the adapter, intern tables, scan
+results nor the candidate selector. It covers an earlier action conflict
+followed by a later undefined binding, an earlier scope violation followed by a
+later signature conflict, both categories at one operation, and multiple scope
+failures at one operation.
 
-### Axioms (trusted, not verified here)
+The kernel proof establishes the event-sequence contract only. It does not
+establish `L-adapter`, which states that each operation kind and nested
+argument shape maps to the specified event and that every use ordinal maps back
+to the correct `ArgumentPath`. Cover this with `rstest` tables for every
+operation kind and value shape, including nested lists and record fields. Use
+equal text in binding, parameter, and record-field domains to prove that the
+separate interners do not conflate them. Test the public `try_new` boundary as
+well as adapter helpers.
 
-- `AXIOM-syn`: `syn::parse_str::<syn::Expr>` and `syn::parse_str::<syn::Type>`
-  accept exactly the Rust expression and type grammar relevant to validation,
-  and the token-stream rendering used for canonical text is deterministic for a
-  given `syn` version. Source: `syn` 3 documentation. Boundary:
-  `RustExpression::new`, `RustType::new`.
-- `AXIOM-std-collections`: `BTreeSet` membership and insertion behave as sets
-  with respect to `Ord`. Source: standard library documentation. Boundary: the
-  kernel.
-- `AXIOM-indexmap`: `IndexMap` iteration follows insertion order. Source:
-  `indexmap` documentation. Boundary: argument matching input.
-- `AXIOM-proc-macro2-auto-traits`: `proc_macro2::TokenStream`, and every `syn`
-  syntax-tree type that contains one, is neither `Send` nor `Sync`. Source: the
-  "Auto Trait Implementations" section of `proc_macro2`'s documentation for the
-  pinned version. Evidence: during `EP-M3`, check that section in the locally
-  built rustdoc (`cargo doc -p proc-macro2 --no-deps`) and record the result in
-  `Artefacts and notes`; if the premise is false, replace the static assertion
-  with the boundary test alone and record the change. Boundary:
-  `INV-backend-free`.
+Action consistency and the merge of scope and action candidates remain wider
+validator properties, verified by oracle and public API regression tests.
+Missing-witness validation is also validator-level. Test all policy and witness
+combinations and establish that missing-witness validation happens only after
+both structural scans succeed. The proof of the scope scan alone does not
+establish these validator properties.
 
-### Methods per obligation
+### Invariants and assurance methods
 
-- Obligation: `INV-scope`, `INV-unique-binding`, and `INV-unique-identity`
-  through `L-step`, `L-sound`, and `L-complete`, plus the documented violation
-  priority. Method: small-scope exhaustive differential test, then a generated
-  differential test for longer sequences, both against an independent oracle,
-  plus named `rstest` cases. Rationale: the flat kernel is a small fold whose
-  behaviour depends on short-range collisions; the small-scope hypothesis (most
-  kernel bugs show on sequences of three or fewer events over two names and
-  three identities) makes exhaustive enumeration strong evidence, and the
-  generated test covers longer interleavings. An unbounded proof is deferred to
-  the scoped kernel (decision D11). Domain: exhaustive, every sequence of
-  length 0 to 3 whose events draw `defines` from `{none, 0, 1}`, `uses` from
-  every ordered sequence of length 0 to 2 over `{0, 1}`, and `identity` from
-  `{0, 1, 2}` (63 distinct events, 254,080 sequences); generated, sequences of
-  0 to 12 events over 4 binding keys and 6 identity keys, 1,024 cases. Artefact:
-  `crates/theoremc-core/src/harness_plan/kernel_exhaustive_tests.rs`;
-  `crates/theoremc-core/src/harness_plan/kernel_property_tests.rs`;
-  `crates/theoremc-core/src/harness_plan/well_formed_tests.rs`. Oracle: a
-  test-local function that evaluates the quantified `wf` definition literally
-  (for each position and each use, search the strict prefix for a definition;
-  compare all pairs for duplicates), and computes the expected first violation
-  by finding the shortest ill-formed prefix and classifying its last event
-  under the documented priority. It shares no code with the kernel. Evidence:
-  `cargo nextest run -p theoremc-core --all-features harness_plan` passes; the
-  exhaustive test finishes in under five seconds in the debug profile.
-  Non-vacuity: the exhaustive test classifies each sequence by the oracle's
-  result and asserts minimum counts for the classes accepted-with-a-use,
-  accepted-with-three-events, undefined use, self-reference, forward reference,
-  duplicate definition, duplicate identity, first violation at index 2, and
-  conflicting violations in one event. Negative controls (each a temporary
-  mutation of the kernel that must make the exhaustive test fail, with the
-  counterexample recorded in `Artefacts and notes`): `M1` insert the definition
-  before checking uses (self-reference accepted); `M2` check uses against all
-  definitions in the sequence (forward reference accepted); `M3` skip the
-  identity check for events without a definition; `M4` report a duplicate
-  definition before an undefined use; `M5` report index `i + 1`.
-- Obligation: `L-abstraction`.
-  Method: type-level, by the kernel's generic signature with only `Eq` and
-  `Ord` bounds; the exhaustive test instantiates it with integers and the plan
-  with `BindingId` and `ObligationId`.
-- Obligation: `L-adapter`.
-  Method: `rstest` table over every operation kind and every value shape
-  (literal, top-level binding, binding inside a list, binding inside a record
-  field, binding inside a list inside a record field), including a case where a
-  record field name and a parameter name equal an undefined binding name and
-  must not be reported. Artefact: `well_formed_tests.rs`. Non-vacuity: negative
-  control `M6` (collect only top-level bindings) must fail the nested cases.
-- Obligation: `INV-consistent-action`, `INV-witness`, and `L-witness`.
-  Method: `rstest` tables: two invocations of one action with equal and with
-  different signatures; the four combinations of policy and witness presence; a
-  scan violation coexisting with a missing witness (the scan violation wins).
-  Artefact: `well_formed_tests.rs`. Non-vacuity: each table includes its
-  rejecting rows.
-- Obligation: `INV-arguments`.
-  Method: named `rstest` cases (declared order preserved, unknown argument,
-  missing argument, duplicate parameter, record argument for a generic or
-  qualified-self parameter rejected, record argument for `&Node` accepted) and
-  a property test: for any permutation of a complete argument map over 0 to 6
-  distinct parameters, the resolved order equals the declared order and every
-  value is unchanged. Artefact:
-  `crates/theoremc-core/src/harness_plan/invocation_tests.rs`. Non-vacuity: the
-  generator includes empty and single-parameter actions and non-identity
-  permutations; negative control `M7` (keep the caller's order) must fail the
-  property.
-- Obligation: `INV-passing-mode`.
-  Method: `rstest` table: `&mut T`, `&T`, `&'static str`, `T`, `Box<&mut T>`,
-  `Option<&T>`, `[u8; 4]`, `&[u8]`, `&mut [u8]`, and `()`. Artefact:
-  `crates/theoremc-core/src/harness_plan/rust_type_tests.rs`.
-- Obligation: `INV-identity-display`.
-  Method: `rstest` display table for every section, and a property test that
-  distinct generated roots (all sections, positions up to `usize::MAX`) display
-  distinctly and that displaying is deterministic. Artefact:
-  `crates/theoremc-core/src/harness_plan/identity_tests.rs`. Rationale: the
-  grammar is regular and its alphabets are disjoint (section names are
-  lower-case letters, positions are decimal digits, delimiters are `[` and
-  `]`); injectivity over generated roots is adequate.
-- Obligation: `INV-leaf-validity` and `INV-canonical-equality`.
-  Method: `rstest` accept and reject tables per constructor, asserting typed
-  error variants with `googletest` matchers, including `_`, `__theoremc_x`,
-  `r#type`, a non-ASCII name, keywords, `NaN`, infinity, an absolute path, a
-  `..` path, statement-like expressions, and free named lifetimes; and equality
-  cases `a==b` versus `a == b` and `Vec<u8>` versus `Vec <u8>`. The identifier
-  cases must agree with `schema::validate_identifier`'s existing behaviour;
-  record the observed outcome for `r#type` and non-ASCII names. Artefact:
-  sibling `*_tests.rs` files.
-- Obligation: `INV-backend-free`.
-  Method: a static `Send + Sync` assertion on `HarnessPlan`; an `insta` debug
-  snapshot of the longhand idempotence plan; a marker-scan assertion over the
-  same debug text; a boundary unit test that parses every file under
-  `crates/theoremc-core/src/harness_plan/` with `syn::parse_file` (read through
-  `cap_std::fs_utf8`) and checks every `use` path against the forbidden roots
-  and the schema allow-list. Artefact:
-  `crates/theoremc-core/src/harness_plan/plan_snapshot_tests.rs`;
-  `crates/theoremc-core/src/harness_plan/boundary_tests.rs`. Non-vacuity: a
-  unit test feeds the marker scan a contaminated string with each forbidden
-  marker and requires each to be reported; a unit test feeds the boundary
-  checker synthetic sources containing `use quote::quote;` and
-  `use crate::schema::TheoremDoc;` and requires both to be rejected.
-- Obligation: `INV-no-adapters`, `INV-immutable`, `INV-opaque`, and
-  `INV-section-kind`. Method: type-level (private fields, no `&mut` accessors,
-  single `Predicate` variant, typed site constructors) plus one `rstest` case
-  per operation kind asserting that the constructed site's section matches, and
-  one comparing supplied and stored values.
+Formal proof covers the flat scope and identity scan through `L-prefix`,
+`L-sound`, `L-complete`, `L-first`, and `L-renaming`. The independent
+exhaustive oracle remains exact at its stated finite boundary. Generated
+differential tests cover longer interleavings. These checks complement the
+proof by testing the production adapter and validator as well as the production
+kernel.
 
-### Formal verification decision
+Use the following evidence for the remaining obligations:
 
-No formal proof is introduced in this task (decision D11). The only lemma
-family suitable for deductive proof is the scope kernel's (`L-step`, `L-sound`,
-`L-complete`). It is contractual (every renderer relies on it), but it is not
-yet stable: task 5.2.3 replaces the growing set of definitions with a scope
-stack, which falsifies `L-step` as stated. Proving the flat kernel now would
-produce a proof to be rewritten within the same phase, plus toolchain pins,
-Makefile targets, contract tests, and a CI job, on the critical path that
-ADR-0011 decision 7 keeps clear. The exhaustive small-scope differential test
-gives strong evidence for the flat kernel; the generated test extends it to
-longer sequences; and the lemma statements are recorded, unproved, in the
-design document.
+- `INV-scope`, `INV-unique-binding`, and `INV-unique-identity`: Verus proof,
+  exhaustive differential enumeration, generated differential testing, and named
+  `rstest` cases.
+- `L-adapter`: `rstest` tables for every operation and value shape, including
+  literal, top-level binding, list binding, record-field binding, and nested
+  list-in-record binding. Assert that reported use ordinals resolve to the
+  intended `ArgumentPath`.
+- Deterministic public error precedence: independent-oracle and regression
+  cases with competing violations across operations and at one operation.
+  Include multiple undefined references in nested list/record traversal order,
+  duplicate definitions and identities, both cross-category orders, and the
+  same-operation scope-before-action tie. Verify `MissingWitness` is considered
+  only after both scans are clean.
+- `INV-consistent-action`, `INV-witness`, and `L-witness`: named `rstest`
+  tables for equal and conflicting signatures, all policy/witness combinations,
+  and a structural failure coexisting with a missing witness.
+- `INV-arguments`: named accept/reject cases and property tests over
+  permutations of complete argument maps for zero to six distinct parameters.
+  The result must preserve declared parameter order and values. Include
+  unknown, missing, and duplicate parameters and valid and invalid record
+  target types.
+- `INV-passing-mode`: an `rstest` table covering `&mut T`, `&T`, `&'static str`,
+  `T`, `Box<&mut T>`, `Option<&T>`, arrays, slices, mutable slices, and `()`.
+- `INV-identity-display`: table tests for every section and property tests that
+  distinct roots display distinctly and deterministically.
+- `INV-leaf-validity` and `INV-canonical-equality`: typed constructor errors
+  for invalid identifiers, paths, expressions, types, rationales, and floats;
+  equality cases for equivalent token formatting. Identifier behaviour must
+  match `schema::validate_identifier`.
+- `INV-backend-free`: module-boundary checks, an `insta` debug snapshot, and
+  supplementary `Send + Sync` assertions. These checks do not prove that
+  arbitrary authored Rust text lacks backend-like strings. Marker checks apply
+  only to generated/backend identifiers and a projection of structural identity
+  fields. Keep source and canonical Rust text out of that projection. Add a
+  positive case with authored `label == "kani::__theoremc__x"` and a
+  contaminated structural-identity negative control. Parse production module
+  paths and field types, including qualified paths and aliases; seed a forbidden
+  `quote` import and a `crate::schema::TheoremDoc` field. Review transitive
+  field types as well. Confirm pinned dependency auto-trait behaviour before
+  using `Send + Sync` as evidence about stored parser representations.
+- `INV-no-adapters`, `INV-immutable`, `INV-opaque`, and `INV-section-kind`:
+  private fields, shared-reference accessors, typed constructors, and
+  compile-fail examples for invalid construction paths. A shared predicate
+  payload must not inhabit Assume, Assert, and Cover inconsistently. Use
+  site-specific payloads or opaque operations with typed constructors so
+  operation kind, section, and obligation payload agree by construction.
 
-Verus becomes warranted when the scoped kernel exists: it must hold for any
-nesting depth and any length, bounded tests weaken there, and the kernel is
-then stable. This plan therefore proposes, in milestone `EP-M4`, a new roadmap
-task after 5.2.3: "Prove the scoped binding and identity kernel with Verus",
-requiring 5.2.3, with success criteria: `make verus` verifies prefix extension,
-soundness, and completeness of the scoped kernel over a `Seq`-based model with
-an empty trusted surface; a shared golden corpus of event sequences is checked
-by both the Rust tests and Verus; and the Verus job runs on schedule and on
-demand only, per the Verus on-ramp.
+The independent exhaustive oracle states `wf` directly: for every use, search
+the strict prefix for an equal definition, then compare every pair for
+duplicate identities and definitions. Its first-error function examines event
+prefixes in increasing order and applies the specified scope order. It shares
+no production or Verus helper. Enumerate exactly 63 distinct events:
+definitions from `{none, 0, 1}`, each of the seven ordered use sequences of
+length 0 through 2 over `{0, 1}`, and identities from `{0, 1, 2}`. Enumerate
+every sequence of length 0 through 3 over those events, exactly 254,080
+sequences. The exhaustive suite must finish in under five seconds in the debug
+profile.
 
-Kani adds nothing here: there is no `unsafe` code and no arithmetic beyond
-indexing, and the exhaustive test already enumerates the bounded state space.
-Kani remains the backend under test from task 5.1.4.
+Generated differential tests cover sequences of 0 through 12 events over four
+binding keys and six identity keys, for 1,024 cases. Record non-vacuity classes
+and assert minimum counts for: accepted with a use, accepted with three events,
+undefined use, self-reference, forward reference, duplicate definition,
+duplicate identity, first violation at index two, and competing violations in
+one event. Record the seed and minimized counterexample on failure.
 
-Residual gaps:
+### Mandatory mirror and negative controls
 
-- `GAP-R1`: opaque predicates may name bindings that are undefined or defined
-  later; the plan cannot see inside Rust text. rustc reports this when the Kani
-  renderer's output compiles (task 5.1.3 onward).
-- `GAP-R2`: moves after by-value passing and `&mut` aliasing are not checked by
-  the plan; rustc reports them as theorem authoring errors, as DES §5.5.3
-  requires.
-- `GAP-R3`: the flat kernel's lemmas are evidenced by exhaustive and generated
-  testing, not proved; the proposed roadmap task owns the proof for the scoped
-  kernel.
+Reuse 4.4.1's pinned Verus installation, version and checksum conventions, Make
+targets, CI wiring, proof-file conventions, and production-to-proof mirror
+checker. Do not introduce a second tool installation or mirror framework. The
+mirror checker is a mandatory test-gate component. It compares marked
+production and Verus executable bodies after the established normalization,
+excluding only proof-only ghost lines. The mathematical specification and
+oracle remain independent.
+
+The assurance links are: Verus proves the marked mirror against the
+mathematical specification; the mirror checker equates verified and production
+kernel bodies; the oracle compares production scan behaviour and adapter events
+with the specification; public validator tests establish candidate merging,
+error paths, and the post-structural missing-witness rule.
+
+Retain the seven seeded negative controls from the existing plan. Each mutation
+must make its designated gate fail, with the expected counterexample or
+mismatch recorded in `Artefacts and notes`:
+
+- `M1`: insert the definition before checking uses. The self-reference case
+  must be accepted incorrectly, so the differential test fails.
+- `M2`: check uses against all definitions in the sequence. A forward
+  reference must be accepted incorrectly, so the differential test fails.
+- `M3`: skip the identity check for events without a definition. A duplicate
+  identity on such an event must be accepted incorrectly, so the differential
+  test fails.
+- `M4`: report a duplicate definition before an undefined use at the same
+  event. The competing-violation case must fail the precedence assertion.
+- `M5`: report index `i + 1`. The first-violation index assertion must fail.
+- `M6`: collect only top-level argument bindings. The adapter's nested
+  list/record binding cases must fail.
+- `M7`: preserve caller argument order instead of declared parameter order.
+  The invocation ordering property must fail.
+
+Also seed and verify separate assurance controls: Verus rejects a defective
+kernel, the production tests reject incorrect behaviour, and the mirror checker
+rejects production/proof drift in either direction. Record which control
+rejects each mutation and remove mutations after capturing the evidence. The
+bounded oracle does not replace the proof, and the proof does not replace
+testing the production adapter and wider validator. In a disposable patch
+reverse the undefined-use and duplicate-definition priority in both marked
+bodies, keeping the specification fixed. Require a failed `L-first` proof and
+the M4 oracle counterexample. Restore only one body and require the mirror gate
+to identify that exact pair. Restore both and rerun clean gates. A parser
+error, timeout or unrelated failing test discharges no control.
+
+### Trusted assumptions and deferred verification
+
+The proof trusts the pinned Verus/Z3 toolchain's soundness for the proved
+fragment and the semantics of Verus sequence, equality, vector, and checked
+integer operations used by the proof. It makes no assumption that production
+inputs are well formed beyond event construction. Adapter tests verify
+operation-to-event conversion, domain separation, ordinal injectivity, and the
+association from each use ordinal to its argument path. The executable result
+is scoped to representable indices and ordinals and successful allocations.
+`syn` parsing and canonical rendering retain their existing library/version
+assumptions. Move checking, borrowing, type resolution and opaque-name
+resolution remain rustc obligations. Rust's compiler remains responsible for
+type checking opaque expressions and generated Rust.
+
+Roadmap 5.2.4 owns the follow-on verification after nested scopes in 5.2.3. It
+must extend or generalize this verified flat kernel with a scope stack and
+restated visibility semantics. The follow-on must preserve a well-defined
+operation-order first violation and prove scoped analogues of prefix extension,
+soundness, completeness, and deterministic selection where applicable. It is
+not the first introduction of formal verification.
+
+Kani is not selected for this kernel because the proof obligation concerns
+unbounded finite sequences and the project already has a Verus on-ramp. Kani
+remains the backend under test from task 5.1.4. This task does not include
+schema lowering, Kani rendering, nested scopes, semantic-law expansion, or
+actual theorem execution.
 
 ## Plan of work
 
-The module layout under `crates/theoremc-core/src/`:
+Estimate. `git show 5367a19 --numstat` counts 4,666 Rust lines under test,
+fixture, and snapshot paths and 4,373 other Rust lines. The observed ratio is
+about 1.07 test-category lines per other Rust line. The 4.2.1 plan separately
+records a 9,663-line total against a 3,400-line budget, so line-volume
+uncertainty remains substantial. At 4.4.1 local HEAD `0c4dde9`, its in-progress
+worktree measures 403 lines in `capture_accounting.rs` (414 including the
+root), 137 in `capture.rs`, 80 in `capture_tests.rs`, and 141 each in the
+mirror checker and Makefile contract. Those are current worktree measurements,
+not a completed 4.4.1 total.
 
-- `rust_syntax/mod.rs`, `rust_syntax/expr.rs`, `rust_syntax/rust_type.rs`
-  (moved from `schema/expr.rs` and `schema/rust_type.rs`, with their test
-  files), crate-private.
-- `harness_plan/mod.rs`: module documentation (purpose, unstable internal
-  status, allow-list, reuse policy), re-exports, `HarnessPlan`,
-  `HarnessPlan::try_new`, and accessors.
-- `harness_plan/identity.rs`: `TheoremPath`, `TheoremIdentity`,
-  `PlanProvenance`, `PlanSection`, `ObligationId`, and `Display`.
-- `harness_plan/names.rs`: `BindingName`, `ParameterName`, `FieldName`, and
-  `BindingId`.
-- `harness_plan/value.rs`: `FiniteF64`, `PlanLiteral`, `PlanValue`,
-  `RecordField`, and `ArgumentValue`.
-- `harness_plan/rust_type.rs`: `RustType` and `PassingMode`.
-- `harness_plan/predicate.rs`: `RustExpression`, `Rationale`, `Predicate`, and
-  `PredicateObligation` with its three site constructors.
-- `harness_plan/invocation.rs`: `ActionParameter`, `ResolvedAction`,
-  `InvocationMode`, `InvocationSite`, `ResolvedArgument`, and
-  `ResolvedInvocation`.
-- `harness_plan/operation.rs`: `SymbolicBinding` and `Operation`.
-- `harness_plan/evidence.rs`: `EvidencePlan`, `VacuityPolicy`, and
-  `KaniEvidencePlan`.
-- `harness_plan/kernel.rs`: `ScopeEvent`, `Violation`, and `first_violation`.
-- `harness_plan/well_formed.rs`: the operation-to-event adapter, the
-  consistent-action and witness checks, and `ArgumentPath`.
-- `harness_plan/error.rs`: `PlanValueError`, `InvocationError`, and
-  `PlanError`.
-- `harness_plan/test_fixtures.rs`: `#[cfg(any(test, feature = "test-support"))]`
-  `#[doc(hidden)]` fixtures.
-- Sibling tests: `identity_tests.rs`, `names_tests.rs`, `value_tests.rs`,
-  `rust_type_tests.rs`, `predicate_tests.rs`, `invocation_tests.rs`,
-  `well_formed_tests.rs`, `kernel_exhaustive_tests.rs`,
-  `kernel_property_tests.rs`, `plan_snapshot_tests.rs`, `boundary_tests.rs`, and
-  `snapshots/`. Merge small test files where that keeps every file under 400
-  lines and the file count within tolerance.
+For this narrower feature, estimate 1,350 non-test production lines, 500
+Rustdoc/doctest lines, 250 fixture lines, 900 exhaustive-oracle lines, 850
+property-test lines, 500 negative-control lines, and 700 named unit,
+integration, snapshot and architecture-test lines. Estimate 700 Verus
+specification, proof, and mirror lines, 100 configuration lines, and 600
+separate documentation lines. That is about 5,750 code lines and 600 additional
+documentation lines. Allow 58 to 86 active engineering hours as a planning
+estimate: M0 2 to 4, M1 12 to 16, M2a 6 to 10, M2b 12 to 20, M3 18 to 24 and M4
+8 to 12. Queue and review latency are additional. Re-estimate against the
+landed parent; the first complete proof and the adapter oracle have the widest
+uncertainty.
 
-### Milestone `EP-M0`: baseline
+The module layout remains under `crates/theoremc-core/src/`, with the
+`rust_syntax` move isolated from the harness module. `harness_plan/kernel.rs`
+and its verified representation must follow the production-to-proof shape
+selected in 4.4.1. The proof mirror, specifications, and mirror checker belong
+in the existing `verus/`, `tools/verus/`, and test-gate conventions established
+by that plan. Register the scope kernel in the same checker. Exact paths and
+Make target names are those landed by 4.4.1 and must be confirmed at its final
+merged revision before implementation.
 
-Run the three gates on the unmodified branch through the `scrutineer` agent and
-record pass counts and any pre-existing failure (notably the two Kani
-scenarios) in `Surprises & discoveries`. No commit unless this plan changes.
-Acceptance: logs
-`/tmp/{check-fmt,lint,test}-theoremc-5-1-1-internal-backend-neutral-harness-plan.out`
-exist and their results are recorded.
+### Milestone `EP-M0`: reconcile baseline and verification foundation
 
-### Milestone `EP-M1`: neutral Rust-syntax module, identity, provenance, and leaf values
+Record the reconciled upstream revision and the final 4.4.1 deliverables used
+by this work. Run the existing sequential gates on the rebased candidate and
+record pre-existing failures. Confirm the landed Verus version, Make targets,
+CI path, proof-to-production mirror test, representation guidance, and
+negative-control procedure. Inspect theorem-identity work after the selected
+upstream revision and preserve its established canonical identity and path
+representations. Resolve the roadmap dependency on 4.4.1 before implementation.
 
-Assigned: `REQ-location`, `REQ-provenance`, `REQ-identity`; `GAP-shared-syntax`,
-`GAP-no-plan` (module skeleton), `GAP-no-identity`, `GAP-no-provenance`.
+Acceptance: the exact upstream SHA and PR state are in `Progress`; the 4.4.1
+proof gate passes on its own head; `make check-fmt`, `make lint`, and
+`make test` have terminal baseline results for this candidate. All applicable
+gates must pass before committing a dependent change.
 
-Refactor first (separate commit, behaviour unchanged): move `schema/expr.rs` and
-`schema/rust_type.rs` and their test files into `crate::rust_syntax`, update
-`schema` imports, and run the three gates. Commit: "Move Rust syntax validators
-into a neutral module".
+### Milestone `EP-M1`: neutral syntax, identity, and typed leaf model
 
-Then red: create `harness_plan/mod.rs` with module documentation and module
-declarations, and write the failing tests in `identity_tests.rs`,
-`names_tests.rs`, `value_tests.rs`, `rust_type_tests.rs`, and
-`predicate_tests.rs`. Run
-`cargo nextest run -p theoremc-core --all-features harness_plan` and observe
-the compile failure for missing items. Green: implement the leaf types and
-`PlanValueError`. Refactor. Add the identity property test.
+Move the existing shared Rust syntax validators into the repository's existing
+neutral module arrangement while preserving current public schema paths and
+keeping validation single-sourced. Land the refactor as its own commit. Then
+implement the harness identity, provenance, distinct name domains, literals,
+record arguments, Rust types, predicates, and validated rationale values with
+private fields and validating constructors. Audit all leaf construction paths.
+M3 applies the operation-level type guarantees to these leaves. Add Rustdoc
+`compile_fail` examples for type-construction guarantees, with no new
+`trybuild` dependency, and ordinary negative tests for runtime constructor
+validation.
 
-End state: leaf types exist and are tested; `harness_plan` is declared in
-`crates/theoremc-core/src/lib.rs` as `#[doc(hidden)] pub mod`. Acceptance:
-`make check-fmt`, `make lint`, and `make test` pass; the named tests in the
-trace links for this milestone pass. Commit: "Add harness-plan identity and
-leaf values". Recovery: revert the commit; the refactor commit stands alone.
-Remaining gaps: invocations, operations, plan.
+Acceptance: the neutral-module change preserves all existing schema tests and
+public schema paths; leaf and compile-fail tests establish the stated
+construction guarantees; the three repository gates pass. Commit the refactor
+and leaf model separately. This milestone does not depend on Verus beyond the
+recorded availability of the 4.4.1 infrastructure.
 
-### Milestone `EP-M2`: resolved invocations, operations, and evidence
+### Milestone `EP-M2`: flat scope kernel and machine-checked proof
 
-Assigned: `REQ-invocation`, `REQ-opaque`, `REQ-repertoire`, `REQ-no-adapters`;
-`INV-section-kind`.
+Use the representation shape prescribed by 4.4.1 so the production and verified
+implementations have the same executable data shape and need no complex
+refinement relation. The proof model states arbitrary finite event sequences
+and the prefix semantics directly. Its specified obligations are prefix
+extension, soundness, completeness, and deterministic first-violation
+selection. The wider validator gives scope precedence over a competing
+signature violation at the same operation. The kernel reports scope violations
+only. It does not carry a signature-conflict flag.
 
-Red: write `invocation_tests.rs` (declared order, unknown and missing
-arguments, duplicate parameters, record-argument shape rules, values stored
-verbatim, `let` sites requiring a result, argument permutation property) and
-operation, site, and evidence cases. Green: implement `invocation.rs`,
-`operation.rs`, `evidence.rs`, and `InvocationError`.
-`ResolvedInvocation::try_new` takes the `InvocationSite`, the `ResolvedAction`,
-the caller's arguments as an `IndexMap<ParameterName, ArgumentValue>`, the
-`InvocationMode`, and an optional result `BindingId`.
+#### Plateau `EP-M2a`: representation and specification
 
-End state: every operation of ADR-0006's minimum repertoire is representable
-with a section-correct site. Acceptance: three gates pass. Commit: "Add
-resolved invocations and harness-plan operations". Recovery: revert.
+Implement the pure flat scope kernel and write its mathematical specification
+and proof skeleton in the existing Verus entry module. Add the scope-event
+representation and its operation-independent behaviour. No operation adapter or
+action-signature check belongs in the kernel.
 
-### Milestone `EP-M3`: well-formed `HarnessPlan` with executable verification
+Acceptance: the specification defines arbitrary finite sequences, finite
+prefixes, and first-violation order; the production representation matches the
+4.4.1 shape guidance; proof files use the existing root entry and module
+conventions. Commit as part of PR B after M1 is accepted.
 
-Assigned: `INV-scope`, `INV-unique-binding`, `INV-unique-identity`,
-`INV-consistent-action`, `INV-witness`, `REQ-backend-free`, `REQ-vacuity`;
-`GAP-binding-uniqueness`.
+#### Plateau `EP-M2b`: proof, mirror, and negative controls
 
-Red: write `well_formed_tests.rs` (named cases including
-`self_reference_is_rejected`, forward reference, nested references, field and
-parameter names that are not uses, duplicate binding across symbolic and
-invocation results, duplicate identity, inconsistent action, witness table,
-violation priority), the oracle and the exhaustive and generated differential
-tests, and the class-count assertions. Green: implement `kernel.rs`,
-`well_formed.rs`, `HarnessPlan::try_new`, `PlanError`, and `test_fixtures.rs`.
-Then add `plan_snapshot_tests.rs` (static `Send + Sync` assertion, `insta`
-debug snapshot, marker scan) and `boundary_tests.rs`. Add `insta` to
-`theoremc-core`'s development dependencies. Run negative controls `M1` to `M7`
-and the marker and boundary controls one at a time; record each failing output
-in `Artefacts and notes`; restore each with `git checkout -- <file>` and confirm
-`git status` shows only intended changes.
+Discharge prefix extension, soundness, completeness, deterministic
+first-violation selection and injective renaming. Document the solver, library
+and executable trust boundaries specified under Verification plan. Use no
+`assume`, `admit`, trusted external body, or equivalent escape. Mirror the
+production kernel in `verus/` using 4.4.1's text comparison with ghost proof
+material removed. Put the mirror checker in the ordinary `make test` gate.
 
-End state: an ill-formed plan cannot be constructed; the longhand idempotence
-fixture is accepted and snapshotted. Acceptance: three gates pass;
-`cargo insta test -p theoremc-core --all-features --check` reports no pending
-snapshots. Commit: "Enforce harness-plan well-formedness". Recovery: revert.
+Extend the existing proof entry, whose default is
+`VERUS_PROOF_FILE ?= verus/runner_contract.rs`, by adding the scope proof
+module to its module declarations. Run `make install-verus` and then
+`make verus VERUS_PROOF_FILE=verus/runner_contract.rs`. Extend the existing
+`.github/workflows/verus.yml` path filters to cover the scope proof and mirror,
+production kernel, `Makefile`, and Verus tooling. The workflow must invoke the
+existing `make verus` target. Keep `make verus` out of `make test`,
+`make lint`, and `make all`, as prescribed by 4.4.1. The proof target is a
+required CI check for files it covers. The mirror checker remains part of
+mandatory `make test` and its CI gate.
 
-### Milestone `EP-M4`: documentation, roadmap, and closure
+Acceptance: Verus reports zero errors for the default proof entry. Verus
+rejects an intentional defect to a proved property. The mirror checker rejects
+a production-only mutation, and the regular test gate passes on matching source.
 
-- Add `docs/theoremc-design.md` §8.6 "Harness plan (Task 5.1.1)": the plan
-  shape; identity grammar and its reserved children (D4); structural provenance
-  and the identity–provenance split (D3); opaque predicates and canonical
-  equality (D2); binding identity and verbatim local names (D7); argument value
-  shapes (D15); the vacuity lift and source-witness rule (D5); the
-  well-formedness contract, its abstract model, and the unproved lemma
-  statements, with the explicit note that nested scopes falsify `L-step` as
-  stated; and residual gaps. Update §3 and the §3.1 diagram labels so the
-  backend-agnostic plan reads as implemented and lowering as planned.
-- Replace "Accepted harness-planning boundary (pending implementation)" in
-  `docs/developers-guide.md` §2 with the implemented internal interface: its
-  unstable status, the schema allow-list, the `rust_syntax` neutral module, the
-  reuse policy (permitted call sites: `theoremc-core` lowering in a sibling
-  module and the `theoremc-macros` renderer; no facade re-export; extend by
-  adding operation variants, `BindingId` variants, and identity children, not
-  parallel types), and the verification inventory. Add a separate "unstable
-  internal interfaces" table rather than extending the §3.6.1 "stable internal
-  API" table. Update the §2 module-layer table.
-- Update `docs/repository-layout.md` and `docs/contents.md`.
-- Add the proposed roadmap task with `mapsplice insert` after task 5.2.3
-  (preview, review the diff, then apply with `--in-place`), only if the user
-  approved decision D11's follow-up: "Prove the scoped binding and identity
-  kernel with Verus", `Requires 5.2.3`, citing ADR-0006, ADR-0007, and
-  theoremc-design.md §8.6, with the success criteria in
-  `Formal verification decision`.
-- `docs/users-guide.md`: no change, because nothing user-visible changes; say
-  so in the PR.
-- Mark roadmap task 5.1.1 done (`- [x]`) only after every acceptance item
-  passes.
+The proof plus mirror are independently reviewable PR B acceptance criteria.
 
-Acceptance: `make fmt`, `make check-fmt`, `make markdownlint`, `make nixie`,
-`make spelling`, `make lint`, and `make test` pass; `mdtablefix --check` passes
-on each changed Markdown file. Commit: "Document the harness plan". Then set
-this plan's status to `COMPLETE` after reconciling every discovery with the
-conformance basis.
+### Milestone `EP-M3`: operation adapter, plan validator, and independent oracles
+
+Implement invocations, operations, evidence policy, and the operation-to-event
+adapter. The adapter emits the ordered events consumed by the verified scope
+kernel. The wider validator computes the first scope violation and first
+signature-consistency violation separately, with deterministic local traversal
+for nested argument references. Select the lower lexicographic
+`(operation_index, category_rank)` result, with scope ranked before signature
+at the same operation. This preserves an earlier signature error over a scope
+error in a later operation. Neither the kernel nor the adapter combines these
+checks into a conflict flag. Run missing-witness validation only after all
+structural validation succeeds. Test the adapter and wider validator
+independently from the kernel proof.
+
+Retain the exhaustive differential oracle, generated differential and property
+tests, explicit coverage classifications, and seeded negative controls. The
+independent mathematical oracle must cover competing failures across operations
+and validation categories. Retain the named seeded controls. M1 to M5 exercise
+the kernel, M6 the operation adapter and M7 invocation construction, as
+specified under Mandatory mirror and negative controls. Also seed a validator
+that always returns its scope candidate first. Verify that the public
+constructor regression identifies the earlier action conflict.
+
+Acceptance: The plan constructor rejects every invalid plan with the specified
+first error; exhaustive and generated tests agree with the independent oracle;
+all classification counts are explicit; seeded controls fail under their
+intended defect and pass after restoration; the Verus, mirror, and three
+repository gates pass. Commit kernel/adapter semantics and validation tests as
+separate reviewable commits where this makes the proof boundary clearer.
+
+### Milestone `EP-M4`: architectural checks and internal documentation
+
+Complete stable snapshots and architectural boundary tests. Generated backend
+identifiers must be distinguished from opaque author-supplied Rust source. Do
+not assert that arbitrary authored source cannot contain strings resembling
+generated names or backend syntax. Review forbidden-marker tests so they test
+actual dependency and representation boundaries without restricting valid
+expressions. Treat `Send` and `Sync` assertions as supplementary evidence and
+verify the relevant auto-trait assumptions against the pinned dependencies.
+Preserve the distinction between structural well-formedness, Rust compilation,
+backend capability validation, and successful proof execution.
+
+Update the design document, developers' guide, repository layout, contents, and
+roadmap. Record the dependency on 4.4.1 and the later nested-scope verification
+obligation. Keep 5.2.3's follow-up as extension/generalization of the verified
+flat kernel, after nested lexical scoping is introduced. Do not mark roadmap
+work complete until its acceptance checks pass.
+
+Acceptance: snapshots and architectural tests establish only their documented
+properties; documentation links and examples match the implementation; all
+Markdown, spelling, Rust and proof gates pass. Commit documentation separately.
+
+## PR boundaries
+
+- PR A contains M0 and M1, based on the 4.4.1 stack parent. It is accepted
+  when the syntax refactor preserves schema paths and behaviour, typed leaf
+  guarantees are covered, and sequential repository gates pass.
+- PR B contains M2a and M2b. It is accepted when the kernel proof, proof
+  negative control, mirror checker and drift negative control pass, the
+  required Verus workflow covers the changed files, and repository gates pass.
+- PR C contains M3. It is accepted when the adapter and validator precedence
+  tests, exhaustive oracle, generated tests and M1-M7 controls pass alongside
+  the inherited proof and mirror gates.
+- PR D contains M4 and roadmap/documentation reconciliation. It is accepted
+  when documentation gates and all inherited code/proof gates pass.
+
+Each delivery PR owns a distinct child branch and passes its gates against the
+accepted parent. A baseline failure recorded in M0 is evidence for diagnosis
+only. It cannot authorize a commit that fails a required gate.
 
 ## Concrete steps
 
-Run all commands from the repository root. Route full gate runs through the
-`scrutineer` agent, which tees output to
-`/tmp/$ACTION-theoremc-5-1-1-internal-backend-neutral-harness-plan.out`.
+Run formatting, format checks, lint, and tests sequentially on each candidate.
+Use the repository's `scrutineer` workflow for full gates. Run the gates
+sequentially on each candidate:
 
 ```sh
-make check-fmt 2>&1 | tee /tmp/check-fmt-theoremc-5-1-1-internal-backend-neutral-harness-plan.out
-make lint 2>&1 | tee /tmp/lint-theoremc-5-1-1-internal-backend-neutral-harness-plan.out
-make test 2>&1 | tee /tmp/test-theoremc-5-1-1-internal-backend-neutral-harness-plan.out
+set -euo pipefail
+make check-fmt 2>&1 | tee /tmp/check-fmt-theoremc-5-1-1.out
+make lint 2>&1 | tee /tmp/lint-theoremc-5-1-1.out
+make test 2>&1 | tee /tmp/test-theoremc-5-1-1.out
+make install-verus 2>&1 | tee /tmp/install-verus-theoremc-5-1-1.out
+make verus VERUS_PROOF_FILE=verus/runner_contract.rs 2>&1 | tee /tmp/verus-theoremc-5-1-1.out
 ```
 
-Focused loop during red-green-refactor:
+The repository workflow uses `verus/runner_contract.rs` as the default proof
+entry, with the scope module registered there. Extend its existing path filters
+to include `verus/**`, `tools/verus/**`, `tools/rust-prover-tools/**`,
+`Makefile`, `.github/workflows/verus.yml`,
+`crates/theoremc-core/src/harness_plan/**`,
+`crates/theoremc-runner/tests/verus_mirror.rs`, and
+`tests/verus_makefile_contract.rs`. Do not add a competing proof workflow.
 
-```sh
-cargo nextest run -p theoremc-core --all-features harness_plan
-cargo nextest run -p theoremc-core --all-features rust_syntax
-cargo insta test -p theoremc-core --all-features --check
-```
-
-Expected focused-test output after `EP-M3` (counts are illustrative):
-
-```plaintext
-Summary [  2.4s] 90 tests run: 90 passed, 0 skipped
-```
+Run the Verus target through the 4.4.1 Make interface and include the mirror
+check in the mandatory test gate. Preserve logs and negative-control outputs
+under `/tmp` using the repository naming convention. Do not treat partial,
+queued, stale-head, or timed-out proof and test runs as passes.
 
 ## Validation and acceptance
 
@@ -1191,8 +1218,8 @@ Behavioural acceptance is expressed as named unit tests rather than a BDD suite
 
 - `longhand_idempotence_plan_is_accepted`: construction succeeds; the
   operation identities are `forall[0]`, `assume[0]`, `let[0]`, `let[1]`,
-  `prove[0]`, and `witness[0]`; the debug description contains no forbidden
-  marker.
+  `prove[0]`, and `witness[0]`; the read-only structural view preserves every
+  source site.
 - `binding_used_before_definition_is_rejected`: with the two invocations
   swapped, construction fails with `UndefinedBinding` for `once` at `let[1]` in
   argument `value`.
@@ -1210,7 +1237,7 @@ Behavioural acceptance is expressed as named unit tests rather than a BDD suite
 - `undeclared_argument_is_rejected`: supplying `left`, `right`, and `extra`
   fails with an `InvocationError` naming `extra` and `demo.combine`.
 
-The longhand idempotence fixture is: theorem path
+Use this longhand idempotence fixture: theorem path
 `theorems/idempotence.theorem`, document 0, theorem `NormalizeIsIdempotent`;
 `forall[0]` symbolic `x: u8`; `assume[0]` opaque `x <= 200` because "keep the
 domain small"; `let[0]` `once = demo.normalize(value: x)` where `value: &u8`
@@ -1221,51 +1248,54 @@ because "normalizing twice equals normalizing once"; `witness[0]` opaque
 `RequireWitness` with Kani unwind 1 and expectation `Success`. Task 5.1.4 and
 the later RFC 0001 plan-equivalence fixture can reuse it.
 
-Acceptance, as observable behaviour:
-
-- `cargo nextest run -p theoremc-core --all-features harness_plan` passes and
-  includes the tests named above and in the trace links; each negative control
-  makes its target test fail for the intended reason.
-- The snapshot shows the six operations with the identities above, the binding
-  names `x`, `once`, and `twice`, the canonical action name `demo.normalize`,
-  the declared types, the `SharedBorrow` passing mode, and the opaque
-  expression texts, and none of the forbidden markers.
-- `make check-fmt`, `make lint`, `make test`, `make markdownlint`,
-  `make nixie`, and `make spelling` pass.
+The final candidate passes the pinned 4.4.1 Verus target, production-to-proof
+mirror gate, mirror drift negative control, deliberate proof-failure control,
+production-behaviour negative controls, exhaustive differential oracle,
+generated tests, compile-fail tests, snapshots, `make check-fmt`, `make lint`,
+`make test`, and the applicable Markdown, Mermaid, and spelling gates. Missing
+witness is checked only after structural validation succeeds. Formal claims are
+limited to the verified kernel and its documented model; adapter, validator,
+construction, architectural boundaries, and end-to-end integration each have
+separate evidence in the verification matrix.
 
 ## Idempotence and recovery
 
-Every step is re-runnable. Each milestone ends in a commit that passes the
-gates, so `git revert <commit>` restores the previous plateau; the
-`rust_syntax` move is its own commit and can be reverted independently.
-Negative controls are temporary edits: apply, observe the failure, then restore
-with `git checkout -- <file>` and confirm `git status` is clean before
-continuing. Do not use `git stash` (the stash stack is shared between
-worktrees). If `cargo insta` leaves `*.snap.new` files after a failed run,
-review them with `cargo insta review` or delete them; never accept a snapshot
-without confirming the change is a real contract change.
+Repeated validation of the same immutable plan returns the same first violation
+and the same result. Re-running formatting, proof, and test targets uses the
+same pinned upstream toolchain and does not change repository source. A failed
+milestone is reverted to its last accepted commit; completed lower milestones
+remain valid. Preserve proof logs and mutation-control outputs so a retry can
+distinguish a product defect from incomplete execution.
 
 ## Artefacts and notes
 
-Record here, during implementation: baseline gate results; the outcome for
-`r#type` and non-ASCII names under `validate_identifier`; the auto-trait
-premise for `proc_macro2`; negative-control outputs for `M1` to `M7`, the
-marker scan, and the boundary checker; exhaustive-test class counts and run
-time.
+Record the upstream SHA, merged 4.4.1 deliverables, gate logs, proof output,
+coverage classifications, exact negative-control mutations and their failing
+outputs, and oracle comparison results. Record the model assumptions and the
+production-to-proof relationship alongside the verification matrix. Keep these
+as implementation/PR evidence rather than claims in completed historical plans.
 
 ## Interfaces and dependencies
 
-All items live in `theoremc_core::harness_plan`, are `pub` for the macro
-crate's later use, and are documented as unstable internal interfaces.
-Indicative signatures, to be refined only within the tolerances:
+All model items live in `theoremc_core::harness_plan`, are documented as
+unstable internal interfaces, and are public only where the later macro crate
+needs them. Types whose validity depends on relationships between values have
+private fields and no unchecked public enum variants. Leaf constructors enforce
+their own invariants, aggregate constructors enforce cross-item invariants, and
+shared accessors expose immutable references or slices. The plan has no public
+mutation path after construction.
+
+The signatures below describe the intended surface. Private representations are
+part of the validity boundary. Names may change within the stated tolerances,
+but the represented guarantees are acceptance criteria.
 
 ```rust,no_run
-pub struct TheoremPath(Utf8PathBuf);        // separators normalized; relative; no `..`
-pub struct TheoremIdentity { /* path: TheoremPath, name: TheoremName */ }
-pub struct PlanProvenance { /* document_index: usize */ }
+pub struct TheoremPath(/* private normalized relative path */);
+pub struct TheoremIdentity { /* private path: TheoremPath, name: TheoremName */ }
+pub struct PlanProvenance { /* private document_index: usize */ }
 
 pub enum PlanSection { Forall, Assume, Let, Do, Prove, Witness }
-pub struct ObligationId { /* private; root section and position */ } // Clone, Eq, Ord, Hash; not Copy
+pub struct ObligationId { /* private root section and position */ }
 impl ObligationId {
     pub fn root(section: PlanSection, position: usize) -> Self;
     pub fn section(&self) -> PlanSection;
@@ -1273,59 +1303,81 @@ impl ObligationId {
 }
 impl fmt::Display for ObligationId { /* "prove[0]" */ }
 
-pub struct BindingName(String);   // identifier; not `_`; not prefixed `__theoremc`
-pub struct ParameterName(String); // identifier
-pub struct FieldName(String);     // identifier
+pub struct BindingName(String);
+pub struct ParameterName(String);
+pub struct FieldName(String);
 pub enum BindingId { Source(BindingName) }
 
-pub struct RustType { /* text, canonical */ }       // Eq/Hash by canonical
-pub enum PassingMode { Move, SharedBorrow, MutableBorrow }
-pub struct RustExpression { /* text, canonical */ } // Eq/Hash by canonical
-pub struct Rationale(String);                       // non-empty after trimming
+pub struct RustType { /* private source and canonical syntax text */ }
+pub struct RustExpression { /* private source and canonical syntax text */ }
+pub enum Predicate { OpaqueRust(RustExpression) }
+pub struct Rationale(String);
 
-pub struct FiniteF64(f64);                          // finite; Eq/Hash by bits
+pub struct FiniteF64(f64);
 pub enum PlanLiteral { Bool(bool), Integer(i64), Float(FiniteF64), String(String) }
 pub enum PlanValue { Literal(PlanLiteral), Binding(BindingId), List(Vec<PlanValue>) }
-pub struct RecordField { /* name: FieldName, value: PlanValue */ }
-pub enum ArgumentValue { Value(PlanValue), Record(Vec<RecordField>) }
+pub struct RecordField { /* private name: FieldName, value: PlanValue */ }
+pub struct ArgumentValue { /* private value or ordered record */ }
+pub enum ArgumentValueView<'a> {
+    Value(&'a PlanValue),
+    Record(&'a [RecordField]),
+}
+impl ArgumentValue {
+    pub fn value(value: PlanValue) -> Self;
+    pub fn record(fields: Vec<RecordField>) -> Result<Self, PlanValueError>;
+    pub fn view(&self) -> ArgumentValueView<'_>;
+}
 
-pub struct ActionParameter { /* name: ParameterName, declared: RustType, passing: PassingMode */ }
-pub struct ResolvedAction { /* name: CanonicalActionName, parameters, returns: RustType */ }
-pub enum InvocationMode { Call }
-pub enum InvocationSite { Let(usize), Do(usize) }
-pub struct ResolvedArgument { /* parameter: ActionParameter, value: ArgumentValue */ }
-pub struct ResolvedInvocation { /* site, action, arguments, mode, result: Option<BindingId> */ }
-impl ResolvedInvocation {
+pub struct ActionParameter { /* private name and declared RustType */ }
+impl ActionParameter {
+    pub fn new(name: ParameterName, declared: RustType) -> Self;
+    pub fn passing_mode(&self) -> PassingMode;
+}
+pub struct ResolvedAction { /* private canonical name and ordered signature */ }
+impl ResolvedAction {
     pub fn try_new(
-        site: InvocationSite,
-        action: ResolvedAction,
-        arguments: IndexMap<ParameterName, ArgumentValue>,
-        mode: InvocationMode,
-        result: Option<BindingId>,
-    ) -> Result<Self, InvocationError>;
+        name: CanonicalActionName,
+        parameters: Vec<ActionParameter>,
+        returns: RustType,
+    ) -> Result<Self, ActionError>;
+}
+pub enum PassingMode { Move, SharedBorrow, MutableBorrow }
+pub enum InvocationMode { Call }
+pub struct ResolvedInvocation { /* private, validated invocation */ }
+pub struct ResolvedInvocationView<'a> { /* borrowed site, action, arguments, result */ }
+impl ResolvedInvocation {
+    pub fn view(&self) -> ResolvedInvocationView<'_>;
 }
 
-pub enum Predicate { OpaqueRust(RustExpression) }
-pub struct PredicateObligation { /* id: ObligationId, predicate, rationale */ }
-impl PredicateObligation {
-    pub fn assumption(position: usize, predicate: Predicate, rationale: Rationale) -> Self;
-    pub fn assertion(position: usize, predicate: Predicate, rationale: Rationale) -> Self;
-    pub fn witness(position: usize, predicate: Predicate, rationale: Rationale) -> Self;
+pub struct Operation { /* private OperationRepr */ }
+pub enum OperationView<'a> {
+    Symbolic { id: &'a ObligationId, binding: &'a BindingId, declared: &'a RustType },
+    Assume { id: &'a ObligationId, predicate: &'a Predicate, rationale: &'a Rationale },
+    Invoke { id: &'a ObligationId, invocation: &'a ResolvedInvocation },
+    Assert { id: &'a ObligationId, predicate: &'a Predicate, rationale: &'a Rationale },
+    Cover { id: &'a ObligationId, predicate: &'a Predicate, rationale: &'a Rationale },
 }
-pub struct SymbolicBinding { /* id: forall site, binding: BindingId, declared: RustType */ }
-pub enum Operation {
-    Symbolic(SymbolicBinding),
-    Assume(PredicateObligation),
-    Invoke(ResolvedInvocation),
-    Assert(PredicateObligation),
-    Cover(PredicateObligation),
+impl Operation {
+    pub fn symbolic(position: usize, binding: BindingId, declared: RustType) -> Self;
+    pub fn assume(position: usize, predicate: Predicate, rationale: Rationale) -> Self;
+    pub fn assertion(position: usize, predicate: Predicate, rationale: Rationale) -> Self;
+    pub fn cover(position: usize, predicate: Predicate, rationale: Rationale) -> Self;
+    pub fn let_call(
+        position: usize, action: ResolvedAction,
+        arguments: IndexMap<ParameterName, ArgumentValue>, result: BindingId,
+    ) -> Result<Self, InvocationError>;
+    pub fn do_call(
+        position: usize, action: ResolvedAction,
+        arguments: IndexMap<ParameterName, ArgumentValue>, result: Option<BindingId>,
+    ) -> Result<Self, InvocationError>;
+    pub fn view(&self) -> OperationView<'_>;
 }
 
 pub enum VacuityPolicy { RequireWitness, AllowVacuous { because: Rationale } }
-pub struct KaniEvidencePlan { /* unwind: NonZeroU32, expect: KaniExpectation */ }
-pub struct EvidencePlan { /* vacuity: VacuityPolicy, kani: Option<KaniEvidencePlan> */ }
+pub struct KaniEvidencePlan { /* private nonzero unwind and expectation */ }
+pub struct EvidencePlan { /* private vacuity policy and optional Kani data */ }
 
-pub struct HarnessPlan { /* theorem, provenance, evidence, operations */ }
+pub struct HarnessPlan { /* private theorem, provenance, evidence, operations */ }
 impl HarnessPlan {
     pub fn try_new(
         theorem: TheoremIdentity,
@@ -1333,33 +1385,89 @@ impl HarnessPlan {
         evidence: EvidencePlan,
         operations: Vec<Operation>,
     ) -> Result<Self, PlanError>;
-    pub const fn theorem(&self) -> &TheoremIdentity;
-    pub const fn provenance(&self) -> &PlanProvenance;
-    pub const fn evidence(&self) -> &EvidencePlan;
+    pub fn theorem(&self) -> &TheoremIdentity;
+    pub fn provenance(&self) -> &PlanProvenance;
+    pub fn evidence(&self) -> &EvidencePlan;
     pub fn operations(&self) -> &[Operation];
 }
 ```
 
-Whether `PredicateObligation`'s three constructors are better expressed as one
-constructor taking a `PredicateSite` enum is an implementation choice within
-these tolerances; either way the section must follow from the site type.
-`ObligationId::root` is public so renderers and tests can name identities, but
-operations obtain their identities only from typed sites.
+The concrete `OperationRepr` stores each operation's fields once. Its variants
+are private. Constructors assign an obligation identity from their position and
+operation kind, so an assumption cannot carry an assertion or witness identity.
+`OperationView` borrows those fields for later renderers without permitting
+mutation or constructing an operation. Invocation sites follow the same rule:
+`let_call` requires a result binding in its signature, while `do_call`
+explicitly allows an optional result. There is no runtime `MissingLetResult`
+case because no public value can express it.
 
-Errors (decision D18): `PlanError`
-(`UndefinedBinding { binding, site, argument }`,
-`DuplicateBinding { binding, site }`, `DuplicateIdentity { id }`,
-`InconsistentAction { action, site }`, `MissingWitness`);
-`InvocationError { action, parameter, kind }` with kinds for unknown and
-missing arguments, duplicate parameters, missing `let` result, and record
-arguments for unsupported parameter types; `PlanValueError` for leaf values.
-All derive `Clone`, `Eq`, and `thiserror::Error` and are `#[non_exhaustive]`.
+`ResolvedAction::try_new` accepts its parameters in declared order and rejects
+duplicate parameter names. `ActionParameter` does not accept a caller-selected
+passing mode. Its accessor derives `Move` for values, `SharedBorrow` for `&T`
+including `&'static T`, and `MutableBorrow` for `&mut T`; nested references
+follow the existing rule recorded in the verification specification. An
+invocation's ordered argument map is checked against the unique declared
+parameter names. Its error distinguishes invalid arity (unknown or missing
+arguments) from type-shape errors such as a record argument for an unsupported
+parameter type. A duplicate argument name cannot enter through the map
+representation.
 
-Reused items (the allow-list): `CanonicalActionName`, `TheoremName`,
-`KaniExpectation`, `schema::validate_identifier`, and `crate::rust_syntax`.
+`ArgumentValue` has private variants. Its `value` constructor accepts a
+`PlanValue`, while its fallible `record` constructor accepts ordered fields and
+rejects duplicate `FieldName` values before creating the argument.
+`PlanValue::List` contains only values, so record literals can occur only at an
+argument root. Record fields retain author order. A record is accepted only for
+a declared path type without qualified self or generic arguments, after
+removing at most one reference layer. `FiniteF64` rejects non-finite values and
+compares by bit pattern so values retain total equality semantics.
 
-Dependencies: no new production dependency. New `theoremc-core` development
-dependency: `insta = "1.47.2"`.
+The identifier domains remain separate validated types. `BindingName`,
+`ParameterName`, and `FieldName` may share `schema::validate_identifier`, but
+cannot be interchanged. `ObligationId` identifies an operation and is not a
+binding. Only source `BindingId` exists in this task. Child obligation
+identities and derived binding identities remain extension points for later
+work.
+
+`TheoremIdentity` combines the plan's structurally validated relative
+`TheoremPath` with the existing `TheoremName`. Where the existing theorem key
+is required, use `mangle::theorem_key` over the same path and name inputs. This
+plan does not implement the still-pending canonical external theorem ID or
+duplicate its normalization rules. Theorem identity remains distinct from
+generated Rust identifiers.
+
+`RustType` and `RustExpression` retain the author's trimmed source and
+canonical syntax text, validated by the shared `crate::rust_syntax` rules.
+Expressions remain opaque source. The model does not claim that authored text
+cannot contain strings resembling backend syntax or generated names.
+`Predicate::OpaqueRust` tags each validated expression explicitly. The
+operation constructor alone chooses its source section.
+
+The public-boundary doctests include compile-pass examples paired with
+compile-fail examples and expected Rust diagnostic codes. The failing examples
+attempt to name private operation variants or fields, supply a section argument
+to a typed operation constructor, mutate a plan through an accessor, and call
+`let_call` without its required result argument. Constructor arity failures use
+`E0061`, and private representation access uses `E0451` or `E0616`. Include
+type mismatch examples (`E0308`) passing a field name as a binding or an
+obligation identity as a let result. Runtime negative tests cover malformed
+identifiers and syntax, duplicate record fields and action parameters,
+non-finite floats, unsupported record type shapes, argument arity, repeated
+action signature disagreement, and undefined or duplicate bindings. Paired
+compile-pass examples demonstrate valid construction through the checked API.
+These doctests use the existing rustdoc test gate and add no `trybuild`
+dependency.
+
+Errors remain structured and carry deterministic context. `PlanError` covers
+undefined and duplicate bindings, duplicate obligation identities, inconsistent
+action signatures, and a missing witness. `InvocationError` distinguishes
+argument-arity errors from invalid argument type shapes. `PlanValueError`
+covers leaf and record construction failures. Error enums are non-exhaustive
+and derive `Clone`, `Eq`, and `thiserror::Error` where their payloads permit it.
+
+Reused items are `CanonicalActionName`, `TheoremName`, `KaniExpectation`,
+`schema::validate_identifier`, and `crate::rust_syntax`. No production
+dependency is added. Reuse the existing `proptest` development dependency and
+add `insta = "1.47.2"` for snapshots.
 
 ## Revision notes
 
@@ -1379,3 +1487,8 @@ dependency: `insta = "1.47.2"`.
   `#[doc(hidden)]` module (D1); budgets reduced to 2,600 code lines and 36
   files. Remaining work is unchanged in shape: four implementation milestones
   after approval.
+- 2026-12-02: reconciled against the recorded 4.4.1 parent. D21 to D24
+  replace the proof deferral, close the public construction hole and specify
+  cross-category error selection. The estimates, delivery boundaries, proof
+  inventory and roadmap now include the flat kernel and its nested successor.
+  Implementation awaits approval.
