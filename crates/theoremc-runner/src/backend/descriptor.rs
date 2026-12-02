@@ -137,3 +137,7 @@ impl BackendDescriptor {
         self.supported_hosts.is_empty() || self.supported_hosts.contains(host)
     }
 }
+
+#[cfg(test)]
+#[path = "descriptor_tests.rs"]
+mod tests;

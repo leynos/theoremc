@@ -175,3 +175,7 @@ impl Installation {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "identity_tests.rs"]
+mod tests;

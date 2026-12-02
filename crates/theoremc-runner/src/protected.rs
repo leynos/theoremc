@@ -290,3 +290,7 @@ pub enum ChannelError {
 #[cfg(test)]
 #[path = "redaction_tests.rs"]
 mod redaction_tests;
+
+#[cfg(test)]
+#[path = "protected_tests.rs"]
+mod tests;

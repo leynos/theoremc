@@ -283,3 +283,7 @@ impl ResolvedRelease {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "release_tests.rs"]
+mod tests;
