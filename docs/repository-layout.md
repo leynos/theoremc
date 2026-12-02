@@ -66,14 +66,18 @@ core schema or macro expansion logic owned by the workspace crates.
 | `docs/cargo-theorem-cli-users-guide.md`                                        | User guide for the implemented `context` foundation and planned commands |
 | `docs/adrs/adr-0009-orthoconfig-cli-configuration.md`                          | Application-only OrthoConfig configuration boundary                      |
 | `docs/adrs/adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md`             | Workspace-wide Rust 1.89 MSRV decision for serde-saphyr 2.0              |
+| `docs/adrs/adr-0016-adopt-orthoconfig-v0-12-0.md`                              | OrthoConfig v0.12.0 migration decision                                   |
 | `docs/ortho-config/`                                                           | Imported OrthoConfig guides and local redirects to pinned upstream docs  |
-| `docs/ortho-config/users-guide.md`                                             | Imported OrthoConfig v0.10.0 users' guide                                |
-| `docs/ortho-config/v0-10-0-migration-guide.md`                                 | Imported v0.10.0 migration reference                                     |
-| `docs/ortho-config-v0-10-0-provenance.md`                                      | Immutable source commit and imported-file checksums                      |
+| `docs/ortho-config/users-guide.md`                                             | Imported OrthoConfig v0.12.0 users' guide                                |
+| `docs/ortho-config/v0-12-0-migration-guide.md`                                 | Imported v0.12.0 migration reference                                     |
+| `docs/ortho-config/v0-10-0-migration-guide.md`                                 | Retained v0.10.0 migration reference                                     |
+| `docs/ortho-config-v0-12-0-provenance.md`                                      | Immutable source commit, checksums, and retained-guide record            |
+| `docs/ortho-config-v0-10-0-provenance.md`                                      | Historical v0.10.0 source commit and imported-file checksums             |
 | `docs/ortho-config/adrs/`                                                      | Redirect to the pinned OrthoConfig external-subcommand ADR               |
 | `docs/examples/hello_world/`                                                   | Redirect to the pinned OrthoConfig Hello World example                   |
 | `docs/ortho_l10n/`                                                             | Redirect to the pinned OrthoConfig localization crate README             |
 | `docs/execplans/4-1-2-adopt-ortho-config-v0-10-0-for-the-cargo-theorem-cli.md` | Living implementation and validation plan                                |
+| `docs/execplans/issue-306-migrate-from-ortho-config-v0-11-0-to-v0-12-0.md`     | Living plan for the v0.12.0 dependency migration                         |
 | `docs/adrs/`                                                                   | Architecture Decision Records (ADRs)                                     |
 | `docs/rfcs/`                                                                   | Language and architecture Requests for Comments (RFCs)                   |
 | `docs/execplans/`                                                              | Living implementation plans and milestone records                        |

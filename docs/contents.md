@@ -22,10 +22,12 @@
   execution, reports, JSON output, exit classes, and migration.
 - [0.2.0 migration guide](v0-2-0-migration-guide.md) - What the new build
   defaults change for an existing checkout.
-- [OrthoConfig v0.10.0 user's guide](ortho-config/users-guide.md) - Imported
+- [OrthoConfig v0.12.0 user's guide](ortho-config/users-guide.md) - Imported
   release guide for the configuration APIs used by `cargo-theorem`.
+- [OrthoConfig v0.12.0 migration guide](ortho-config/v0-12-0-migration-guide.md)
+  - Imported migration notes for the APIs changed in v0.12.0.
 - [OrthoConfig v0.10.0 migration guide](ortho-config/v0-10-0-migration-guide.md)
-  - Imported migration notes for the APIs added in v0.10.0.
+  - Retained migration notes for the APIs added in v0.10.0.
 
 ## Architecture and design
 
@@ -113,6 +115,10 @@
   guarantee](adrs/adr-0015-command-runner-cleanup-guarantee.md)
   - Decision record for the bounded cleanup grace and the distinct cleanup
     failure reported when a child cannot be signalled or reaped.
+- [Architectural decision record (ADR) 0016: Adopt OrthoConfig
+  v0.12.0](adrs/adr-0016-adopt-orthoconfig-v0-12-0.md)
+  - Decision record for the 0.12.0 dependency upgrade, the fallible metadata
+    bridge, and deferred optional capabilities.
 
 ## Requests for comments
 
@@ -150,10 +156,14 @@
     practices with `rstest`.
 - [Scripting standards](scripting-standards.md) - Standards for project
   scripts, covering toolchain choices, structure, and operational expectations.
+- [OrthoConfig v0.12.0 documentation
+  provenance](ortho-config-v0-12-0-provenance.md)
+  - Immutable source revision, imported-guide checksums, retained historical
+    guides, and local redirects for the guides' unimported relative-link
+    targets.
 - [OrthoConfig v0.10.0 documentation
   provenance](ortho-config-v0-10-0-provenance.md)
-  - Immutable source revision, imported-guide checksums, and local redirects
-    for the guides' unimported relative-link targets.
+  - Historical source revision and checksums for the v0.10.0 import.
 
 ## Execution plans
 
@@ -208,6 +218,9 @@
     - ExecPlan for generated struct-literal synthesis type probes.
   - [Task 4.1.2: Adopt OrthoConfig v0.10.0](execplans/4-1-2-adopt-ortho-config-v0-10-0-for-the-cargo-theorem-cli.md)
     - Living plan for the CLI configuration foundation, validation, and draft PR.
+  - [Issue 306: Migrate to OrthoConfig
+    v0.12.0](execplans/issue-306-migrate-from-ortho-config-v0-11-0-to-v0-12-0.md)
+    - Living plan for the configuration dependency migration and validation.
   - [Task 4.2.1: Workspace and package
     resolution](execplans/4-2-1-workspace-and-package-resolution.md)
     - Living plan for `cargo metadata`-backed selection, the bounded command
