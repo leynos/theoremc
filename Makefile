@@ -1,4 +1,4 @@
-.PHONY: help all clean test build release lint lint-rustdoc lint-clippy lint-whitaker typecheck fmt check-fmt markdownlint nixie spelling test-workflow-contracts check-agent-native msrv check-adr-rfc-names interrogate install-kani kani
+.PHONY: help all clean test build release lint lint-rustdoc lint-clippy lint-whitaker typecheck fmt check-fmt markdownlint nixie spelling test-workflow-contracts check-agent-native msrv check-adr-rfc-names interrogate install-kani kani install-verus verus
 
 TARGET ?= cargo-theorem
 
@@ -64,13 +64,21 @@ check-agent-native: ## Check OrthoConfig agent-native command policy
 msrv: ## Check the workspace minimum supported Rust version
 	RUSTFLAGS="" $(CARGO) +1.89 check --workspace --all-targets --all-features --locked
 
-# The shared rust-prover-tools package owns Kani acquisition. CI installs it
-# through the shared install-prover-tools action; `install-kani` is the local
-# equivalent. The package revision is read from one file, and the Kani release
-# from tools/kani/VERSION.
+# The shared rust-prover-tools package owns Kani and Verus acquisition. CI
+# installs them through the shared install-prover-tools action; `install-kani`
+# and `install-verus` are the local equivalents. The package revision is read
+# from one file, and each release from its pin directory.
+#
+# `PROVER_TOOLS` is an override, not a default: the installer and the digests
+# it checks must come from the pinned revision, so an inherited environment
+# value cannot redirect a proof run. The only seam is the contract test, which
+# passes both variables on the command line to substitute a recorder.
 override PROVER_TOOLS_REF := $(strip $(shell awk '/^ref:/ { print $$2; exit }' tools/rust-prover-tools/REF))
-PROVER_TOOLS ?= $(UV) tool run --python 3.14 \
+ifeq ($(origin PROVER_TOOLS_CONTRACT_TEST)$(origin PROVER_TOOLS),command linecommand line)
+else
+override PROVER_TOOLS := $(UV) tool run --python 3.14 \
 	--from git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF) prover-tools
+endif
 # The prebuilt Kani covers Linux x86_64 only, so any other host builds it.
 KANI_HOST_KERNEL := $(shell uname -s)
 KANI_HOST_MACHINE := $(shell uname -m)
@@ -93,6 +101,20 @@ kani: ## Verify the generated theorem harnesses with cargo kani (requires an ins
 	for scenario in $(KANI_SCENARIOS); do \
 		printf '%s\n' "$$out" | grep -qF "test $$scenario ... ok" || { echo "kani: scenario $$scenario did not run" >&2; exit 1; }; \
 	done
+
+# Verus verifies the runner's capture and binding kernels. It is deliberately
+# outside `all`, `test`, and `lint`: the proofs need a pinned prover download,
+# while `verus_mirror` keeps the production kernels equal to the mirrors in the
+# ordinary test gate. The release is pinned by tools/verus/VERSION and its
+# archive digest by tools/verus/SHA256SUMS.
+VERUS_PROOF_FILE ?= verus/runner_contract.rs
+VERUS_FLAGS ?=
+
+install-verus: ## Install the pinned Verus release into .verus/
+	$(PROVER_TOOLS) verus install --repo-root .
+
+verus: ## Verify the runner kernels with Verus (requires install-verus)
+	$(PROVER_TOOLS) verus run --repo-root . --proof-file "$(VERUS_PROOF_FILE)" $(VERUS_FLAGS)
 
 build: target/debug/$(TARGET) ## Build debug binary
 release: target/release/$(TARGET) ## Build release binary

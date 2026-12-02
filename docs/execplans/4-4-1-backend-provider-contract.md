@@ -324,9 +324,21 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
 - [x] (2026-12-01) Q6 and Q7 answered (`D37`, `D38`); roadmap 4.4.3 now requires
   4.4.2.
 - [x] (2026-12-02) Plan approved by the user; implementation begins.
-- [ ] `EP-M0` feasibility probes.
+- [x] (2026-12-02) `EP-M0` feasibility probes. The shared
+  `install-prover-tools` action, read at its pinned commit `bd052c6`, accepts
+  `tools: verus` (and installs `z3` with it), so `verus.yml` uses the action
+  and no local fallback is needed. The pinned release archive bundles its own
+  `z3`, confirmed from the archive listing.
 - [ ] `EP-M1` subprocess-output contract: bookend capture, its proof, and the
   real-child test (end of PR A).
+  - [x] (2026-12-02) Capture kernel, bookend limits, `CapturedStream`
+    bookends, and the stream reader migrated to the kernel; unit, property,
+    real-child, mirror, and dependency-boundary tests written and passing.
+  - [x] (2026-12-02) `make install-verus` and `make verus` work; Verus reports
+    "13 verified, 0 errors" for `verus/runner_contract.rs`.
+  - [x] (2026-12-02) Pins, README, workflow, Makefile contract test, and the
+    developers' guide Verus section added.
+  - [ ] Full commit gates and the milestone review.
 - [ ] `EP-M2` protected inputs and request validation.
 - [ ] `EP-H1` JSON stream-isolation regression test, committed with 4.2.4.
 - [ ] `EP-M3` provider traits, contexts, and provider validation.
@@ -1798,6 +1810,15 @@ faults and the tripwire check are temporary edits: revert them with
 
 ## Artefacts and notes
 
+- 2026-12-02, `EP-M0` evidence:
+  - The shared action at `bd052c68a4792e92c3272fb1b6ea3b594f3ab7f3` declares
+    `inputs.tools` as a space-separated list from `kani`, `verus`, and `z3`,
+    and its `verus` option also installs `z3`. `verus.yml` therefore installs
+    through the action and needs no local duplicate.
+  - The pinned `verus-0.2026.11.29.f823b28-x86-linux.zip` archive bundles
+    `z3` beside the `verus` wrapper, so `make verus` needs no separate solver
+    install locally. Its digest, `1cb9ec46…`, matches both the plan's earlier
+    measurement and the release asset digest GitHub reports.
 - 2026-12-01, `EP-M0` evidence:
   - `make install-verus` reported "Installed Verus 0.2026.11.29.f823b28".
   - The probe proof (`Vec::get`, `Vec::get_mut`, and index assignment, with
