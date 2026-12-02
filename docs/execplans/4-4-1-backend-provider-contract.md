@@ -436,7 +436,23 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
     configuration lines, and 394 documentation lines against 8,350, 160, and
     900; the code overrun is 1,848 lines (22.13 %).
 - [ ] `EP-M5` moved to roadmap 4.4.2 (`D29`).
+- [x] (2026-12-02) PR A published: the branch's existing planning pull
+  request #258 was adopted as the layer A pull request, retitled and given the
+  implementation summary and Lody references. Layers B and C are stacked
+  locally on it.
+- [x] (2026-12-02) PR B gates at `36c6777`: `make check-fmt`, `make lint`,
+  `make test` (1329 of 1329 nextest tests plus every workspace doctest),
+  `make markdownlint`, `make nixie`, `make spelling`, and `make verus` (27
+  verified, 0 errors) all pass, and the forbidden-construct scan is empty.
 - [ ] `EP-M6` documentation, ADR, and roadmap closure (end of PR C).
+  - [x] (2026-12-02) ADR-0016, design §12.1, the developers' guide §3.8, the
+    contents and repository layout, the ADR-0014 and ADR-0015 amendment notes,
+    and the roadmap tick are applied.
+  - [x] (2026-12-02) Docs gates on PR C: `make check-fmt`, `make markdownlint`,
+    `make nixie`, `make spelling`, and `make check-adr-rfc-names` (45 tests, 17
+    records, 113 links) all pass; the stale-claim search finds only ADR-0014's
+    historical consequence, which its ADR-0016 amendment note supersedes.
+  - [ ] PR C publication.
 
 ## Surprises & discoveries
 
@@ -938,9 +954,13 @@ limits. The reconciliation questions Q1 to Q5 were answered on 2026-12-01
 
 ## Outcomes & retrospective
 
-Completed 2026-12-03 at PR B head, subject to the budget exception below.
+Completed 2026-12-03 across three stacked pull requests: PR A (bookend capture
+and the Verus on-ramp), PR B (protected inputs, the provider contract, and the
+test doubles), and PR C (documentation, ADR-0016, and the roadmap tick). The
+budget exception below is the only open item.
 
-- The users' guides are unchanged: 4.4.1 adds no user-visible behaviour.
+- The users' guides are deliberately left unchanged: 4.4.1 adds no
+  user-visible behaviour, and backend commands arrive in roadmap 4.4.3.
 - `EP-H1`'s `#260` re-check was performed on 2026-12-03 against `#260`'s head
   `74603e240c5b4d3ffe140ce24aadb3544402c4da`. Its plan still specifies the same
   envelope fields (`schema_version`, `kind`, `command`, `status`, and at most
@@ -951,9 +971,9 @@ Completed 2026-12-03 at PR B head, subject to the budget exception below.
   states it.
 - Budget: against `5367a19`, PR A measures 13 files and 1,205 code lines,
   within its limits. PR B measures 78 files and about 8,795 net code lines
-  against 62 and 6,400. The stack before PR C measures 91 files and 10,000 net
-  code lines against a cumulative 8,350, an overrun of 1,650 lines (19.8 %);
-  configuration (88 of 160) and documentation (114 of 900) remain within their
+  against 62 and 6,400. The stack measures 91 files and 10,000 net code lines
+  against a cumulative 8,350, an overrun of 1,650 lines (19.8 %); configuration
+  (88 of 160) and documentation (114 of 900 before PR C) remain within their
   limits.
 - Cause: the same compression that 4.2.1 recorded in its `D20`. The estimate
   assumed 6,400 code lines for PR B, but every public item carries a rustdoc

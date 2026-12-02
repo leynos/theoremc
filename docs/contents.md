@@ -113,6 +113,12 @@
   guarantee](adrs/adr-0015-command-runner-cleanup-guarantee.md)
   - Decision record for the bounded cleanup grace and the distinct cleanup
     failure reported when a child cannot be signalled or reaped.
+- [Architectural decision record (ADR) 0016: backend provider contract and
+  bookend
+  capture](adrs/adr-0016-backend-provider-contract-and-bookend-capture.md)
+  - Decision record for the provider traits and descriptor capabilities,
+    bookend capture, protected-input binding and request validation, the two
+    Verus kernels, and the approved roadmap 4.4.2 supersessions.
 
 ## Requests for comments
 
