@@ -27,8 +27,8 @@ must parse with the same precedence, and configuration failures must keep exit
 class 3 while internal output failures keep exit class 10. What changes is the
 behaviour of the configuration loader underneath that contract:
 
-- a non-empty `--config` path or `THEOREMC_CONFIG_PATH` value is required even
-  when a valid automatic project file also exists;
+- a supplied non-empty `--config` path or `THEOREMC_CONFIG_PATH` value must
+  resolve even when a valid automatic project file also exists;
 - sibling nested environment variables such as
   `THEOREMC_CMDS__CONTEXT__LEVEL` and `THEOREMC_CMDS__RUN__LEVEL` deep-merge
   under one parent, while a parent set as both a scalar and an object is a
@@ -261,8 +261,8 @@ generated-output contracts are unchanged.
 - Contracts: the agent-context document is byte-identical to the 0.11.0
   baseline (SHA-256
   `2a3e730cda45af19bd2c172e423244bf31521ca4b564841f5ab315926a03aeca`), the CLI
-  exit classes and streams are unchanged, and a non-empty explicit selector now
-  fails closed as the release documents.
+  exit classes and streams are unchanged, and a supplied non-empty explicit
+  selector now fails closed as the release documents.
 - Behaviour: five injected-source regressions and one executable-level
   regression cover the changed semantics; the focused suite passes 237 of 237.
 - Gates: all ten pass on `8952549`. `make check-fmt`, `make markdownlint` (80
@@ -278,12 +278,16 @@ generated-output contracts are unchanged.
   the executable selector regression. The 7 ignored doctests are unchanged
   `ignore`-marked examples, no test carries `#[ignore]`, and both Kani
   scenarios ran under cargo-kani 0.67.0 and passed.
-- Reviews: CodeScene reports no issues in the branch delta, and hosted CI at
-  the gate candidate is green (`build-test` 11m24s, Kani 1m26s, CodeScene,
-  Gecko Security). The local `coderabbit review --agent` attempt was
-  rate-limited before it analysed the diff (0 of 10 included reviews); it is
-  retried after the instructed cooldown, and its result is recorded in pull
-  request #307 before the plan is closed.
+- Reviews: CodeScene reports no issues in the branch delta, and hosted CI is
+  green (`build-test` 8m16s at `bda11f0`, Kani, CodeScene, Gecko Security). The
+  local `coderabbit review --agent` completed on `bda11f0` with six minor
+  documentation findings. Four were fixed: the three local redirect pages now
+  expose the fragment targets the imported guide links to, and the explicit
+  selector wording now says a supplied selector must resolve. Two findings are
+  in the byte-for-byte imported `users-guide.md` and
+  `v0-12-0-migration-guide.md`; the import contract forbids editing those
+  files, and the application's own error handling already exits non-zero for
+  every configuration failure. A confirmation review runs on the fix commit.
 - Size: 32 non-ExecPlan files, +189 net code lines, +2 net configuration
   lines, and +2,148 net documentation lines, all within the plan's tolerances.
 
@@ -415,7 +419,7 @@ records why the section is inert for this application.
 | Review CLI and key precedence          | Yes     | An explicit `--color auto` equal to the configured default now wins over the file value, covered by a regression. The application keeps `Option` CLI fields so omission still defers to lower layers. It has no Serde aliases, renamed root fields, or append vectors; its own overlay deliberately treats JSON `null` as omission when merging CLI values, unchanged.              |
 | Handle missing required values         | No      | The application never matches `OrthoError::MissingRequiredValues` or asserts its message; it formats `OrthoError` generically. `ContextArgs::json` is a required Clap flag, not a derived-loader requirement. `NoOpLocalizer` supplies Clap diagnostics, so the localized fallback change is inert.                                                                                 |
 | Update subcommand bounds               | No      | The application calls no typed `load_and_merge_subcommand_for*` helper and no `SubcmdConfigMerge` method; it implements `SelectedSubcommandMerge` itself. `ContextArgs` derives `OrthoConfig`, so it already provides `RequiredConfigSchema`.                                                                                                                                       |
-| Check explicit configuration selectors | Yes     | A non-empty explicit selector fails closed despite a valid automatic candidate. The unit test uses a valid project file with a missing `THEOREMC_CONFIG_PATH`; the executable test asserts exit 3, empty stdout, and the configuration class.                                                                                                                                       |
+| Check explicit configuration selectors | Yes     | A supplied non-empty explicit selector fails closed despite a valid automatic candidate. The unit test uses a valid project file with a missing `THEOREMC_CONFIG_PATH`; the executable test asserts exit 3, empty stdout, and the configuration class.                                                                                                                              |
 | Review Windows path shapes             | No      | The repository has no Windows CI target, and the migration is exercised only on Linux. The application pins no working directory and supplies no Windows path shapes; its injected `MapEnv` sources use the ambient current directory. No Windows path assertions exist. Upstream tests cover the anchoring change.                                                                 |
 | Check very deep `extends` chains       | Yes     | A 65-file chain is rejected with the documented `maximum depth of 64 files` message. No maintained configuration chain approaches the limit.                                                                                                                                                                                                                                        |
 | Correct nested `cli(...)` keys         | No      | The application declares no nested `cli(...)` attributes; every option uses a plain `#[arg(...)]`.                                                                                                                                                                                                                                                                                  |
@@ -445,8 +449,8 @@ adapter, validation, and error mapping.
   over a lower layer, and absence in the highest layer does not create a value.
   `L-CLI-DEFAULT`: an explicit CLI value equal to the built-in default still
   counts as supplied and wins.
-- `INV-SELECTOR`: a non-empty explicit selector either loads exactly the named
-  file or fails; it never falls back to an automatic candidate.
+- `INV-SELECTOR`: a supplied non-empty explicit selector either loads exactly
+  the named file or fails; it never falls back to an automatic candidate.
 - `INV-ENV-SIBLINGS`: two nested environment variables with a shared parent
   coexist in the merged namespace, and a scalar parent overlapping an object
   child is rejected.
@@ -810,3 +814,6 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
 - 2026-12-02: Added the migration-guide applicability record, recorded the
   `EP-M3` gate evidence and outcomes, and noted the CodeRabbit rate-limit retry
   and the local `main` base hazard.
+- 2026-12-02: Recorded the completed CodeRabbit review and its dispositions,
+  fixed the local redirect fragment targets and the explicit-selector wording,
+  and stated the precise Windows applicability boundary.

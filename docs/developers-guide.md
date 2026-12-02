@@ -977,11 +977,11 @@ point uses a single `theorem` subcommand wrapper so Cargo dispatch and direct
 `cargo-theorem theorem ...` invocation share one parser. Do not add OrthoConfig
 or `ortho_l10n` to the facade or reusable theorem crates.
 
-Version 0.12.0 makes a non-empty explicit selector required even when an
-automatic candidate loads, deep-merges sibling nested environment variables,
-rejects a scalar parent that overlaps an object child, preserves explicit
-command-line values equal to the built-in default, and bounds an `extends`
-chain at 64 files. The migration tests in
+Version 0.12.0 requires a supplied non-empty explicit selector to resolve even
+when an automatic candidate also loads, deep-merges sibling nested environment
+variables, rejects a scalar parent that overlaps an object child, preserves
+explicit command-line values equal to the built-in default, and bounds an
+`extends` chain at 64 files. The migration tests in
 `crates/cargo-theorem/src/config_migration_tests.rs` and the entry-point
 subprocess suite exercise those behaviours through the derived loader.
 
