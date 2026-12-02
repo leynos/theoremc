@@ -11,6 +11,22 @@ use std::{
     time::Duration,
 };
 
+/// The largest number of bytes one stream may retain.
+///
+/// Bookend limits are clamped to this ceiling, so a provider cannot ask for a
+/// buffer larger than the design's per-stream bound. Existing `Fail` and
+/// `Truncate` limits are not reinterpreted; the ceiling governs the limits
+/// this crate introduces and the specs a provider plans.
+///
+/// # Examples
+///
+/// ```
+/// use theoremc_runner::MAX_RETAINED_BYTES;
+///
+/// assert_eq!(MAX_RETAINED_BYTES, 16 * 1024 * 1024);
+/// ```
+pub const MAX_RETAINED_BYTES: usize = 16 * 1024 * 1024;
+
 /// What a reader does when a stream exceeds its byte limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -19,6 +35,11 @@ pub enum OverflowPolicy {
     Fail,
     /// Keep counting bytes but retain only the limit, then succeed.
     Truncate,
+    /// Retain the first `head_bytes` and the most recent bytes, then succeed.
+    Bookend {
+        /// How many of the retained bytes are the stream's prefix.
+        head_bytes: usize,
+    },
 }
 
 /// A byte bound and the policy that applies when it is crossed.
@@ -73,6 +94,75 @@ impl StreamLimit {
         Self {
             bytes,
             policy: OverflowPolicy::Truncate,
+        }
+    }
+
+    /// Retain the first `head_bytes` and the most recent `tail_bytes`.
+    ///
+    /// The pair is clamped to [`MAX_RETAINED_BYTES`]: the head keeps its
+    /// requested share first, and the tail receives whatever room remains.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use theoremc_runner::{OverflowPolicy, StreamLimit};
+    ///
+    /// let limit = StreamLimit::bookend(1024, 3072);
+    /// assert_eq!(limit.bytes, 4096);
+    /// assert_eq!(
+    ///     limit.policy,
+    ///     OverflowPolicy::Bookend { head_bytes: 1024 }
+    /// );
+    /// ```
+    #[must_use]
+    pub const fn bookend(head_bytes: usize, tail_bytes: usize) -> Self {
+        let head = if head_bytes > MAX_RETAINED_BYTES {
+            MAX_RETAINED_BYTES
+        } else {
+            head_bytes
+        };
+        let tail_room = MAX_RETAINED_BYTES - head;
+        let tail = if tail_bytes > tail_room {
+            tail_room
+        } else {
+            tail_bytes
+        };
+        Self {
+            bytes: head + tail,
+            policy: OverflowPolicy::Bookend { head_bytes: head },
+        }
+    }
+
+    /// The default limits for a backend run: 4 MiB of head and 12 MiB of tail.
+    ///
+    /// Kani prints its verdict last and its compile errors first, so a backend
+    /// that retains both ends can explain a failure that a plain tail loses.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use theoremc_runner::{OverflowPolicy, StreamLimit};
+    ///
+    /// let limit = StreamLimit::backend_default();
+    /// assert_eq!(limit.bytes, 16 * 1024 * 1024);
+    /// assert_eq!(
+    ///     limit.policy,
+    ///     OverflowPolicy::Bookend { head_bytes: 4 * 1024 * 1024 }
+    /// );
+    /// ```
+    #[must_use]
+    pub const fn backend_default() -> Self {
+        Self::bookend(4 * 1024 * 1024, 12 * 1024 * 1024)
+    }
+
+    /// Return the head and tail bounds this limit implies.
+    pub(crate) const fn retention(&self) -> (usize, usize) {
+        match self.policy {
+            OverflowPolicy::Fail => (self.bytes, 0),
+            OverflowPolicy::Truncate => (0, self.bytes),
+            OverflowPolicy::Bookend { head_bytes } => {
+                (head_bytes, self.bytes.saturating_sub(head_bytes))
+            }
         }
     }
 }

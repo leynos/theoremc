@@ -1,0 +1,53 @@
+name: Verus
+
+# The command runner's capture and binding kernels are proved in `verus/`.
+# `make verus` is deliberately outside `all`, `test`, and `lint` because it
+# needs a pinned prover download; the mirror tripwire in
+# `crates/theoremc-runner/tests/verus_mirror.rs` keeps the ordinary test gate
+# honest about drift. This workflow is the scheduled and pull-request gate for
+# the proofs themselves.
+on:
+  schedule:
+    - cron: '23 5 * * 4' # Weekly, Thursday 05:23 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'verus/**'
+      - 'tools/verus/**'
+      - 'tools/rust-prover-tools/**'
+      - 'crates/theoremc-runner/src/capture.rs'
+      - 'crates/theoremc-runner/src/binding_kernel.rs'
+      - 'Makefile'
+      - '.github/workflows/verus.yml'
+
+# A second push to a pull request supersedes the run already in flight; a
+# scheduled or dispatched run is never replaced.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verus:
+    name: Verus
+    # GitHub-hosted: the job needs no compiler cache and compute there is free.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # The shared action installs Verus and its solver through the pinned
+      # rust-prover-tools; tools/verus/VERSION and tools/verus/SHA256SUMS carry
+      # the release and its archive digest.
+      - name: Install Verus
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@bd052c68a4792e92c3272fb1b6ea3b594f3ab7f3
+        with:
+          tools: verus
+          runner-image: ubuntu2404
+      - name: Verify the runner kernels
+        run: make verus
