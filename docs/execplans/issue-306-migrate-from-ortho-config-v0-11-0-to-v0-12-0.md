@@ -173,9 +173,10 @@ behaviour through the application's real derived loader.
   not run because the CLI rate limit fell to 0 of 10 included reviews.
 - [x] (2026-12-02) Closed the assessment follow-ups: the `--config` and
   `THEOREMC_CONFIG_PATH` fail-closed cases in
-  `crates/cargo-theorem/tests/entry_points.rs`; the 64-file load and unread
-  over-limit file in `crates/cargo-theorem/src/config_migration_tests.rs`; and
-  the Windows limitation and delivery reconciliation in this plan.
+  `crates/cargo-theorem/tests/entry_points.rs`; the 64-file load and the
+  over-limit rejection before parsing in
+  `crates/cargo-theorem/src/config_migration_tests.rs`; and the Windows
+  limitation and delivery reconciliation in this plan.
 - [ ] Merge the pull request at equilibrium and verify the landed commit.
 
 ## Surprises & discoveries
@@ -558,11 +559,13 @@ tests exercise the real locked loader rather than a fake.
   Rationale: the boundary is exact and cheap to construct. Domain: chains of 1
   to 64 files that load and 65 to 80 files that fail; a fixed 64-file chain
   loads, a 65-file chain fails, and a 65th file that is unparsable proves the
-  depth check wins before that file is read. Artefact: migration test module.
-  Evidence: the proptest cases and the named boundary tests. Non-vacuity: the
+  depth check wins before that file is parsed; the checksum-matched upstream
+  0.12.0 loader checks the limit before reading, so the file is not read
+  either. Artefact: migration test module. Evidence: the proptest cases, the
+  named boundary tests, and the upstream loader inspection. Non-vacuity: the
   same helper builds loadable chains, the failing chains are longer than the
-  documented limit, and the unread-file case would report a parse error if the
-  loader read the file first.
+  documented limit, and the malformed-file case would report a parse error if
+  the loader parsed it first.
 - Obligation `INV-CONTEXT`.
   Method: semantic agent-context assertions already in the unit and end-to-end
   suites, plus a baseline-versus-migrated normalized JSON comparison.
@@ -873,11 +876,11 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
   example against the actual command surface, and made the documentation-import
   recovery steps portable.
 - 2026-12-02: Closed the assessment follow-ups with property tests, the
-  `--config` executable case, the 64-file boundary and unread over-limit file,
-  and addressed the hosted pre-merge warnings with the n+1 migration section
-  and current progress. Added the delivery reconciliation, the Windows
-  evidential limitation, and the test refactor that clears the CodeScene
-  duplication and string-argument findings.
+  `--config` executable case, the 64-file boundary and the over-limit rejection
+  before parsing, and addressed the hosted pre-merge warnings with the n+1
+  migration section and current progress. Added the delivery reconciliation,
+  the Windows evidential limitation, and the test refactor that clears the
+  CodeScene duplication and string-argument findings.
 - 2026-12-02: Aligned the plan status and follow-up checklist with the completed
   work and documented the `cargo-orthohelp` 0.12.0 install step for
   `make check-agent-native` in the developers' guide.
@@ -888,3 +891,5 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
   coverage claim, the baseline-version wording, and the extends-boundary
   verification record, and fixed the n+1 conflict example with its exact
   diagnostic and recovery steps.
+- 2026-12-02: Corrected the extends-boundary evidence to distinguish rejection
+  before parsing from the upstream loader's rejection before reading.
