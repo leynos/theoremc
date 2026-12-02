@@ -39,7 +39,7 @@ const MIRROR_CAPTURE: Source = Source {
     )),
 };
 
-const KERNELS: [Kernel; 4] = [
+const KERNELS: [Kernel; 5] = [
     Kernel {
         name: "capture_push",
         production: PRODUCTION_CAPTURE,
@@ -47,6 +47,11 @@ const KERNELS: [Kernel; 4] = [
     },
     Kernel {
         name: "capture_push_byte",
+        production: PRODUCTION_CAPTURE,
+        mirror: MIRROR_CAPTURE,
+    },
+    Kernel {
+        name: "capture_copy_range",
         production: PRODUCTION_CAPTURE,
         mirror: MIRROR_CAPTURE,
     },

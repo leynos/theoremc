@@ -100,6 +100,24 @@ impl CaptureAccount {
         self.seen
     }
 
+    /// Copy the tail bytes in `start..end` in arrival order.
+    ///
+    /// The caller passes `start <= end`, so the capacity subtraction cannot
+    /// underflow.
+    fn copy_range(&self, start: usize, end: usize) -> Vec<u8> {
+        // MIRROR-BEGIN capture_copy_range
+        let mut copied = Vec::with_capacity(end - start);
+        let mut index = start;
+        while index < end {
+            if let Some(byte) = self.tail.get(index) {
+                copied.push(*byte);
+            }
+            index += 1;
+        }
+        copied
+        // MIRROR-END capture_copy_range
+    }
+
     /// Return the retained tail in arrival order.
     ///
     /// The ring is copied in two phases, from the oldest byte to the end of the
@@ -109,21 +127,9 @@ impl CaptureAccount {
     pub(crate) fn ordered_tail(&self) -> Vec<u8> {
         // MIRROR-BEGIN capture_ordered_tail
         let count = self.tail.len();
-        let mut ordered = Vec::with_capacity(count);
-        let mut index = self.tail_start;
-        while index < count {
-            if let Some(byte) = self.tail.get(index) {
-                ordered.push(*byte);
-            }
-            index += 1;
-        }
-        index = 0;
-        while index < self.tail_start {
-            if let Some(byte) = self.tail.get(index) {
-                ordered.push(*byte);
-            }
-            index += 1;
-        }
+        let mut ordered = self.copy_range(self.tail_start, count);
+        let mut prefix = self.copy_range(0, self.tail_start);
+        ordered.append(&mut prefix);
         ordered
         // MIRROR-END capture_ordered_tail
     }
