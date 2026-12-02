@@ -76,31 +76,31 @@ fn key_at(keys: &[ProtectedInputRef], index: usize) -> Option<ProtectedInputRef>
     // MIRROR-END protected_key_at
 }
 
-/// Find the first supplied position holding `key`.
-fn find_key(key: ProtectedInputRef, supplied: &[ProtectedInputRef]) -> Option<usize> {
-    // MIRROR-BEGIN protected_find_key
+/// Find the first position in `keys` holding `key`.
+fn position_of(key: ProtectedInputRef, keys: &[ProtectedInputRef]) -> Option<usize> {
+    // MIRROR-BEGIN protected_position_of
     let mut index = 0;
-    while index < supplied.len() {
-        if key_at(supplied, index) == Some(key) {
+    while index < keys.len() {
+        if key_at(keys, index) == Some(key) {
             return Some(index);
         }
         index += 1;
     }
     None
+    // MIRROR-END protected_position_of
+}
+
+/// Find the first supplied position holding `key`.
+fn find_key(key: ProtectedInputRef, supplied: &[ProtectedInputRef]) -> Option<usize> {
+    // MIRROR-BEGIN protected_find_key
+    position_of(key, supplied)
     // MIRROR-END protected_find_key
 }
 
 /// Return whether `keys` contains `key`.
 fn contains_key(key: ProtectedInputRef, keys: &[ProtectedInputRef]) -> bool {
     // MIRROR-BEGIN protected_contains_key
-    let mut index = 0;
-    while index < keys.len() {
-        if key_at(keys, index) == Some(key) {
-            return true;
-        }
-        index += 1;
-    }
-    false
+    position_of(key, keys).is_some()
     // MIRROR-END protected_contains_key
 }
 

@@ -35,6 +35,14 @@ fn plan(step: InstallStep) -> InstallPlan {
     InstallPlan::new(vec![step])
 }
 
+/// Return the invalid-request reason a plan produces, if any.
+fn invalid_reason(result: &Result<(), super::BackendError>) -> Option<InvalidRequestReason> {
+    match result {
+        Err(super::BackendError::InvalidRequest { reason }) => Some(*reason),
+        _ => None,
+    }
+}
+
 /// An HTTPS source.
 fn https() -> ReleaseSource {
     ReleaseSource::Https(HttpsUrl::new("https://example.invalid/release.zip"))
@@ -78,13 +86,9 @@ fn an_invalid_digest_is_rejected() {
         artefact: ReleaseArtefact::new(https(), Sha256Digest::new("00")),
         limits: limits(),
     };
-    assert!(
-        matches!(
-            plan(step).validate(&ReleaseSourcePolicy::https_only()),
-            Err(super::BackendError::InvalidRequest {
-                reason: InvalidRequestReason::Digest
-            })
-        ),
+    assert_eq!(
+        invalid_reason(&plan(step).validate(&ReleaseSourcePolicy::https_only())),
+        Some(InvalidRequestReason::Digest),
         "a non-SHA-256 digest must be rejected"
     );
 }
@@ -95,13 +99,9 @@ fn out_of_bounds_download_limits_are_rejected() {
         artefact: ReleaseArtefact::new(https(), valid_digest()),
         limits: DownloadLimits::new(0, Duration::ZERO, Duration::from_secs(1)),
     };
-    assert!(
-        matches!(
-            plan(step).validate(&ReleaseSourcePolicy::https_only()),
-            Err(super::BackendError::InvalidRequest {
-                reason: InvalidRequestReason::DownloadLimits
-            })
-        ),
+    assert_eq!(
+        invalid_reason(&plan(step).validate(&ReleaseSourcePolicy::https_only())),
+        Some(InvalidRequestReason::DownloadLimits),
         "zero-byte download limits must be rejected"
     );
 }
@@ -115,13 +115,9 @@ fn unsafe_install_paths_are_rejected(#[case] path: &str) {
         archive: Utf8PathBuf::from(path),
         destination: Utf8PathBuf::from("staging"),
     };
-    assert!(
-        matches!(
-            plan(step).validate(&ReleaseSourcePolicy::https_only()),
-            Err(super::BackendError::InvalidRequest {
-                reason: InvalidRequestReason::InstallPath
-            })
-        ),
+    assert_eq!(
+        invalid_reason(&plan(step).validate(&ReleaseSourcePolicy::https_only())),
+        Some(InvalidRequestReason::InstallPath),
         "path {path:?} must be rejected"
     );
 }
@@ -129,13 +125,11 @@ fn unsafe_install_paths_are_rejected(#[case] path: &str) {
 #[test]
 fn a_relative_planned_program_is_rejected() {
     let spec = CommandSpec::new("fake", Vec::<String>::new(), "/tmp");
-    assert!(
-        matches!(
-            plan(InstallStep::Command(spec)).validate(&ReleaseSourcePolicy::https_only()),
-            Err(super::BackendError::InvalidRequest {
-                reason: InvalidRequestReason::RelativeProgram
-            })
+    assert_eq!(
+        invalid_reason(
+            &plan(InstallStep::Command(spec)).validate(&ReleaseSourcePolicy::https_only())
         ),
+        Some(InvalidRequestReason::RelativeProgram),
         "a planned program must be absolute"
     );
 }
@@ -155,13 +149,9 @@ fn a_run_plan_with_bookend_limits_passes() {
 fn a_run_plan_over_the_ceiling_is_rejected() {
     let spec = CommandSpec::new("/opt/fake/bin/fake", ["prove"], "/tmp")
         .with_stdout(crate::StreamLimit::fail(MAX_RETAINED_BYTES + 1));
-    assert!(
-        matches!(
-            validate_run_plan(&RunPlan::new(spec)),
-            Err(super::BackendError::InvalidRequest {
-                reason: InvalidRequestReason::LimitExceeded
-            })
-        ),
+    assert_eq!(
+        invalid_reason(&validate_run_plan(&RunPlan::new(spec))),
+        Some(InvalidRequestReason::LimitExceeded),
         "a stream limit above the ceiling must be rejected"
     );
 }

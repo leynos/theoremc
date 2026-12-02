@@ -10,12 +10,16 @@ use rstest::fixture;
 use rstest_bdd_macros::{given, scenario, then, when};
 use theoremc_runner::backend::{
     BackendError, BackendProvider, BackendRunRequest, BackendRunResult, BackendVersion, Capability,
-    ChecksumPins, DiscoveryRequest, EnvironmentSnapshot, HealthStatus, HostTarget, InstallRequest,
-    Installation, PlanningContext, PreparationPolicy, PreparationRequest, ProbeContext,
-    ProofStatus, ReleaseSourcePolicy, ReplayRequest, RunTarget, StatusReason, VersionRequest,
+    ChecksumPins, DiscoveryRequest, EnvironmentSnapshot, HealthReport, HealthStatus, HostTarget,
+    InstallPlan, InstallRequest, Installation, PlanningContext, PreparationPolicy,
+    PreparationRequest, ProbeContext, ProofStatus, ReleaseSourcePolicy, ReplayRequest,
+    ReplayResult, ResolvedRelease, RunPlan, RunTarget, StatusReason, VersionRequest,
     interpret_runner_failure,
 };
 use theoremc_runner::test_support::{FakeBackend, ScriptedCommandRunner};
+
+#[path = "backend_provider_contract_bdd/capabilities.rs"]
+mod capabilities;
 
 mod support;
 
@@ -148,160 +152,7 @@ fn given_an_environment(world: &RefCell<World>, key: String, value: String) {
 #[when("the caller exercises each capability in order")]
 fn when_exercises_each_capability(world: &RefCell<World>) -> Result<(), String> {
     let mut state = world.borrow_mut();
-    let backend = state
-        .backend
-        .as_ref()
-        .ok_or_else(|| String::from("no fake backend is registered"))?;
-    let environment = environment(&state.environment);
-    let sources = ReleaseSourcePolicy::https_only();
-    let planning = planning(&environment, &sources);
-    let probe = ProbeContext::new(&planning, &state.runner);
-
-    state.runner.expect(version_output());
-    let installation = backend
-        .lifecycle()
-        .discover(&probe, &DiscoveryRequest::default())
-        .map_err(|error| error.to_string())?;
-    let first_program = recorded_program(&state.runner, 0)?;
-
-    let release = backend
-        .lifecycle()
-        .resolve(&VersionRequest::new(
-            BackendVersion::new("1.2.3"),
-            ChecksumPins::new(),
-        ))
-        .map_err(|error| error.to_string())?;
-
-    let install = backend
-        .lifecycle()
-        .plan_install(&InstallRequest::new(
-            &release,
-            &planning,
-            Utf8Path::new("/work/staging"),
-        ))
-        .map_err(|error| error.to_string())?;
-
-    state.runner.expect(check_output());
-    let health = backend
-        .lifecycle()
-        .check(&probe, &installation)
-        .map_err(|error| error.to_string())?;
-    let second_program = recorded_program(&state.runner, 1)?;
-
-    let preparation = backend
-        .lifecycle()
-        .plan_preparation(&PreparationRequest::new(
-            &installation,
-            &health,
-            &planning,
-            PreparationPolicy::AllowToolchainInstall,
-        ))
-        .map_err(|error| error.to_string())?;
-
-    let run_request = BackendRunRequest::new(RunTarget::ProofFile(Utf8PathBuf::from("proof.rs")));
-    let execution = backend
-        .execution()
-        .ok_or_else(|| String::from("no execution capability"))?;
-    let run_plan = execution
-        .plan_run(&planning, &installation, &run_request)
-        .map_err(|error| error.to_string())?;
-    let run_result = execution
-        .parse_run(&run_request, &output(b"target=proof.rs status=proved\n"))
-        .map_err(|error| error.to_string())?;
-
-    let replay_request = ReplayRequest::new(run_request.clone(), "playback.rs");
-    let replay = backend
-        .replay()
-        .ok_or_else(|| String::from("no replay capability"))?;
-    let replay_plan = replay
-        .plan_replay(&planning, &installation, &replay_request)
-        .map_err(|error| error.to_string())?;
-    let replay_result = replay
-        .parse_replay(&replay_request, &output(b""))
-        .map_err(|error| error.to_string())?;
-
-    let install_outcome = if install.steps().len() >= 3 {
-        String::from("download, extract, normalize")
-    } else {
-        String::from("unexpected install plan")
-    };
-    let preparation_outcome = if preparation.steps().is_empty() {
-        String::from("no toolchain step")
-    } else {
-        String::from("toolchain step")
-    };
-    let run_outcome = if run_plan
-        .command
-        .argv
-        .first()
-        .is_some_and(|argument| argument.to_string_lossy() == "prove")
-    {
-        String::from("proof-file command")
-    } else {
-        String::from("unexpected run command")
-    };
-    let parse_outcome = if run_result
-        .outcomes
-        .first()
-        .is_some_and(|outcome| outcome.status == ProofStatus::Proved)
-    {
-        String::from("one target proved")
-    } else {
-        String::from("unexpected proof outcome")
-    };
-    let replay_plan_outcome = if replay_plan
-        .command
-        .argv
-        .first()
-        .is_some_and(|argument| argument.to_string_lossy() == "replay")
-    {
-        String::from("playback command")
-    } else {
-        String::from("unexpected replay command")
-    };
-    let replay_parse_outcome = if replay_result.artefacts.len() == 1 {
-        String::from("playback artefact")
-    } else {
-        String::from("unexpected replay result")
-    };
-    let health_outcome = match health.status {
-        HealthStatus::MissingToolchain => String::from("healthy, toolchain missing"),
-        _ => String::from("unexpected health status"),
-    };
-
-    state.installation = Some(installation);
-    state.rows = vec![
-        vec![
-            String::from("discover"),
-            format!("installation at {}", state.home()),
-            first_program,
-        ],
-        vec![
-            String::from("resolve"),
-            format!("release {}", release.version.as_str()),
-            String::new(),
-        ],
-        vec![String::from("plan_install"), install_outcome, String::new()],
-        vec![String::from("check"), health_outcome, second_program],
-        vec![
-            String::from("plan_preparation"),
-            preparation_outcome,
-            String::new(),
-        ],
-        vec![String::from("plan_run"), run_outcome, String::new()],
-        vec![String::from("parse_run"), parse_outcome, String::new()],
-        vec![
-            String::from("plan_replay"),
-            replay_plan_outcome,
-            String::new(),
-        ],
-        vec![
-            String::from("parse_replay"),
-            replay_parse_outcome,
-            String::new(),
-        ],
-    ];
-    Ok(())
+    capabilities::exercise(&mut state)
 }
 
 /// Return one recorded command's program.

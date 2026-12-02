@@ -23,31 +23,48 @@ enum Expected {
     Extra { position: usize },
 }
 
-/// The oracle, transcribed from the Verus `spec fn`s and fault order.
-fn oracle(declared: &[u64], supplied: &[u64]) -> Expected {
+/// Find the first declaration pair sharing a key.
+fn first_duplicate(declared: &[u64]) -> Option<(usize, usize)> {
     for (first, key) in declared.iter().enumerate() {
-        for (offset, later) in declared.iter().skip(first + 1).enumerate() {
-            if key == later {
-                return Expected::Duplicate {
-                    first,
-                    second: first + 1 + offset,
-                };
-            }
+        if let Some(found) = declared
+            .iter()
+            .skip(first + 1)
+            .position(|candidate| candidate == key)
+        {
+            return Some((first, first + 1 + found));
         }
     }
+    None
+}
+
+/// Bind each declaration to its first supplied position.
+fn bind_positions(declared: &[u64], supplied: &[u64]) -> Result<Vec<usize>, usize> {
     let mut bound = Vec::new();
     for (index, key) in declared.iter().enumerate() {
         match supplied.iter().position(|candidate| candidate == key) {
             Some(position) => bound.push(position),
-            None => return Expected::Missing { index },
+            None => return Err(index),
         }
     }
-    for (position, key) in supplied.iter().enumerate() {
-        if !declared.contains(key) {
-            return Expected::Extra { position };
-        }
+    Ok(bound)
+}
+
+/// Find the first supplied value no declaration claims.
+fn first_extra(declared: &[u64], supplied: &[u64]) -> Option<usize> {
+    supplied.iter().position(|key| !declared.contains(key))
+}
+
+/// The oracle, transcribed from the Verus `spec fn`s and fault order.
+fn oracle(declared: &[u64], supplied: &[u64]) -> Expected {
+    if let Some((first, second)) = first_duplicate(declared) {
+        return Expected::Duplicate { first, second };
     }
-    Expected::Bound(bound)
+    match bind_positions(declared, supplied) {
+        Ok(bound) => first_extra(declared, supplied).map_or(Expected::Bound(bound), |position| {
+            Expected::Extra { position }
+        }),
+        Err(index) => Expected::Missing { index },
+    }
 }
 
 /// Classify the kernel's result the way the oracle states it.

@@ -76,6 +76,36 @@ fn key_at(keys: &[u64], index: usize) -> (key: Option<u64>)
     // MIRROR-END protected_key_at
 }
 
+/// Find the first position in `keys` holding `key`.
+fn position_of(key: u64, keys: &[u64]) -> (found: Option<usize>)
+    ensures
+        match found {
+            Some(index) => {
+                &&& (index as int) < keys@.len()
+                &&& keys@[index as int] == key
+            },
+            None => !contains_key_spec(keys@, key),
+        },
+{
+    // MIRROR-BEGIN protected_position_of
+    let mut index = 0;
+    while index < keys.len()
+        // ghost
+        invariant // ghost
+            index <= keys@.len(), // ghost
+            forall|candidate: int| 0 <= candidate < index ==> keys@[candidate] != key, // ghost
+        decreases keys.len() - index, // ghost
+    {
+        assert(index < keys@.len()); // ghost
+        if key_at(keys, index) == Some(key) {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+    // MIRROR-END protected_position_of
+}
+
 /// Find the first supplied position holding `key`.
 fn find_key(key: u64, supplied: &[u64]) -> (found: Option<usize>)
     ensures
@@ -88,21 +118,7 @@ fn find_key(key: u64, supplied: &[u64]) -> (found: Option<usize>)
         },
 {
     // MIRROR-BEGIN protected_find_key
-    let mut index = 0;
-    while index < supplied.len()
-        // ghost
-        invariant // ghost
-            index <= supplied@.len(), // ghost
-            forall|candidate: int| 0 <= candidate < index ==> supplied@[candidate] != key, // ghost
-        decreases supplied.len() - index, // ghost
-    {
-        assert(index < supplied@.len()); // ghost
-        if key_at(supplied, index) == Some(key) {
-            return Some(index);
-        }
-        index += 1;
-    }
-    None
+    position_of(key, supplied)
     // MIRROR-END protected_find_key
 }
 
@@ -112,21 +128,7 @@ fn contains_key(key: u64, keys: &[u64]) -> (found: bool)
         found == contains_key_spec(keys@, key),
 {
     // MIRROR-BEGIN protected_contains_key
-    let mut index = 0;
-    while index < keys.len()
-        // ghost
-        invariant // ghost
-            index <= keys@.len(), // ghost
-            forall|candidate: int| 0 <= candidate < index ==> keys@[candidate] != key, // ghost
-        decreases keys.len() - index, // ghost
-    {
-        assert(index < keys@.len()); // ghost
-        if key_at(keys, index) == Some(key) {
-            return true;
-        }
-        index += 1;
-    }
-    false
+    position_of(key, keys).is_some()
     // MIRROR-END protected_contains_key
 }
 

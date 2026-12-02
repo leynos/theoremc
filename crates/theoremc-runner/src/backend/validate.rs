@@ -41,20 +41,39 @@ pub enum ProviderContractError {
 /// suite execution.
 pub fn validate_provider(provider: &dyn BackendProvider) -> Result<(), ProviderContractError> {
     let declared = &provider.descriptor().capabilities;
-    let execution = provider.execution();
-    if execution.is_none() {
-        for capability in [Capability::SuiteExecution, Capability::ProofFileExecution] {
+    check_execution_declared(declared, provider.execution().is_some())?;
+    check_replay_declared(declared, provider.replay().is_some())
+}
+
+/// Reject a declared run capability with no execution object, or an execution
+/// object with no declared run target.
+fn check_execution_declared(
+    declared: &super::descriptor::CapabilitySet,
+    has_execution: bool,
+) -> Result<(), ProviderContractError> {
+    let run_targets = [Capability::SuiteExecution, Capability::ProofFileExecution];
+    let declares_a_target = run_targets
+        .iter()
+        .any(|capability| declared.contains(*capability));
+    if !has_execution {
+        for capability in run_targets {
             if declared.contains(capability) {
                 return Err(ProviderContractError::MissingExecution { capability });
             }
         }
     }
-    let declares_a_target = declared.contains(Capability::SuiteExecution)
-        || declared.contains(Capability::ProofFileExecution);
-    if execution.is_some() && !declares_a_target {
+    if has_execution && !declares_a_target {
         return Err(ProviderContractError::UndeclaredExecution);
     }
-    if provider.replay().is_some() && !declared.contains(Capability::SuiteExecution) {
+    Ok(())
+}
+
+/// Reject replay without declared suite execution.
+fn check_replay_declared(
+    declared: &super::descriptor::CapabilitySet,
+    has_replay: bool,
+) -> Result<(), ProviderContractError> {
+    if has_replay && !declared.contains(Capability::SuiteExecution) {
         return Err(ProviderContractError::UndeclaredReplay);
     }
     Ok(())

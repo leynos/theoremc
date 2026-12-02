@@ -60,6 +60,32 @@ fn without_comments(text: &str) -> String {
         .join("\n")
 }
 
+/// Assert that one file contains no forbidden token.
+fn check_forbidden_tokens(path: &str, code: &str) {
+    for token in FORBIDDEN {
+        assert!(!code.contains(token), "{path} must not contain {token}");
+    }
+}
+
+/// Assert that only the system adapter constructs a process.
+fn check_process_construction(path: &str, code: &str) {
+    if path != "system.rs" {
+        assert!(
+            !code.contains(PROCESS_COMMAND),
+            "{path} must not construct a process directly"
+        );
+    }
+}
+
+/// Assert that provider code does not reach the process or system adapter.
+fn check_provider_boundary(path: &str, code: &str) {
+    if path.starts_with("backend/") || path.starts_with("test_support/") {
+        for forbidden in ["std::process", "crate::system"] {
+            assert!(!code.contains(forbidden), "{path} must not use {forbidden}");
+        }
+    }
+}
+
 #[test]
 fn the_runner_holds_no_process_global_state() {
     let root = fixture(
@@ -75,19 +101,8 @@ fn the_runner_holds_no_process_global_state() {
 
     for (path, text) in &sources {
         let code = without_comments(text);
-        for token in FORBIDDEN {
-            assert!(!code.contains(token), "{path} must not contain {token}");
-        }
-        if path != "system.rs" {
-            assert!(
-                !code.contains(PROCESS_COMMAND),
-                "{path} must not construct a process directly"
-            );
-        }
-        if path.starts_with("backend/") || path.starts_with("test_support/") {
-            for forbidden in ["std::process", "crate::system"] {
-                assert!(!code.contains(forbidden), "{path} must not use {forbidden}");
-            }
-        }
+        check_forbidden_tokens(path, &code);
+        check_process_construction(path, &code);
+        check_provider_boundary(path, &code);
     }
 }

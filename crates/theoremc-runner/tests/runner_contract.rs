@@ -67,6 +67,24 @@ fn channel(values: &[(u64, &[u8])]) -> ProtectedInputChannel {
     channel
 }
 
+/// Build a marker command with protected declarations and a channel.
+fn protected_marker(
+    declarations: &[(&str, u64)],
+    values: &[(u64, &[u8])],
+) -> (
+    tempfile::TempDir,
+    String,
+    CommandSpec,
+    ProtectedInputChannel,
+) {
+    let (directory, path) = marker();
+    let mut spec = marker_spec(&path);
+    for (name, token) in declarations {
+        spec = spec.with_protected_input(declaration(name, *token));
+    }
+    (directory, path, spec, channel(values))
+}
+
 /// An empty successful output.
 fn success() -> CommandOutput {
     let empty = || CapturedStream::new(Vec::new(), 0, 16);
@@ -105,9 +123,7 @@ fn assert_both_reject(
 
 #[test]
 fn a_missing_protected_input_is_rejected_before_any_process() {
-    let (_directory, path) = marker();
-    let spec = marker_spec(&path).with_protected_input(declaration("token", 1));
-    let channel = channel(&[]);
+    let (_directory, path, spec, channel) = protected_marker(&[("token", 1)], &[]);
     let request = CommandRequest::new(&spec).with_inputs(&channel);
 
     assert_both_reject(
@@ -152,11 +168,8 @@ fn an_extra_channel_value_is_rejected_before_any_process() {
 
 #[test]
 fn two_standard_input_declarations_are_rejected() {
-    let (_directory, path) = marker();
-    let spec = marker_spec(&path)
-        .with_protected_input(declaration("token", 1))
-        .with_protected_input(declaration("other", 2));
-    let channel = channel(&[(1, b"one"), (2, b"two")]);
+    let (_directory, path, spec, channel) =
+        protected_marker(&[("token", 1), ("other", 2)], &[(1, b"one"), (2, b"two")]);
     let request = CommandRequest::new(&spec).with_inputs(&channel);
 
     // With only `Stdin` available, a duplicate declaration is also two
@@ -181,9 +194,7 @@ fn two_standard_input_declarations_are_rejected() {
 
 #[test]
 fn a_raised_signal_is_rejected_before_any_process() {
-    let (_directory, path) = marker();
-    let spec = marker_spec(&path).with_protected_input(declaration("token", 1));
-    let channel = channel(&[(1, b"secret")]);
+    let (_directory, path, spec, channel) = protected_marker(&[("token", 1)], &[(1, b"secret")]);
     let signal = CancellationSignal::new();
     signal.cancel();
     let request = CommandRequest::new(&spec)
@@ -238,9 +249,7 @@ fn a_valid_unprotected_request_runs_and_is_recorded() {
 
 #[test]
 fn a_valid_protected_request_is_refused_by_production_and_recorded_by_the_script() {
-    let (_directory, path) = marker();
-    let spec = marker_spec(&path).with_protected_input(declaration("token", 1));
-    let channel = channel(&[(1, b"secret")]);
+    let (_directory, path, spec, channel) = protected_marker(&[("token", 1)], &[(1, b"secret")]);
     let request = CommandRequest::new(&spec).with_inputs(&channel);
 
     let error = SystemCommandRunner
