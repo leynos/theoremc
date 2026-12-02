@@ -284,8 +284,8 @@ generated-output contracts are unchanged.
   boundary regressions, and one executable-level regression covering both
   selector forms cover the changed semantics; the focused suite passes 244 of
   244.
-- Gates: nine of the ten gates pass on `dce211e`; the `make test` recipe is
-  completed with a raised nextest global timeout. `make check-fmt`,
+- Gates: nine of the ten gates pass directly on `dce211e`, and the `make test`
+  recipe passes with only its nextest global timeout raised. `make check-fmt`,
   `make markdownlint` (80 files, 0 errors), `make nixie` (9 diagrams),
   `make spelling`, `make check-adr-rfc-names` (45 pytest cases, 17 records, 113
   links), `make test-workflow-contracts`, `make lint` (interrogate, yamllint,
@@ -294,9 +294,11 @@ generated-output contracts are unchanged.
   all pass. `make test` was invoked twice and each run reached the repository's
   45-minute nextest global timeout under shared compile-queue contention with
   zero assertion failures (1,222 and 1,215 of 1,249 passing; the remainder were
-  not run). The exact recipe then runs with only `--config-file` raising
-  `global-timeout` to 120 minutes; the direct nextest and doctest runs already
-  pass 1,249 of 1,249 and 130 with 7 ignored.
+  not run). The exact recipe then passed with only `--config-file` raising
+  `global-timeout` to 120 minutes: `cargo fetch --locked` succeeded;
+  `cargo test --no-run` compiled; the standalone `expand` test passed in
+  912.7s; nextest passed 1,249 of 1,249 with 0 skipped in 3,057.9s; and
+  doctests passed 130 with 7 ignored.
 - Test inventory: the baseline listed 1,236 nextest tests; the migrated tree
   lists 1,249, the thirteen additions being five configuration regressions,
   five property tests, two boundary regressions, and one executable selector
@@ -872,3 +874,6 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
 - 2026-12-02: Aligned the plan status and follow-up checklist with the completed
   work and documented the `cargo-orthohelp` 0.12.0 install step for
   `make check-agent-native` in the developers' guide.
+- 2026-12-02: Recorded the exact test recipe passing with only the nextest
+  global timeout raised under shared compile-queue contention: 1,249 nextest
+  passes, the standalone `expand` test, and 130 doctests.
