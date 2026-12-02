@@ -557,7 +557,7 @@ tests exercise the real locked loader rather than a fake.
   Method: generated chains across the limit plus fixed boundary cases.
   Rationale: the boundary is exact and cheap to construct. Domain: chains of 1
   to 64 files that load and 65 to 80 files that fail; a fixed 64-file chain
-  loads, a 65-file chain fails, and a 65th file that is unparseable proves the
+  loads, a 65-file chain fails, and a 65th file that is unparsable proves the
   depth check wins before that file is read. Artefact: migration test module.
   Evidence: the proptest cases and the named boundary tests. Non-vacuity: the
   same helper builds loadable chains, the failing chains are longer than the
