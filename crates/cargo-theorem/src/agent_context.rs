@@ -1,28 +1,24 @@
 //! Build the compact agent context from the declared command metadata.
 
-use crate::cli::command_metadata;
-use cargo_orthohelp::{
-    agent_context::bridge_ir_to_agent_context, schema::DocMetadata as BridgeDocMetadata,
-};
+use cargo_orthohelp::agent_context::bridge_ir_to_agent_context;
+
+use crate::{cli::command_metadata, error::ApplicationError};
 
 /// Serialize metadata for the commands implemented by this foundation.
 ///
 /// The context is generated from the same command payloads used by Clap, so
 /// future command slices can add their paths without maintaining another
 /// schema by hand.
-pub(crate) fn to_json() -> Result<String, serde_json::Error> {
+///
+/// # Errors
+///
+/// Returns an error when the command metadata cannot be bridged into the
+/// agent-context schema or encoded as JSON.
+pub(crate) fn to_json() -> Result<String, ApplicationError> {
     let metadata = command_metadata();
-    let bridge_metadata = bridge_metadata(&metadata)?;
-    let context = bridge_ir_to_agent_context(&bridge_metadata, "cargo-theorem", None);
-    serde_json::to_string(&context)
-}
-
-/// Convert `OrthoConfig`'s documentation IR to cargo-orthohelp's public schema
-/// mirror while preserving the shared serialized IR contract.
-fn bridge_metadata(
-    metadata: &ortho_config::docs::DocMetadata,
-) -> Result<BridgeDocMetadata, serde_json::Error> {
-    serde_json::from_value(serde_json::to_value(metadata)?)
+    let context = bridge_ir_to_agent_context(&metadata, "cargo-theorem", None)
+        .map_err(ApplicationError::AgentContext)?;
+    serde_json::to_string(&context).map_err(ApplicationError::from)
 }
 
 #[cfg(test)]

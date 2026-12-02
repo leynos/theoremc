@@ -144,10 +144,20 @@ behaviour through the application's real derived loader.
   `make test-workflow-contracts` all pass.
 - [x] (2026-12-02) Updated the live guides, ADR-0009 amendment, and CI
   `cargo-orthohelp` pin in the working tree; their documentation gates pass.
-- [ ] Align the manifests and lockfile on OrthoConfig 0.12.0.
-- [ ] Adapt the metadata bridge and error taxonomy.
-- [ ] Add the 0.12.0 configuration regressions and subprocess coverage.
-- [ ] Record `EP-M2` (code migration) acceptance evidence.
+- [x] (2026-12-02) Aligned the workspace and application manifests on
+  OrthoConfig 0.12.0 and updated only the four OrthoConfig packages in
+  `Cargo.lock` with targeted updates; `cargo tree` and
+  `cargo metadata --locked` confirm 0.12.0 and the unchanged default features.
+- [x] (2026-12-02) Passed the shared documentation IR directly to the now
+  fallible bridge, added `ApplicationError::AgentContext` with the internal
+  exit class, and mapped it in the JSON and human diagnostics.
+- [x] (2026-12-02) Added five injected-source migration regressions and one
+  child-process selector regression;
+  `cargo nextest run -p cargo-theorem --all-targets --all-features` passes 237
+  of 237 tests.
+- [x] (2026-12-02) Captured the migrated agent-context document: it is
+  byte-identical to the baseline, SHA-256
+  `2a3e730cda45af19bd2c172e423244bf31521ca4b564841f5ab315926a03aeca`.
 - [ ] Record `EP-M3` (documentation and delivery closure) evidence.
 - [ ] Obtain CodeRabbit review at each milestone and clear findings. The first
   local review was rate-limited (0 of 10 included reviews); the instructed
