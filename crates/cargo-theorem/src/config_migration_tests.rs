@@ -11,6 +11,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use anyhow::{Result, ensure};
 use cap_std::{ambient_authority, fs::Dir};
 use ortho_config::{MapEnv, OrthoResult, ProfileLoadOutcome};
+use proptest::prelude::*;
 use serde_json::Value;
 
 use crate::config::GlobalOptions;
@@ -34,6 +35,159 @@ fn level_of(namespaces: &BTreeMap<String, Value>, name: &str) -> Option<u64> {
         .get(name)
         .and_then(|value| value.get("level"))
         .and_then(Value::as_u64)
+}
+
+/// Write a chain of `files` files whose last file sets a valid setting.
+fn write_chain(directory: &tempfile::TempDir, files: usize) -> Result<()> {
+    for index in 0..files {
+        let contents = if index + 1 == files {
+            String::from("color = \"always\"\n")
+        } else {
+            format!("extends = \"{}.toml\"\n", index + 1)
+        };
+        write_file(directory, &format!("{index}.toml"), &contents)?;
+    }
+    Ok(())
+}
+
+/// Load a generated `extends` chain and return the loader's outcome.
+fn load_chain(files: usize) -> Result<OrthoResult<ProfileLoadOutcome<GlobalOptions>>> {
+    let directory = tempfile::tempdir()?;
+    write_chain(&directory, files)?;
+    let path = directory.path().join("0.toml");
+    let environment = MapEnv::new().with_var("THEOREMC_CONFIG_PATH", path.as_path());
+    Ok(load(&["cargo-theorem"], environment))
+}
+
+/// Assert that a chain of `files` files loads.
+fn assert_chain_loads(files: usize) -> Result<()> {
+    match load_chain(files)? {
+        Ok(_) => Ok(()),
+        Err(error) => anyhow::bail!("a chain of {files} files must load: {error}"),
+    }
+}
+
+/// Assert that a chain of `files` files fails with the depth diagnostic.
+fn assert_chain_fails(files: usize) -> Result<()> {
+    match load_chain(files)? {
+        Err(error) => ensure!(
+            error.to_string().contains("maximum depth of 64 files"),
+            "unexpected diagnostic for {files} files: {error}"
+        ),
+        Ok(_) => anyhow::bail!("a chain of {files} files must fail"),
+    }
+    Ok(())
+}
+
+/// Assert that every generated sibling key survives the environment merge.
+fn assert_siblings_merge(values: &BTreeMap<String, u64>) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut environment = MapEnv::new().with_current_dir(directory.path());
+    for (key, value) in values {
+        environment = environment.with_var(
+            format!("THEOREMC_CMDS__{}__LEVEL", key.to_uppercase()),
+            value.to_string(),
+        );
+    }
+    let loaded = load(&["cargo-theorem"], environment)?;
+    let namespaces = &loaded.config().cmds;
+    for (key, value) in values {
+        ensure!(
+            level_of(namespaces, key) == Some(*value),
+            "sibling {key} must keep {value}: {namespaces:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Assert that a scalar parent conflicts with a generated object child.
+fn assert_scalar_conflict(key: &str) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let environment = MapEnv::new()
+        .with_current_dir(directory.path())
+        .with_var("THEOREMC_CMDS", "scalar")
+        .with_var(format!("THEOREMC_CMDS__{}__LEVEL", key.to_uppercase()), "6");
+    match load(&["cargo-theorem"], environment) {
+        Err(error) => ensure!(
+            error.to_string().contains("conflicts"),
+            "the diagnostic must name the conflict for {key}: {error}"
+        ),
+        Ok(_) => anyhow::bail!("a scalar parent with child {key} must fail"),
+    }
+    Ok(())
+}
+
+/// Assert that a generated missing selector never falls back.
+fn assert_missing_selector_fails(name: &str) -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    write_file(&directory, "theoremc.toml", "color = \"never\"\n")?;
+    let automatic = load(
+        &["cargo-theorem"],
+        MapEnv::new().with_current_dir(directory.path()),
+    )?;
+    ensure!(
+        automatic
+            .config()
+            .resolve()
+            .map_err(|error| anyhow::anyhow!("{error}"))?
+            .color
+            == "never",
+        "the automatic project file must load in this fixture"
+    );
+    let selector = format!("missing-{name}.toml");
+    let environment = MapEnv::new()
+        .with_current_dir(directory.path())
+        .with_var("THEOREMC_CONFIG_PATH", selector.as_str());
+    match load(&["cargo-theorem"], environment) {
+        Err(_) => Ok(()),
+        Ok(_) => anyhow::bail!("missing selector {selector} must not fall back"),
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
+    /// Any `extends` chain within the documented limit loads.
+    #[test]
+    fn generated_chains_within_the_limit_load(files in 1usize..=64) {
+        if let Err(error) = assert_chain_loads(files) {
+            prop_assert!(false, "chain property failed: {error}");
+        }
+    }
+
+    /// Any `extends` chain above the limit fails with the depth diagnostic.
+    #[test]
+    fn generated_chains_beyond_the_limit_fail(files in 65usize..=80) {
+        if let Err(error) = assert_chain_fails(files) {
+            prop_assert!(false, "chain property failed: {error}");
+        }
+    }
+
+    /// Distinct sibling keys under one parent all survive the merge.
+    #[test]
+    fn generated_sibling_keys_merge_under_one_parent(
+        values in proptest::collection::btree_map("[a-z]{1,6}", 0u64..1_000, 1..6)
+    ) {
+        if let Err(error) = assert_siblings_merge(&values) {
+            prop_assert!(false, "sibling property failed: {error}");
+        }
+    }
+
+    /// Any object child conflicts with a scalar parent.
+    #[test]
+    fn generated_scalar_parents_conflict_with_object_children(key in "[a-z]{1,8}") {
+        if let Err(error) = assert_scalar_conflict(&key) {
+            prop_assert!(false, "scalar-conflict property failed: {error}");
+        }
+    }
+
+    /// Any non-empty missing selector fails without falling back.
+    #[test]
+    fn generated_missing_selectors_never_fall_back(name in "[a-z0-9]{1,12}") {
+        if let Err(error) = assert_missing_selector_fails(&name) {
+            prop_assert!(false, "selector property failed: {error}");
+        }
+    }
 }
 
 /// Sibling nested environment variables must deep-merge under one parent.
@@ -124,6 +278,39 @@ fn extends_chain_beyond_the_limit_is_rejected() -> Result<()> {
     ensure!(
         error.to_string().contains("maximum depth of 64 files"),
         "unexpected extends depth diagnostic: {error}"
+    );
+    Ok(())
+}
+
+/// A chain of exactly 64 files is within the limit and must load.
+#[test]
+fn extends_chain_of_exactly_sixty_four_files_loads() -> Result<()> {
+    assert_chain_loads(64)
+}
+
+/// The depth check must reject the chain before reading the last file.
+#[test]
+fn extends_chain_does_not_read_the_file_beyond_the_limit() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    for index in 0..64 {
+        let next = index + 1;
+        write_file(
+            &directory,
+            &format!("{index}.toml"),
+            &format!("extends = \"{next}.toml\"\n"),
+        )?;
+    }
+    // The 65th file is deliberately malformed, so a loader that parsed it
+    // before applying the depth check would report a parse error instead.
+    write_file(&directory, "64.toml", "color = [\n")?;
+    let path = directory.path().join("0.toml");
+    let environment = MapEnv::new().with_var("THEOREMC_CONFIG_PATH", path.as_path());
+    let Err(error) = load(&["cargo-theorem"], environment) else {
+        anyhow::bail!("a 65-file chain must fail");
+    };
+    ensure!(
+        error.to_string().contains("maximum depth of 64 files"),
+        "the depth check must win before the last file is parsed: {error}"
     );
     Ok(())
 }

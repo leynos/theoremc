@@ -99,6 +99,32 @@ fn invalid_explicit_configuration_fails_despite_a_valid_project_file() -> Result
     Ok(())
 }
 
+#[test]
+fn missing_explicit_config_option_fails_despite_a_valid_project_file() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let capability = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
+    capability.write("theoremc.toml", b"color = \"never\"\n")?;
+    let path = isolated_path(directory.path())?;
+    let output = isolated_command(OsStr::new(BINARY), directory.path(), &path)
+        .args(["theorem", "--config", "missing.toml", "context", "--json"])
+        .output()?;
+
+    ensure!(
+        output.status.code() == Some(3),
+        "an unusable --config path must exit 3 even when the project file loads"
+    );
+    ensure!(
+        output.stdout.is_empty(),
+        "configuration failures must not write stdout"
+    );
+    let diagnostic: Value = serde_json::from_slice(&output.stderr)?;
+    ensure!(
+        diagnostic.pointer("/error/class").and_then(Value::as_str) == Some("configuration"),
+        "the failure must keep the configuration class"
+    );
+    Ok(())
+}
+
 #[rstest]
 fn cargo_and_direct_help_expose_the_same_command_tree(
     cargo_subcommand_environment: Result<CargoSubcommandEnvironment>,
