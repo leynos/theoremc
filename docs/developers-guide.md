@@ -964,6 +964,15 @@ package. An assigned `RUSTFLAGS` displaces the configuration's flags, so the
 empty assignment allows the stable checks to run without the nightly-only
 setting.
 
+`make check-agent-native` runs `cargo orthohelp` over the package, so install
+the tool at the dependency version:
+
+```console
+cargo install cargo-orthohelp --version 0.12.0 --locked
+```
+
+CI installs and caches the same version.
+
 Configuration, CLI parsing, and process error handling belong to
 `crates/cargo-theorem`. Its OrthoConfig-derived types resolve files, profiles,
 environment, and selected command settings before handing validated values to

@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS
+Status: DELIVERED, awaiting merge
 
 Branch: `issue-306-migrate-from-ortho-config-v0-11-0-to-v0-12-0`
 
@@ -165,9 +165,11 @@ behaviour through the application's real derived loader.
   cleared every finding: four local documentation fixes, two import-contract
   dispositions, and two follow-up fixes. The hosted pre-merge warnings drove
   added property tests, an n+1 migration section, and this progress update.
-- [ ] Close the assessment follow-ups: `--config` fail-closed executable
-  coverage, the 64-file load boundary, the unread over-limit file, the Windows
-  limitation wording, and the delivery-instruction reconciliation.
+- [x] (2026-12-02) Closed the assessment follow-ups: the `--config` and
+  `THEOREMC_CONFIG_PATH` fail-closed cases in
+  `crates/cargo-theorem/tests/entry_points.rs`; the 64-file load and unread
+  over-limit file in `crates/cargo-theorem/src/config_migration_tests.rs`; and
+  the Windows limitation and delivery reconciliation in this plan.
 - [ ] Merge the pull request at equilibrium and verify the landed commit.
 
 ## Surprises & discoveries
@@ -853,3 +855,6 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
   and current progress. Added the delivery reconciliation, the Windows
   evidential limitation, and the test refactor that clears the CodeScene
   duplication and string-argument findings.
+- 2026-12-02: Aligned the plan status and follow-up checklist with the completed
+  work and documented the `cargo-orthohelp` 0.12.0 install step for
+  `make check-agent-native` in the developers' guide.
