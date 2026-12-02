@@ -29,14 +29,6 @@ fn load(arguments: &[&str], environment: MapEnv) -> OrthoResult<ProfileLoadOutco
     GlobalOptions::load_with_sources(arguments.to_vec(), source.clone(), source)
 }
 
-/// Return the `level` value under one command namespace.
-fn level_of(namespaces: &BTreeMap<String, Value>, name: &str) -> Option<u64> {
-    namespaces
-        .get(name)
-        .and_then(|value| value.get("level"))
-        .and_then(Value::as_u64)
-}
-
 /// Write a chain of `files` files whose last file sets a valid setting.
 fn write_chain(directory: &tempfile::TempDir, files: usize) -> Result<()> {
     for index in 0..files {
@@ -92,56 +84,16 @@ fn assert_siblings_merge(values: &BTreeMap<String, u64>) -> Result<()> {
     let loaded = load(&["cargo-theorem"], environment)?;
     let namespaces = &loaded.config().cmds;
     for (key, value) in values {
+        let merged = namespaces
+            .get(key)
+            .and_then(|entry| entry.get("level"))
+            .and_then(Value::as_u64);
         ensure!(
-            level_of(namespaces, key) == Some(*value),
+            merged == Some(*value),
             "sibling {key} must keep {value}: {namespaces:?}"
         );
     }
     Ok(())
-}
-
-/// Assert that a scalar parent conflicts with a generated object child.
-fn assert_scalar_conflict(key: &str) -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    let environment = MapEnv::new()
-        .with_current_dir(directory.path())
-        .with_var("THEOREMC_CMDS", "scalar")
-        .with_var(format!("THEOREMC_CMDS__{}__LEVEL", key.to_uppercase()), "6");
-    match load(&["cargo-theorem"], environment) {
-        Err(error) => ensure!(
-            error.to_string().contains("conflicts"),
-            "the diagnostic must name the conflict for {key}: {error}"
-        ),
-        Ok(_) => anyhow::bail!("a scalar parent with child {key} must fail"),
-    }
-    Ok(())
-}
-
-/// Assert that a generated missing selector never falls back.
-fn assert_missing_selector_fails(name: &str) -> Result<()> {
-    let directory = tempfile::tempdir()?;
-    write_file(&directory, "theoremc.toml", "color = \"never\"\n")?;
-    let automatic = load(
-        &["cargo-theorem"],
-        MapEnv::new().with_current_dir(directory.path()),
-    )?;
-    ensure!(
-        automatic
-            .config()
-            .resolve()
-            .map_err(|error| anyhow::anyhow!("{error}"))?
-            .color
-            == "never",
-        "the automatic project file must load in this fixture"
-    );
-    let selector = format!("missing-{name}.toml");
-    let environment = MapEnv::new()
-        .with_current_dir(directory.path())
-        .with_var("THEOREMC_CONFIG_PATH", selector.as_str());
-    match load(&["cargo-theorem"], environment) {
-        Err(_) => Ok(()),
-        Ok(_) => anyhow::bail!("missing selector {selector} must not fall back"),
-    }
 }
 
 proptest! {
@@ -176,16 +128,62 @@ proptest! {
     /// Any object child conflicts with a scalar parent.
     #[test]
     fn generated_scalar_parents_conflict_with_object_children(key in "[a-z]{1,8}") {
-        if let Err(error) = assert_scalar_conflict(&key) {
-            prop_assert!(false, "scalar-conflict property failed: {error}");
+        let directory = match tempfile::tempdir() {
+            Ok(directory) => directory,
+            Err(error) => return Err(TestCaseError::fail(format!("temp dir: {error}"))),
+        };
+        let environment = MapEnv::new()
+            .with_current_dir(directory.path())
+            .with_var("THEOREMC_CMDS", "scalar")
+            .with_var(format!("THEOREMC_CMDS__{}__LEVEL", key.to_uppercase()), "6");
+        match load(&["cargo-theorem"], environment) {
+            Err(error) => prop_assert!(
+                error.to_string().contains("conflicts"),
+                "the diagnostic must name the conflict for {key}: {error}"
+            ),
+            Ok(_) => {
+                return Err(TestCaseError::fail(format!(
+                    "a scalar parent with child {key} must fail"
+                )));
+            }
         }
     }
 
     /// Any non-empty missing selector fails without falling back.
     #[test]
     fn generated_missing_selectors_never_fall_back(name in "[a-z0-9]{1,12}") {
-        if let Err(error) = assert_missing_selector_fails(&name) {
-            prop_assert!(false, "selector property failed: {error}");
+        let directory = match tempfile::tempdir() {
+            Ok(directory) => directory,
+            Err(error) => return Err(TestCaseError::fail(format!("temp dir: {error}"))),
+        };
+        if let Err(error) = write_file(&directory, "theoremc.toml", "color = \"never\"\n") {
+            return Err(TestCaseError::fail(format!("fixture: {error}")));
+        }
+        let automatic = match load(
+            &["cargo-theorem"],
+            MapEnv::new().with_current_dir(directory.path()),
+        ) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                return Err(TestCaseError::fail(format!("automatic load: {error}")));
+            }
+        };
+        match automatic.config().resolve() {
+            Ok(settings) => prop_assert_eq!(
+                settings.color.as_str(),
+                "never",
+                "the automatic project file must load in this fixture"
+            ),
+            Err(error) => {
+                return Err(TestCaseError::fail(format!("automatic resolve: {error}")));
+            }
+        }
+        let selector = format!("missing-{name}.toml");
+        let environment = MapEnv::new()
+            .with_current_dir(directory.path())
+            .with_var("THEOREMC_CONFIG_PATH", selector.as_str());
+        if load(&["cargo-theorem"], environment).is_ok() {
+            prop_assert!(false, "missing selector {selector} must not fall back");
         }
     }
 }
@@ -202,12 +200,20 @@ fn nested_environment_siblings_merge_under_one_namespace() -> Result<()> {
         .with_var("THEOREMC_CMDS__RUN__LEVEL", "9");
     let loaded = load(&["cargo-theorem"], environment)?;
     let namespaces = &loaded.config().cmds;
+    let context = namespaces
+        .get("context")
+        .and_then(|value| value.get("level"))
+        .and_then(Value::as_u64);
     ensure!(
-        level_of(namespaces, "context") == Some(6),
+        context == Some(6),
         "context sibling must keep its environment value: {namespaces:?}"
     );
+    let run = namespaces
+        .get("run")
+        .and_then(|value| value.get("level"))
+        .and_then(Value::as_u64);
     ensure!(
-        level_of(namespaces, "run") == Some(9),
+        run == Some(9),
         "run sibling must coexist with the context sibling: {namespaces:?}"
     );
     Ok(())

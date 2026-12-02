@@ -72,16 +72,19 @@ fn context_ignores_malformed_automatic_project_configuration() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn invalid_explicit_configuration_fails_despite_a_valid_project_file() -> Result<()> {
-    let directory = tempfile::tempdir()?;
+/// Assert that an unusable explicit selector fails despite a valid project file.
+fn assert_explicit_selector_fails(
+    directory: &tempfile::TempDir,
+    configure: impl FnOnce(&mut std::process::Command),
+) -> Result<()> {
     let capability = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
     capability.write("theoremc.toml", b"color = \"never\"\n")?;
     let path = isolated_path(directory.path())?;
-    let output = isolated_command(OsStr::new(BINARY), directory.path(), &path)
-        .env("THEOREMC_CONFIG_PATH", "missing.toml")
-        .args(["theorem", "context", "--json"])
-        .output()?;
+    let mut command = isolated_command(OsStr::new(BINARY), directory.path(), &path);
+    command.arg("theorem");
+    configure(&mut command);
+    command.args(["context", "--json"]);
+    let output = command.output()?;
 
     ensure!(
         output.status.code() == Some(3),
@@ -100,29 +103,14 @@ fn invalid_explicit_configuration_fails_despite_a_valid_project_file() -> Result
 }
 
 #[test]
-fn missing_explicit_config_option_fails_despite_a_valid_project_file() -> Result<()> {
+fn unusable_explicit_selectors_fail_despite_a_valid_project_file() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let capability = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
-    capability.write("theoremc.toml", b"color = \"never\"\n")?;
-    let path = isolated_path(directory.path())?;
-    let output = isolated_command(OsStr::new(BINARY), directory.path(), &path)
-        .args(["theorem", "--config", "missing.toml", "context", "--json"])
-        .output()?;
-
-    ensure!(
-        output.status.code() == Some(3),
-        "an unusable --config path must exit 3 even when the project file loads"
-    );
-    ensure!(
-        output.stdout.is_empty(),
-        "configuration failures must not write stdout"
-    );
-    let diagnostic: Value = serde_json::from_slice(&output.stderr)?;
-    ensure!(
-        diagnostic.pointer("/error/class").and_then(Value::as_str) == Some("configuration"),
-        "the failure must keep the configuration class"
-    );
-    Ok(())
+    assert_explicit_selector_fails(&directory, |command| {
+        command.env("THEOREMC_CONFIG_PATH", "missing.toml");
+    })?;
+    assert_explicit_selector_fails(&directory, |command| {
+        command.args(["--config", "missing.toml"]);
+    })
 }
 
 #[rstest]
