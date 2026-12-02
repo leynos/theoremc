@@ -969,12 +969,19 @@ budget exception below is the only open item.
   plan-only pull request, still based on `06b7648`, and has not rebased onto
   `#257`; the re-check obligation remains with roadmap 4.2.4, whose bullet now
   states it.
+- Hosted findings were cleared in-scope. CodeScene first failed on
+  `CaptureAccount::ordered_tail` and eight provider-layer files; the structural
+  refactors in the branch history bring every changed file to a 10.00 score.
+  The coverage ratchet then failed at 88.95% against a 92.52% baseline; focused
+  unit tests raised `theoremc-runner` from 85.92% to 94.49% line coverage and
+  the workspace to 92.79% with the Kani scenarios skipped, as the hosted CI
+  does.
 - Budget: against `5367a19`, PR A measures 13 files and 1,205 code lines,
   within its limits. PR B measures 78 files and about 8,795 net code lines
   against 62 and 6,400. The stack measures 91 files and 10,000 net code lines
   against a cumulative 8,350, an overrun of 1,650 lines (19.8 %); configuration
   (88 of 160) and documentation (114 of 900 before PR C) remain within their
-  limits.
+  limits. An earlier record of 7,836 undercounted the stack.
 - Cause: the same compression that 4.2.1 recorded in its `D20`. The estimate
   assumed 6,400 code lines for PR B, but every public item carries a rustdoc
   example, the proof mirrors are larger than estimated, and the assessment
