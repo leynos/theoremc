@@ -329,16 +329,24 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   `tools: verus` (and installs `z3` with it), so `verus.yml` uses the action
   and no local fallback is needed. The pinned release archive bundles its own
   `z3`, confirmed from the archive listing.
-- [ ] `EP-M1` subprocess-output contract: bookend capture, its proof, and the
+- [x] `EP-M1` subprocess-output contract: bookend capture, its proof, and the
   real-child test (end of PR A).
   - [x] (2026-12-02) Capture kernel, bookend limits, `CapturedStream`
     bookends, and the stream reader migrated to the kernel; unit, property,
     real-child, mirror, and dependency-boundary tests written and passing.
   - [x] (2026-12-02) `make install-verus` and `make verus` work; Verus reports
-    "13 verified, 0 errors" for `verus/runner_contract.rs`.
+    "14 verified, 0 errors" for `verus/runner_contract.rs`.
   - [x] (2026-12-02) Pins, README, workflow, Makefile contract test, and the
     developers' guide Verus section added.
-  - [ ] Full commit gates and the milestone review.
+  - [x] (2026-12-02) Full commit gates at `dfc0686`: `make check-fmt`,
+    `make lint`, `make markdownlint`, `make nixie`, `make spelling`, and
+    `make verus` pass; the forbidden-construct search is empty. `make test`'s
+    nextest run passed 1252 of 1253 executed tests and one known compile-heavy
+    test (`theorem_file_macro_bdd::kani_lists_the_generated_proof_harness`)
+    hit nextest's 600 s nested-cargo ceiling under compile-queue contention;
+    the binary then passed 26 of 26 under the documented raised-ceiling
+    re-run, and all workspace doctests pass. The timeout is environmental, not
+    a candidate defect.
 - [ ] `EP-M2` protected inputs and request validation.
 - [ ] `EP-H1` JSON stream-isolation regression test, committed with 4.2.4.
 - [ ] `EP-M3` provider traits, contexts, and provider validation.
@@ -384,6 +392,22 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
 - Observation (design review): `wait-timeout` 0.2.1, present only
   transitively through `rusty-fork`, reaps the child and installs a process-wide
   `SIGCHLD` handler through a `static mut`. Impact: rejected in `D13`.
+- Observation (2026-12-02): `make test` on the contended shared host hit
+  nextest's 600 s `nested-cargo-builds` ceiling for
+  `theorem_file_macro_bdd::kani_lists_the_generated_proof_harness`; the test
+  binary then passed 26 of 26 under the documented raised-ceiling re-run
+  (`--config-file` with `terminate-after = 30`), and all workspace doctests
+  passed. Impact: the gate failure is compile-queue contention, not a candidate
+  defect; the raised re-run is recorded as the gate's evidence.
+- Observation (2026-12-02): the capture proof needed a two-phase `ordered_tail`
+  and a small `next_tail_start` helper so the ring's index arithmetic stays
+  inside Clippy's nesting threshold and the Verus proof avoids modular
+  arithmetic in the loop. Both helpers are mirrored kernels.
+- Observation (2026-12-02): Verus 0.2026.11.29 supports mutable-reference
+  postconditions only through `old(self)`/`final(self)`, and exec slice
+  `get`/`copied` cannot be called from ghost code; the binding proof therefore
+  compares keys through a mirrored `key_at` helper whose postcondition gives
+  the value form.
 
 ## Decision log
 
@@ -1810,6 +1834,17 @@ faults and the tripwire check are temporary edits: revert them with
 
 ## Artefacts and notes
 
+- 2026-12-02, `EP-M1` gate evidence at `dfc0686`:
+  - `make check-fmt`, `make lint`, `make markdownlint`, `make nixie`,
+    `make spelling`, and `make verus` all exited 0; Verus reported "14
+    verified, 0 errors".
+  - The forbidden-construct search
+    `rg -n '\b(assume|admit)\s*\(|external_body' verus/` exited 1 with no
+    output.
+  - The nextest run reported 1252 passed, 1 timed out (the Kani scenario
+    above), and 3 not run. The raised-ceiling rerun of that binary reported 26
+    passed, 0 failed, 0 skipped in 843 s; the workspace doctest run reported
+    every package's doctests passing.
 - 2026-12-02, `EP-M0` evidence:
   - The shared action at `bd052c68a4792e92c3272fb1b6ea3b594f3ab7f3` declares
     `inputs.tools` as a space-separated list from `kani`, `verus`, and `z3`,
