@@ -161,9 +161,13 @@ behaviour through the application's real derived loader.
 - [x] (2026-12-02) Recorded `EP-M3` evidence: all ten repository gates pass on
   `8952549` (see Outcomes), and draft pull request #307 is published with the
   migration evidence.
-- [ ] Obtain CodeRabbit review at each milestone and clear findings. The first
-  local review attempt was rate-limited (0 of 10 included reviews); the
-  instructed 45-90 minute cooldown is in progress before the retry.
+- [x] (2026-12-02) Obtained two local `coderabbit review --agent` passes and
+  cleared every finding: four local documentation fixes, two import-contract
+  dispositions, and two follow-up fixes. The hosted pre-merge warnings drove
+  added property tests, an n+1 migration section, and this progress update.
+- [ ] Close the assessment follow-ups: `--config` fail-closed executable
+  coverage, the 64-file load boundary, the unread over-limit file, the Windows
+  limitation wording, and the delivery-instruction reconciliation.
 - [ ] Merge the pull request at equilibrium and verify the landed commit.
 
 ## Surprises & discoveries
@@ -263,8 +267,9 @@ generated-output contracts are unchanged.
   `2a3e730cda45af19bd2c172e423244bf31521ca4b564841f5ab315926a03aeca`), the CLI
   exit classes and streams are unchanged, and a supplied non-empty explicit
   selector now fails closed as the release documents.
-- Behaviour: five injected-source regressions and one executable-level
-  regression cover the changed semantics; the focused suite passes 237 of 237.
+- Behaviour: five injected-source regressions, five property tests, two
+  boundary regressions, and two executable-level regressions cover the changed
+  semantics; the focused suite passes 245 of 245.
 - Gates: all ten pass on `8952549`. `make check-fmt`, `make markdownlint` (80
   files, 0 errors), `make nixie` (9 diagrams), `make spelling`,
   `make check-adr-rfc-names` (45 pytest cases, 17 records, 113 links),
@@ -274,10 +279,11 @@ generated-output contracts are unchanged.
   ignored; 2,024s), `make msrv` (Rust 1.89, 272s), and
   `make check-agent-native` (cargo-orthohelp 0.12.0, mode deny, 0 findings).
 - Test inventory: the baseline listed 1,236 nextest tests; the migrated tree
-  lists 1,242, the six additions being the five configuration regressions and
-  the executable selector regression. The 7 ignored doctests are unchanged
-  `ignore`-marked examples, no test carries `#[ignore]`, and both Kani
-  scenarios ran under cargo-kani 0.67.0 and passed.
+  lists 1,250, the fourteen additions being five configuration regressions,
+  five property tests, two boundary regressions, and two executable selector
+  regressions. The 7 ignored doctests are unchanged `ignore`-marked examples,
+  no test carries `#[ignore]`, and both Kani scenarios ran under cargo-kani
+  0.67.0 and passed.
 - Reviews: CodeScene reports no issues in the branch delta, and hosted CI is
   green (`build-test` 8m16s at `bda11f0`, Kani, CodeScene, Gecko Security). The
   first local `coderabbit review --agent` pass raised six minor documentation
@@ -289,9 +295,20 @@ generated-output contracts are unchanged.
   `cmds.context.*` example was not runnable because `context` accepts no
   command settings, and the recovery steps were tied to one worktree. Both are
   fixed. The application itself exits non-zero for every configuration failure,
-  and the imported hashes are unchanged.
+  and the imported hashes are unchanged. Hosted pre-merge checks raised three
+  warnings: the n+1 migration guide, stale plan progress, and property
+  coverage. The guide now has a `cargo theorem` configuration section linked
+  from the users' guide and `docs/contents.md`, the progress section is
+  current, and the property tests cover the generated range invariants.
 - Size: 32 non-ExecPlan files, +189 net code lines, +2 net configuration
   lines, and +2,148 net documentation lines, all within the plan's tolerances.
+- Delivery: issue #306 asks that merge and release be left to the maintainer.
+  The session instruction explicitly directs the merge at equilibrium, so
+  decision D5 applies the later, more specific instruction to the merge and
+  keeps release publication out of scope.
+- Limitations: Windows path anchoring is not exercised because the repository
+  has no Windows CI target. This is an evidential limit, not a claim that the
+  application is unsupported on Windows.
 
 Lessons:
 
@@ -414,22 +431,22 @@ Each section of the imported v0.12.0 migration guide is dispositioned below.
 "Applies" means repository code or tests exercise the changed behaviour; "No"
 records why the section is inert for this application.
 
-| Guide section                          | Applies | Disposition and evidence                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Update dependencies                    | Yes     | The workspace and application manifests require 0.12.0, the lockfile was updated with targeted Cargo updates only, and the default `serde_json` and `toml` features are unchanged. The installed `cargo-orthohelp` is 0.12.0 for the agent-native gate.                                                                                                                             |
-| Check nested environment keys          | Yes     | `THEOREMC_CMDS__CONTEXT__LEVEL` and `THEOREMC_CMDS__RUN__LEVEL` merge as siblings under `cmds`; a scalar `THEOREMC_CMDS` with a child key reports a conflict. Both are covered in `config_migration_tests.rs`.                                                                                                                                                                      |
-| Review CLI and key precedence          | Yes     | An explicit `--color auto` equal to the configured default now wins over the file value, covered by a regression. The application keeps `Option` CLI fields so omission still defers to lower layers. It has no Serde aliases, renamed root fields, or append vectors; its own overlay deliberately treats JSON `null` as omission when merging CLI values, unchanged.              |
-| Handle missing required values         | No      | The application never matches `OrthoError::MissingRequiredValues` or asserts its message; it formats `OrthoError` generically. `ContextArgs::json` is a required Clap flag, not a derived-loader requirement. `NoOpLocalizer` supplies Clap diagnostics, so the localized fallback change is inert.                                                                                 |
-| Update subcommand bounds               | No      | The application calls no typed `load_and_merge_subcommand_for*` helper and no `SubcmdConfigMerge` method; it implements `SelectedSubcommandMerge` itself. `ContextArgs` derives `OrthoConfig`, so it already provides `RequiredConfigSchema`.                                                                                                                                       |
-| Check explicit configuration selectors | Yes     | A supplied non-empty explicit selector fails closed despite a valid automatic candidate. The unit test uses a valid project file with a missing `THEOREMC_CONFIG_PATH`; the executable test asserts exit 3, empty stdout, and the configuration class.                                                                                                                              |
-| Review Windows path shapes             | No      | The repository has no Windows CI target, and the migration is exercised only on Linux. The application pins no working directory and supplies no Windows path shapes; its injected `MapEnv` sources use the ambient current directory. No Windows path assertions exist. Upstream tests cover the anchoring change.                                                                 |
-| Check very deep `extends` chains       | Yes     | A 65-file chain is rejected with the documented `maximum depth of 64 files` message. No maintained configuration chain approaches the limit.                                                                                                                                                                                                                                        |
-| Correct nested `cli(...)` keys         | No      | The application declares no nested `cli(...)` attributes; every option uses a plain `#[arg(...)]`.                                                                                                                                                                                                                                                                                  |
-| Common errors: `ExtendsDepthExceeded`  | Yes     | The 65-file regression asserts the documented message prefix, so the error contract is checked as well as the limit.                                                                                                                                                                                                                                                                |
-| Update metadata construction           | No      | The application consumes derive-produced `DocMetadata` through `OrthoConfigDocs` and never builds `DocMetadata`, `FieldMetadata`, `ProfilesDeclaration`, or `AgentCommand` literals, so the added optional fields need no population.                                                                                                                                               |
-| Update roff helper calls               | No      | The application calls no roff escaping helper directly.                                                                                                                                                                                                                                                                                                                             |
-| Review generated documentation         | Yes     | The agent-context document is regenerated and byte-identical to the 0.11.0 baseline; documentation IR stays at 2.0 and agent context at 1. The application ships no man-page snapshots, root-type metadata, localized summaries, or Fluent catalogues.                                                                                                                              |
-| Adopt new capabilities                 | No      | Optional per-field environment parsers, structured-output declaration, profile-field redaction, skill-manifest validation, the Cargo subcommand template guidance, and Fluent isolation control are not adopted. Declaring `output` would alter the agent-context document the issue requires preserving; the application has no custom parsers or Fluent. Recorded as decision D3. |
+| Guide section                          | Applies       | Disposition and evidence                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Update dependencies                    | Yes           | The workspace and application manifests require 0.12.0, the lockfile was updated with targeted Cargo updates only, and the default `serde_json` and `toml` features are unchanged. The installed `cargo-orthohelp` is 0.12.0 for the agent-native gate.                                                                                                                                                               |
+| Check nested environment keys          | Yes           | `THEOREMC_CMDS__CONTEXT__LEVEL` and `THEOREMC_CMDS__RUN__LEVEL` merge as siblings under `cmds`; a scalar `THEOREMC_CMDS` with a child key reports a conflict. Both are covered in `config_migration_tests.rs`.                                                                                                                                                                                                        |
+| Review CLI and key precedence          | Yes           | An explicit `--color auto` equal to the configured default now wins over the file value, covered by a regression. The application keeps `Option` CLI fields so omission still defers to lower layers. It has no Serde aliases, renamed root fields, or append vectors; its own overlay deliberately treats JSON `null` as omission when merging CLI values, unchanged.                                                |
+| Handle missing required values         | No            | The application never matches `OrthoError::MissingRequiredValues` or asserts its message; it formats `OrthoError` generically. `ContextArgs::json` is a required Clap flag, not a derived-loader requirement. `NoOpLocalizer` supplies Clap diagnostics, so the localized fallback change is inert.                                                                                                                   |
+| Update subcommand bounds               | No            | The application calls no typed `load_and_merge_subcommand_for*` helper and no `SubcmdConfigMerge` method; it implements `SelectedSubcommandMerge` itself. `ContextArgs` derives `OrthoConfig`, so it already provides `RequiredConfigSchema`.                                                                                                                                                                         |
+| Check explicit configuration selectors | Yes           | A supplied non-empty explicit selector fails closed despite a valid automatic candidate. The unit test uses a valid project file with a missing `THEOREMC_CONFIG_PATH`; the executable test asserts exit 3, empty stdout, and the configuration class.                                                                                                                                                                |
+| Review Windows path shapes             | Not exercised | The repository has no Windows CI target, and the migration is exercised only on Linux. This is an evidential limitation, not a claim that the application is unsupported on Windows. The application pins no working directory and supplies no Windows path shapes; its injected `MapEnv` sources use the ambient current directory, and no Windows path assertions exist. Upstream tests cover the anchoring change. |
+| Check very deep `extends` chains       | Yes           | A 65-file chain is rejected with the documented `maximum depth of 64 files` message. No maintained configuration chain approaches the limit.                                                                                                                                                                                                                                                                          |
+| Correct nested `cli(...)` keys         | No            | The application declares no nested `cli(...)` attributes; every option uses a plain `#[arg(...)]`.                                                                                                                                                                                                                                                                                                                    |
+| Common errors: `ExtendsDepthExceeded`  | Yes           | The 65-file regression asserts the documented message prefix, so the error contract is checked as well as the limit.                                                                                                                                                                                                                                                                                                  |
+| Update metadata construction           | No            | The application consumes derive-produced `DocMetadata` through `OrthoConfigDocs` and never builds `DocMetadata`, `FieldMetadata`, `ProfilesDeclaration`, or `AgentCommand` literals, so the added optional fields need no population.                                                                                                                                                                                 |
+| Update roff helper calls               | No            | The application calls no roff escaping helper directly.                                                                                                                                                                                                                                                                                                                                                               |
+| Review generated documentation         | Yes           | The agent-context document is regenerated and byte-identical to the 0.11.0 baseline; documentation IR stays at 2.0 and agent context at 1. The application ships no man-page snapshots, root-type metadata, localized summaries, or Fluent catalogues.                                                                                                                                                                |
+| Adopt new capabilities                 | No            | Optional per-field environment parsers, structured-output declaration, profile-field redaction, skill-manifest validation, the Cargo subcommand template guidance, and Fluent isolation control are not adopted. Declaring `output` would alter the agent-context document the issue requires preserving; the application has no custom parsers or Fluent. Recorded as decision D3.                                   |
 
 ## Verification plan
 
@@ -827,3 +844,8 @@ a runtime dependency because `agent_context.rs` calls its library API, and the
 - 2026-12-02: Recorded the confirmation review, corrected the `cmds.context.*`
   example against the actual command surface, and made the documentation-import
   recovery steps portable.
+- 2026-12-02: Closed the assessment follow-ups with property tests, the
+  `--config` executable case, the 64-file boundary and unread over-limit file,
+  and addressed the hosted pre-merge warnings with the n+1 migration section
+  and current progress. Added the delivery reconciliation and the Windows
+  evidential limitation.

@@ -594,8 +594,8 @@ limits, and installation-cache defaults become configurable as their commands
 are implemented. One-shot command selection, theorem and package selectors,
 `--json`, `--deliver`, `--dry-run`, `--force`, `--compile`, `--config`, and
 `--profile` remain command-line inputs. Where a setting appears on both
-surfaces, a parser default is treated as absent so files and environment
-variables can override it.
+surfaces, an omitted flag defers to files and environment variables, while an
+explicit value equal to the parser default still wins.
 
 Each command's settings live under `[cmds.<command>]`. For example,
 `[cmds.run]` is selected only by `run`; its environment variables use the
@@ -603,6 +603,9 @@ Each command's settings live under `[cmds.<command>]`. For example,
 top-level commands; unknown names are configuration errors. Settings for
 planned commands are not applied until those command handlers are implemented,
 and settings never leak between sibling commands.
+
+Upgrade notes for these resolution rules are in the
+[0.2.0 migration guide](v0-2-0-migration-guide.md#cargo-theorem-configuration).
 
 ## Working with profiles
 

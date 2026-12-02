@@ -21,7 +21,8 @@
   covering configuration, installation, project work, backend management,
   execution, reports, JSON output, exit classes, and migration.
 - [0.2.0 migration guide](v0-2-0-migration-guide.md) - What the new build
-  defaults change for an existing checkout.
+  defaults and `cargo theorem` configuration rules change for an existing
+  checkout.
 - [OrthoConfig v0.12.0 user's guide](ortho-config/users-guide.md) - Imported
   release guide for the configuration APIs used by `cargo-theorem`.
 - [OrthoConfig v0.12.0 migration guide](ortho-config/v0-12-0-migration-guide.md)
