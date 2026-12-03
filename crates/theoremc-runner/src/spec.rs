@@ -11,6 +11,8 @@ use std::{
     time::Duration,
 };
 
+use crate::protected::ProtectedInputDeclaration;
+
 /// The largest number of bytes one stream may retain.
 ///
 /// Bookend limits are clamped to this ceiling, so a provider cannot ask for a
@@ -161,7 +163,14 @@ impl StreamLimit {
             OverflowPolicy::Fail => (self.bytes, 0),
             OverflowPolicy::Truncate => (0, self.bytes),
             OverflowPolicy::Bookend { head_bytes } => {
-                (head_bytes, self.bytes.saturating_sub(head_bytes))
+                // The reported bound wins over a malformed policy pair, so the
+                // retained bytes can never exceed `bytes`.
+                let head = if head_bytes > self.bytes {
+                    self.bytes
+                } else {
+                    head_bytes
+                };
+                (head, self.bytes - head)
             }
         }
     }
@@ -201,6 +210,8 @@ pub struct CommandSpec {
     pub stderr: StreamLimit,
     /// Total time the child may run.
     pub deadline: Duration,
+    /// Protected inputs this command declares.
+    pub protected_inputs: Vec<ProtectedInputDeclaration>,
 }
 
 impl CommandSpec {
@@ -228,7 +239,33 @@ impl CommandSpec {
             stdout: StreamLimit::fail(16 * 1024 * 1024),
             stderr: StreamLimit::truncate(64 * 1024),
             deadline: Duration::from_secs(30),
+            protected_inputs: Vec::new(),
         }
+    }
+
+    /// Declare one protected input for this command.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use theoremc_runner::{
+    ///     CommandSpec, DeliveryMode, ProtectedInputDeclaration, ProtectedInputName,
+    ///     ProtectedInputRef,
+    /// };
+    ///
+    /// let declaration = ProtectedInputDeclaration::new(
+    ///     ProtectedInputName::new("token"),
+    ///     ProtectedInputRef::new(1),
+    ///     DeliveryMode::Stdin,
+    /// );
+    /// let spec = CommandSpec::new("true", Vec::<String>::new(), "/tmp")
+    ///     .with_protected_input(declaration);
+    /// assert_eq!(spec.protected_inputs.len(), 1);
+    /// ```
+    #[must_use]
+    pub fn with_protected_input(mut self, declaration: ProtectedInputDeclaration) -> Self {
+        self.protected_inputs.push(declaration);
+        self
     }
 
     /// Set the environment variables applied to the child only.

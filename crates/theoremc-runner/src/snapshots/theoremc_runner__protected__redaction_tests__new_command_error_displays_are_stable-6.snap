@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/redaction_tests.rs
+expression: "CommandError::CancelledBeforeStart.to_string()"
+---
+the request was cancelled before it started

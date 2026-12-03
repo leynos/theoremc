@@ -2229,10 +2229,15 @@ dependencies = [
 name = "theoremc-runner"
 version = "0.1.0"
 dependencies = [
+ "camino",
  "cap-std",
+ "googletest",
+ "insta",
  "pretty_assertions",
  "proptest",
  "rstest",
+ "rstest-bdd",
+ "rstest-bdd-macros",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

@@ -23,25 +23,25 @@ use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 use tracing_subscriber::registry;
 use tracing_subscriber::registry::LookupSpan;
 
-use crate::{CommandRunner, CommandSpec, SystemCommandRunner};
+use crate::{CommandRequest, CommandRunner, CommandSpec, SystemCommandRunner};
 
 /// One recorded span's name and fields.
 #[derive(Debug, Clone, Default)]
-struct Recorded {
+pub(crate) struct Recorded {
     id: u64,
-    name: String,
-    fields: BTreeMap<String, String>,
+    pub(crate) name: String,
+    pub(crate) fields: BTreeMap<String, String>,
 }
 
 /// A layer that records every new span.
 #[derive(Clone, Default)]
-struct RecordingLayer {
+pub(crate) struct RecordingLayer {
     spans: Arc<Mutex<Vec<Recorded>>>,
 }
 
 impl RecordingLayer {
     /// Take the recorded spans.
-    fn take(&self) -> Vec<Recorded> {
+    pub(crate) fn take(&self) -> Vec<Recorded> {
         let mut spans = self
             .spans
             .lock()
@@ -156,7 +156,9 @@ fn record(script: &str) -> (Vec<Recorded>, Result<(), String>) {
     let subscriber = registry().with(layer.clone());
     let spec =
         CommandSpec::new("/bin/sh", ["-c", script], "/tmp").with_deadline(Duration::from_secs(5));
-    let result = tracing::subscriber::with_default(subscriber, || SystemCommandRunner.run(&spec));
+    let result = tracing::subscriber::with_default(subscriber, || {
+        SystemCommandRunner.run(&CommandRequest::new(&spec))
+    });
     let outcome = result.map(|_| ()).map_err(|error| error.to_string());
     (layer.take(), outcome)
 }
@@ -197,7 +199,9 @@ fn a_failed_run_records_its_outcome() {
     let layer = RecordingLayer::default();
     let subscriber = registry().with(layer.clone());
     let spec = CommandSpec::new("/nonexistent/theoremc-test-binary", ["--help"], "/tmp");
-    let result = tracing::subscriber::with_default(subscriber, || SystemCommandRunner.run(&spec));
+    let result = tracing::subscriber::with_default(subscriber, || {
+        SystemCommandRunner.run(&CommandRequest::new(&spec))
+    });
     result.expect_err("the program does not exist");
     let spans = layer.take();
     let span = spans

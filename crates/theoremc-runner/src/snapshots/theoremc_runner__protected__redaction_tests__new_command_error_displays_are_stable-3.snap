@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/redaction_tests.rs
+expression: "CommandError::ProtectedInput(BindingFault::Extra { position: 2 }).to_string()"
+---
+protected input at position 2 is not declared

@@ -39,7 +39,39 @@ const MIRROR_CAPTURE: Source = Source {
     )),
 };
 
-const KERNELS: [Kernel; 5] = [
+const MIRROR_CAPTURE_TAIL: Source = Source {
+    label: "verus/capture_accounting/tail.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../verus/capture_accounting/tail.rs"
+    )),
+};
+
+const PRODUCTION_BINDING: Source = Source {
+    label: "crates/theoremc-runner/src/binding_kernel.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/binding_kernel.rs"
+    )),
+};
+
+const MIRROR_BINDING: Source = Source {
+    label: "verus/protected_binding.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../verus/protected_binding.rs"
+    )),
+};
+
+const MIRROR_BINDING_SCAN: Source = Source {
+    label: "verus/protected_binding/scan.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../verus/protected_binding/scan.rs"
+    )),
+};
+
+const KERNELS: [Kernel; 13] = [
     Kernel {
         name: "capture_push",
         production: PRODUCTION_CAPTURE,
@@ -53,17 +85,57 @@ const KERNELS: [Kernel; 5] = [
     Kernel {
         name: "capture_copy_range",
         production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
+        mirror: MIRROR_CAPTURE_TAIL,
     },
     Kernel {
         name: "capture_ordered_tail",
         production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
+        mirror: MIRROR_CAPTURE_TAIL,
     },
     Kernel {
         name: "capture_next_tail_start",
         production: PRODUCTION_CAPTURE,
         mirror: MIRROR_CAPTURE,
+    },
+    Kernel {
+        name: "protected_key_at",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
+    },
+    Kernel {
+        name: "protected_position_of",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
+    },
+    Kernel {
+        name: "protected_find_key",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
+    },
+    Kernel {
+        name: "protected_contains_key",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
+    },
+    Kernel {
+        name: "protected_find_duplicate",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING_SCAN,
+    },
+    Kernel {
+        name: "protected_bind_each",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING,
+    },
+    Kernel {
+        name: "protected_find_extra",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING,
+    },
+    Kernel {
+        name: "protected_bind_keys",
+        production: PRODUCTION_BINDING,
+        mirror: MIRROR_BINDING,
     },
 ];
 
@@ -156,3 +228,4 @@ fn the_normalizer_detects_a_changed_token() {
         "ghost lines must be dropped from the mirror side"
     );
 }
+// weave: run 'weave explain crates/theoremc-runner/tests/verus_mirror.rs' for per-hunk detail, 'weave check' to verify your resolution

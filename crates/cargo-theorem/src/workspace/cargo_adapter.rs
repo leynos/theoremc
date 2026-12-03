@@ -20,7 +20,9 @@ use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use cargo_metadata::MetadataCommand;
 use ortho_config::EnvSource;
-use theoremc_runner::{CommandError, CommandRunner, CommandSpec, ProcessExit, StreamLimit};
+use theoremc_runner::{
+    CommandError, CommandRequest, CommandRunner, CommandSpec, ProcessExit, StreamLimit,
+};
 
 use super::error::{MetadataError, MetadataFailure};
 use super::metadata::snapshot_from_metadata;
@@ -107,12 +109,14 @@ impl CargoProgram {
 /// ```
 /// use cargo_theorem::workspace::{CargoMetadataSource, CargoProgram};
 /// use ortho_config::MapEnv;
-/// use theoremc_runner::{CommandError, CommandOutput, CommandRunner, CommandSpec};
+/// use theoremc_runner::{CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec};
 ///
 /// struct Unused;
 /// impl CommandRunner for Unused {
-///     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
-///         Err(CommandError::TimedOut { deadline: spec.deadline })
+///     fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError> {
+///         Err(CommandError::TimedOut {
+///             deadline: request.spec().deadline,
+///         })
 ///     }
 /// }
 ///
@@ -136,11 +140,13 @@ impl<R: CommandRunner> CargoMetadataSource<R> {
     /// ```
     /// # use cargo_theorem::workspace::{CargoMetadataSource, CargoProgram};
     /// # use ortho_config::MapEnv;
-    /// # use theoremc_runner::{CommandError, CommandOutput, CommandRunner, CommandSpec};
+    /// # use theoremc_runner::{CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec};
     /// # struct Unused;
     /// # impl CommandRunner for Unused {
-    /// #     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
-    /// #         Err(CommandError::TimedOut { deadline: spec.deadline })
+    /// #     fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError> {
+    /// #         Err(CommandError::TimedOut {
+    /// #             deadline: request.spec().deadline,
+    /// #         })
     /// #     }
     /// # }
     /// let source = CargoMetadataSource::new(Unused, CargoProgram::from_env(&MapEnv::new()));
@@ -158,11 +164,13 @@ impl<R: CommandRunner> CargoMetadataSource<R> {
     /// ```
     /// # use cargo_theorem::workspace::{CargoMetadataSource, CargoProgram};
     /// # use ortho_config::MapEnv;
-    /// # use theoremc_runner::{CommandError, CommandOutput, CommandRunner, CommandSpec};
+    /// # use theoremc_runner::{CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec};
     /// # struct Unused;
     /// # impl CommandRunner for Unused {
-    /// #     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
-    /// #         Err(CommandError::TimedOut { deadline: spec.deadline })
+    /// #     fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError> {
+    /// #         Err(CommandError::TimedOut {
+    /// #             deadline: request.spec().deadline,
+    /// #         })
     /// #     }
     /// # }
     /// let source = CargoMetadataSource::new(Unused, CargoProgram::from_env(&MapEnv::new()));
@@ -186,11 +194,13 @@ impl<R: CommandRunner> CargoMetadataSource<R> {
     /// # use cargo_theorem::workspace::{CargoMetadataSource, CargoProgram, ManifestAnchor, MetadataError};
     /// # use camino::Utf8PathBuf;
     /// # use ortho_config::MapEnv;
-    /// # use theoremc_runner::{CommandError, CommandOutput, CommandRunner, CommandSpec};
+    /// # use theoremc_runner::{CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec};
     /// # struct Fails;
     /// # impl CommandRunner for Fails {
-    /// #     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
-    /// #         Err(CommandError::TimedOut { deadline: spec.deadline })
+    /// #     fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError> {
+    /// #         Err(CommandError::TimedOut {
+    /// #             deadline: request.spec().deadline,
+    /// #         })
     /// #     }
     /// # }
     /// let source = CargoMetadataSource::new(Fails, CargoProgram::from_env(&MapEnv::new()));
@@ -205,7 +215,7 @@ impl<R: CommandRunner> CargoMetadataSource<R> {
         let spec = metadata_command(anchor, manifest.as_deref(), &self.program);
         let output = self
             .runner
-            .run(&spec)
+            .run(&CommandRequest::new(&spec))
             .map_err(|error| self.map_command_error(error))?;
         check_exit(&output, manifest.as_deref())?;
         let document = std::str::from_utf8(&output.stdout.bytes).map_err(|_| {

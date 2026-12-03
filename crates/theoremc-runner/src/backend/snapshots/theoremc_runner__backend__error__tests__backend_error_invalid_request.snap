@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/backend/error_tests.rs
+expression: "BackendError::InvalidRequest\n{ reason: InvalidRequestReason::RelativeProgram, }.to_string()"
+---
+the backend request is invalid: RelativeProgram

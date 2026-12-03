@@ -1,0 +1,5 @@
+---
+source: crates/theoremc-runner/src/redaction_tests.rs
+expression: "CommandError::ProtectedInput(BindingFault::DuplicateDeclared\n{ name: ProtectedInputName::new(\"token\"), }).to_string()"
+---
+protected input 'token' is declared more than once

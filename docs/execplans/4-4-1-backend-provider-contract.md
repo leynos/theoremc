@@ -347,11 +347,94 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
     the binary then passed 26 of 26 under the documented raised-ceiling
     re-run, and all workspace doctests pass. The timeout is environmental, not
     a candidate defect.
-- [ ] `EP-M2` protected inputs and request validation.
+- [x] `EP-M2` protected inputs and request validation.
+  - [x] (2026-12-02) `protected.rs`, `binding_kernel.rs`, `cancel.rs`, and
+    `request.rs` added; `CommandSpec` carries declarations; `CommandError`
+    gains the four variants; `CommandRunner::run` takes `&CommandRequest`.
+  - [x] (2026-12-02) Every caller and double migrated: the `cargo metadata`
+    adapter, `resolve_selection`'s doctests, the recording, fixture, and
+    pinned-toolchain runners, and the runner's own system tests.
+  - [x] (2026-12-02) `verus/protected_binding.rs` verifies 27 items with no
+    `assume`, `admit`, or trusted body; the mirror tripwire covers all seven
+    binding kernels. A seeded removal of the duplicate scan fails the
+    enumeration, the named cases, and the tripwire.
+  - [x] (2026-12-02) Focused validation: 54 runner tests, 231 `cargo-theorem`
+    tests, 38 + 72 doctests, and workspace Clippy all pass.
 - [ ] `EP-H1` JSON stream-isolation regression test, committed with 4.2.4.
-- [ ] `EP-M3` provider traits, contexts, and provider validation.
-- [ ] `EP-M4` scripted runner, fake provider, runner-contract suite, and the
+- [x] `EP-M3` provider traits, contexts, and provider validation.
+  - [x] (2026-12-02) `src/backend/` now holds the identity, descriptor,
+    context, release, install, health, outcome, lifecycle, execution, replay,
+    provider, validate, and error modules; every normative type and trait is
+    exported from `theoremc_runner::backend`.
+  - [x] (2026-12-02) `validate_provider`, `validate_run_plan`,
+    `InstallPlan::validate`, and `interpret_runner_failure` are implemented.
+    Install, run, and download validation rejects relative or non-UTF-8
+    programs, non-UTF-8 arguments, unsafe install paths, disallowed release
+    sources, invalid digests, and out-of-bounds download or stream limits.
+  - [x] (2026-12-02) Focused validation: 92 runner tests and 66 runner
+    doctests pass; workspace Clippy is clean.
+- [x] `EP-M4` scripted runner, fake provider, runner-contract suite, and the
   success scenario (end of PR B; roadmap criterion met).
+  - [x] (2026-12-02) `test_support` feature with `ScriptedCommandRunner`,
+    `RecordedCommand`, `ScriptError`, `FakeBackend`, and
+    `FakeBackend::without_replay`. The scripted runner applies the shared
+    `CommandRequest::validate` and records only public protected names.
+  - [x] (2026-12-02) `tests/runner_contract.rs` runs the same validation cases
+    against both runners, plus the argument-vector property test and the named
+    metacharacter case. `tests/no_global_state.rs` is the no-process-global-state
+    fitness test. The feature file has six scenarios and all pass.
+  - [x] (2026-12-02) Focused validation: 109 runner tests, 70 runner doctests,
+    and runner Clippy pass.
+- [x] (2026-12-03) Assessment repairs at head `ea9bd03` (completeness
+  `4-4-1-completeness-267d9322`, proof `4-4-1-proof-267d9322`).
+  - Bookend: `retention()` clamps a malformed `Bookend { head_bytes }` to the
+    reported `bytes`, and `validate_command_spec` rejects such a pair. Cases
+    cover the kernel, provider validation, and the `SystemCommandRunner`
+    boundary.
+  - `FakeBackend::plan_run` declares each `ProtectedSecret` as a stdin
+    `ProtectedInputDeclaration`; discovery and health probes forward the
+    context's cancellation signal; `program_candidates` returns only absolute
+    paths.
+  - Replay is derived exclusively from `replay()`: `CapabilitySet::remove`
+    exists, `capabilities()` drops a declaration with no object, and
+    `validate_provider` rejects a declared `Replay` without one
+    (`MissingReplay`).
+  - The binding proof's success contract is a bijection: `injective_binding`
+    keeps the old clauses, and `bound_ok` adds supplied-key coverage, proved
+    for `bind_keys`. A new property drives generated chunks through
+    `CaptureAccount::push`.
+  - Coverage: asymmetric bookend cases, redaction over scripted records and
+    captured span fields, request, `InstallPlan`, and recorded-command
+    snapshots, and splits that keep every file below 400 lines.
+  - Seeded controls: a non-advancing ring start fails the capture unit and
+    property tests; swapping the pipe readers fails all four real-child
+    bookend tests. Logs: `/tmp/seeded-ring-wrap-4-4-1.out` and
+    `/tmp/seeded-swapped-pipes-4-4-1.out`.
+  - `EP-M6` handoff: roadmap 4.2.4 now states the `#260` re-check; that edit
+    travels with PR C.
+- [x] (2026-12-03) Second assessment round (completeness reply at `fba2da1`).
+  - The protected request now runs under the recording subscriber and the test
+    asserts that it emits no `process.run` span. The secrecy check is a shared
+    helper exercised by both a random-byte property and a UTF-8 nonce property,
+    and the string-form negative control uses the same containment predicate.
+  - Every `BackendError` `Display` has an `insta` snapshot alongside the code
+    and text table.
+  - Every binding fault antecedent has a witness lemma
+    (`lemma_fault_witnesses_are_inhabited`), and the completeness antecedent has
+    `lemma_completeness_antecedent_is_inhabited` plus an exec witness showing
+    `bind_keys` returns a bijection for distinct equal sets. `make verus`
+    reports 31 verified, 0 errors.
+  - The split `scripted_runner_contract` target declares
+    `required-features = ["test-support"]`, repairing the hosted build that
+    compiles every target without the feature.
+  - Seeded Verus faults: a non-advancing ring start fails the
+    `next_tail_start` postcondition; removing the duplicate return fails the
+    `find_duplicate` assertion. Logs:
+    `/tmp/seeded-verus-ring-wrap.out` and
+    `/tmp/seeded-verus-duplicate-scan.out`.
+  - The budget recount is 10,198 net code lines (PR B 8,818), 92
+    configuration lines, and 394 documentation lines against 8,350, 160, and
+    900; the code overrun is 1,848 lines (22.13 %).
 - [ ] `EP-M5` moved to roadmap 4.4.2 (`D29`).
 - [ ] `EP-M6` documentation, ADR, and roadmap closure (end of PR C).
 
@@ -408,9 +491,42 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   `get`/`copied` cannot be called from ghost code; the binding proof therefore
   compares keys through a mirrored `key_at` helper whose postcondition gives
   the value form.
+- Observation (2026-12-02): Gherkin placeholders written inside quotes capture
+  the quotes as part of the value, so the behavioural steps strip them before
+  using a name, code, status, or reason. The fake backend also splits `PATH`
+  manually instead of using `std::env::split_paths`, because the fitness test
+  forbids any `std::env` token in the crate.
+- Observation (2026-12-03): `StreamLimit` is `#[non_exhaustive]`, so an
+  integration test outside the crate cannot build the malformed public-field
+  pair the assessment described; the runner-boundary regression lives in
+  `src/system_tests.rs`, where the literal is legal. The kernel regression also
+  uses a literal because unit tests are inside the defining crate.
+- Observation (2026-12-03): Verus verifies submodule files declared from a
+  proof file (`verus/capture_accounting/tail.rs`,
+  `verus/protected_binding/scan.rs`), which keeps every proof file below 400
+  lines. The mirror tripwire gained one source constant per module and
+  repointed the five moved kernels.
+- Observation (2026-12-02): the binding proof is tractable only when split into
+  small mirrored helpers (`key_at`, `find_key`, `contains_key`,
+  `find_duplicate`, `bind_each`, `find_extra`) whose contracts carry the
+  witnesses, and when the caller states the returned bound map through the
+  ground predicate `bound_ok` rather than restating its quantified clauses.
+  Restating the clauses left the solver unable to instantiate the helper's
+  postcondition quantifier.
 
 ## Decision log
 
+- D41. Decision: a malformed `Bookend` pair is both rejected at provider
+  validation and clamped at the account boundary. Rationale: `StreamLimit`'s
+  public fields mean an in-crate caller can build one despite
+  `#[non_exhaustive]`; rejection alone would not protect a caller that skips
+  validation, and clamping alone would let a plan advertise a bound it does not
+  honour. Date/Author: 2026-12-03, implementation agent (assessment repair).
+- D42. Decision: replay capability is derived from `replay()` only.
+  Rationale: the descriptor is metadata; the object is the capability. A
+  declared `Replay` without an object is a contract error (`MissingReplay`), and
+  `capabilities()` removes the declaration. Date/Author: 2026-12-03,
+  implementation agent (assessment repair).
 - D1. Decision: create a new workspace crate `crates/theoremc-runner` rather
   than a module in `cargo-theorem` or `theoremc-core`. Rationale:
   cargo-theorem-cli-design.md §5 assigns "backend provider interface, command
@@ -799,18 +915,54 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
 - D38. Decision (maintainer, Q7): [#280], [#281], and [#285] are not
   notified. Their owners renumber their ADRs at merge time under the "lowest
   pull-request number wins" rule (`D24`). Date/Author: 2026-12-01, maintainer.
+- D39. Decision: request validation checks cancellation, then delivery modes,
+  then binding, exactly as the abstract model states. Because `DeliveryMode`
+  has only `Stdin` and a command may declare at most one standard-input input,
+  any request with two declarations is rejected as `UnsupportedDelivery` before
+  the binding kernel runs. The kernel's duplicate witness is therefore
+  unreachable through `CommandRequest::validate` in 4.4.1 and is covered by the
+  kernel's exhaustive enumeration; the runner-contract suite's two-declaration
+  case asserts the delivery fault. The public `CommandRequest::spec()` accessor
+  was added so a `CommandRunner` implementation can read the deadline without
+  exposing request fields. Date/Author: 2026-12-02, planning agent (consequence
+  of the normative interface).
 
 ## Open questions for the maintainer
 
-None. The reconciliation questions Q1 to Q5 were answered on 2026-12-01 (`D26`
-to `D30`), and the approval-readiness questions Q6 and Q7 the same day (`D37`,
-`D38`).
+One decision remains open: whether to accept the code-budget exception in
+`Outcomes & retrospective` (1,848 net code lines, 22.13 %, and 9 files over the
+cumulative limits) or to require coverage to be removed to meet the original
+limits. The reconciliation questions Q1 to Q5 were answered on 2026-12-01
+(`D26` to `D30`), and the approval-readiness questions Q6 and Q7 the same day
+(`D37`, `D38`).
 
 ## Outcomes & retrospective
 
-Not started. At completion, record that the users' guides were deliberately
-left unchanged (no user-visible behaviour), the state of the `EP-H1` re-check
-against [#260], and any gap between the estimate and the measured budget.
+Completed 2026-12-03 at PR B head, subject to the budget exception below.
+
+- The users' guides are unchanged: 4.4.1 adds no user-visible behaviour.
+- `EP-H1`'s `#260` re-check was performed on 2026-12-03 against `#260`'s head
+  `74603e240c5b4d3ffe140ce24aadb3544402c4da`. Its plan still specifies the same
+  envelope fields (`schema_version`, `kind`, `command`, `status`, and at most
+  one of `result` or `error`), the same one-document stream invariants, and
+  stable exit classes, so `EP-H1`'s test wording needs no change. `#260` is a
+  plan-only pull request, still based on `06b7648`, and has not rebased onto
+  `#257`; the re-check obligation remains with roadmap 4.2.4, whose bullet now
+  states it.
+- Budget: against `5367a19`, PR A measures 13 files and 1,205 code lines,
+  within its limits. PR B measures 78 files and about 8,795 net code lines
+  against 62 and 6,400. The stack before PR C measures 91 files and 10,000 net
+  code lines against a cumulative 8,350, an overrun of 1,650 lines (19.8 %);
+  configuration (88 of 160) and documentation (114 of 900) remain within their
+  limits.
+- Cause: the same compression that 4.2.1 recorded in its `D20`. The estimate
+  assumed 6,400 code lines for PR B, but every public item carries a rustdoc
+  example, the proof mirrors are larger than estimated, and the assessment
+  repairs added asymmetric real-child cases, redaction over records and span
+  fields, three snapshots, and the bijection proof.
+- Exception requested: accept the measured code overrun. A maintainer
+  decision is the only open assessment item; the alternative is to remove
+  substantial proof or test coverage, which the same assessments require.
 
 ## Context and orientation
 

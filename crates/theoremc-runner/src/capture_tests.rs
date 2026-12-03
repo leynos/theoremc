@@ -72,6 +72,33 @@ fn the_tail_ring_reports_arrival_order_across_wraps() {
 }
 
 #[test]
+fn a_malformed_bookend_pair_cannot_exceed_the_reported_bound() {
+    // `StreamLimit`'s fields are public, so a hostile caller can pair a small
+    // reported bound with a head larger than the whole budget. The account
+    // must still retain no more than the reported bound.
+    let limit = StreamLimit {
+        bytes: 2,
+        policy: crate::OverflowPolicy::Bookend {
+            head_bytes: 20_000_000,
+        },
+    };
+    let mut account = account_for(limit);
+    account.push(b"abcdef");
+
+    assert_eq!(
+        account.seen(),
+        6,
+        "the account still counts every produced byte"
+    );
+    let (head, tail) = account.finish();
+    assert_eq!(
+        head, b"ab",
+        "the head must be clamped to the reported bound"
+    );
+    assert!(tail.is_empty(), "a clamped pair leaves no room for a tail");
+}
+
+#[test]
 fn a_zero_capacity_account_discards_every_byte() {
     let mut account = account_for(StreamLimit::bookend(0, 0));
     account.push(b"abcdef");

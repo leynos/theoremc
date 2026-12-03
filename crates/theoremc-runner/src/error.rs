@@ -6,6 +6,8 @@
 
 use std::{path::PathBuf, time::Duration};
 
+use crate::{binding_kernel::BindingFault, protected::ProtectedInputName};
+
 /// Why a run could not produce a [`CommandOutput`](crate::CommandOutput).
 ///
 /// Every variant either proves that the child, if one was created, has been
@@ -68,6 +70,24 @@ pub enum CommandError {
         #[source]
         source: std::io::Error,
     },
+    /// The request's protected declarations and channel did not bind.
+    #[error("{0}")]
+    ProtectedInput(BindingFault),
+    /// The request asks for a delivery mode no runner supports.
+    #[error("protected input '{name}' requests an unsupported delivery mode")]
+    UnsupportedDelivery {
+        /// The declaration's public name.
+        name: ProtectedInputName,
+    },
+    /// The production runner cannot yet deliver a protected input.
+    #[error("the production runner cannot deliver protected input '{name}' yet")]
+    ProtectedDeliveryUnavailable {
+        /// The declaration's public name.
+        name: ProtectedInputName,
+    },
+    /// The request's cancellation signal was already raised.
+    #[error("the request was cancelled before it started")]
+    CancelledBeforeStart,
 }
 
 impl CommandError {
@@ -95,6 +115,10 @@ impl CommandError {
             Self::StreamsHeldOpen { .. } => "streams_held_open",
             Self::Io { .. } => "io",
             Self::Cleanup { .. } => "cleanup",
+            Self::ProtectedInput(_) => "protected_input",
+            Self::UnsupportedDelivery { .. } => "unsupported_delivery",
+            Self::ProtectedDeliveryUnavailable { .. } => "protected_delivery_unavailable",
+            Self::CancelledBeforeStart => "cancelled_before_start",
         }
     }
 }

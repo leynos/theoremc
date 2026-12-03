@@ -1,0 +1,66 @@
+---
+source: crates/theoremc-runner/src/test_support/fake_backend_tests.rs
+expression: runner.recorded()
+---
+[
+    RecordedCommand {
+        spec: CommandSpec {
+            program: "/opt/fake/bin/fake",
+            argv: [
+                "--version",
+            ],
+            current_dir: "/opt/fake",
+            env: [
+                (
+                    "FAKE_HOME",
+                    "/opt/fake",
+                ),
+                (
+                    "FAKE_MODE",
+                    "discover",
+                ),
+            ],
+            stdout: StreamLimit {
+                bytes: 16777216,
+                policy: Fail,
+            },
+            stderr: StreamLimit {
+                bytes: 65536,
+                policy: Truncate,
+            },
+            deadline: 30s,
+            protected_inputs: [],
+        },
+        protected_inputs: [],
+    },
+    RecordedCommand {
+        spec: CommandSpec {
+            program: "/opt/fake/bin/fake",
+            argv: [
+                "--version",
+            ],
+            current_dir: "/opt/fake",
+            env: [
+                (
+                    "FAKE_HOME",
+                    "/opt/fake",
+                ),
+                (
+                    "FAKE_MODE",
+                    "check",
+                ),
+            ],
+            stdout: StreamLimit {
+                bytes: 16777216,
+                policy: Fail,
+            },
+            stderr: StreamLimit {
+                bytes: 65536,
+                policy: Truncate,
+            },
+            deadline: 30s,
+            protected_inputs: [],
+        },
+        protected_inputs: [],
+    },
+]
