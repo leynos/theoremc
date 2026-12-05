@@ -534,8 +534,11 @@ with options supported by cargo-nextest, and use `DOCTEST_FLAGS` for doctest
 scope.
 
 CI runs `make check-fmt`, the markdownlint-cli2 action, `make spelling`,
-`make lint`, `make typecheck`, and `make test`. A separate coverage measurement
-step precedes `make test` and installs `cargo-nextest`.
+`make lint`, `make typecheck`, and `make test` in the `build-test` job, and
+measures coverage in a separate `coverage` job. The jobs run independently, so
+each nextest run has its own 360-minute job limit; both install the same pinned
+`cargo-nextest`, which `make test` needs and the coverage action would
+otherwise provide.
 
 Capture long command output through `tee` with `set -o pipefail` to avoid
 losing truncated results:
