@@ -30,6 +30,8 @@ unicode-ident = "1.0.27"
 
 [dev-dependencies]
 anyhow = "1.0.100"
+fluent-bundle = "0.16.0"
+fluent-syntax = "0.12.0"
 googletest = "0.14.3"
 insta = { version = "1", features = ["json"] }
 pretty_assertions = "1.4.1"

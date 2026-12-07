@@ -316,6 +316,8 @@ dependencies = [
  "cargo-orthohelp",
  "cargo_metadata 0.23.1",
  "clap",
+ "fluent-bundle",
+ "fluent-syntax",
  "googletest",
  "insta",
  "ortho_config",

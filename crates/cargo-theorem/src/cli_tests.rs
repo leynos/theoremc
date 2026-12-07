@@ -192,3 +192,6 @@ fn context_loads_only_an_explicit_configuration_file() -> Result<()> {
 
 #[path = "cli_tests/runner.rs"]
 mod runner;
+
+#[path = "cli_tests/catalogues.rs"]
+mod catalogues;
