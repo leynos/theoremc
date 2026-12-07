@@ -879,11 +879,12 @@ help use the verbal noun at the end of the phrase, as in `… kiírása` and
 
 **Loan words and script.** Hungarian would normally attach a case ending to a
 name, but the catalogue keeps every frozen name unchanged and uses a
-postposition or a possessive phrase instead, as in `Cargo számára` and
-`theoremc parancsgyökere`. A reviewer may prefer a more idiomatic construction.
-`emodzsi` is the nativized spelling. The definite article varies (`a` or `az`)
-with the sound of the next word, so a sentence never places an article directly
-before a placeable. Option values are joined with `vagy`.
+postposition, a possessive phrase, or a hyphenated compound instead, as in
+`Cargo számára`, `theoremc parancsgyökere`, and `Cargo-natív`. A reviewer may
+prefer a more idiomatic construction. `emodzsi` is the nativized spelling. The
+definite article varies (`a` or `az`) with the sound of the next word, so a
+sentence never places an article directly before a placeable. Option values are
+joined with `vagy`.
 
 **Hazards.** `tétel` is the mathematical word for a theorem and also means an
 item or entry; `teoréma` is allowed where that reading would mislead.

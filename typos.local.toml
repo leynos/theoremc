@@ -71,6 +71,12 @@ ignore = [
   '`d06ba1e`',
 ]
 
+# The bundled fallback snapshot used by the offline policy test masks every
+# inline code span, which the live authority does not. Withdraw that pattern so
+# the fallback gate checks backticked literals and misspellings too, as the live
+# gate does. This strengthens the fallback rather than granting an exception.
+remove = ['`[^`\n]+`']
+
 # Translated terms and deliberately non-Oxford examples are quoted as literals
 # in docs/localization-glossary.md. Each pattern names the exact backticked
 # form, and the builder confines these expressions to Markdown files, so the

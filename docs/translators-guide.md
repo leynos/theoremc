@@ -253,10 +253,11 @@ Run every command from the repository root.
    every literal in backticks.
 4. Add the tag to `EXPECTED_LOCALE_TAGS` in
    `crates/cargo-theorem/src/cli_tests/catalogues.rs`, in tag order. If the
-   locale is written right to left, add it to `RIGHT_TO_LEFT_TAGS` in the same
-   file. If it is an English variant other than `en-GB`, also add it to
-   `ENGLISH_TAGS` and add a case to
-   `english_catalogues_agree_with_the_compiled_help` for its spelling
+   locale is written right to left, add it to `RIGHT_TO_LEFT_TAGS` and add a
+   matching script arm to `is_letter_of_locale_script` in the same file;
+   without the arm the right-to-left test rejects every value. If it is an
+   English variant other than `en-GB`, also add it to `ENGLISH_TAGS` and add a
+   case to `english_catalogues_agree_with_the_compiled_help` for its spelling
    convention; otherwise a valid English catalogue fails the copy check.
 5. Unless the locale is `en-GB`, add the catalogue's exact path to the
    `[files] exclude` list in `typos.local.toml`, so `make spelling` does not
@@ -275,12 +276,13 @@ differ.
 When the source catalogue gains, loses, or rewords a message, change every
 catalogue in the same commit. The key-parity test catches a key or variable
 change, but it cannot detect a reworded value, so rewording also needs a manual
-review of every translation. Reword the matching Rust comment in the command
-definitions in the same commit, so the compiled help and the English catalogues
-stay aligned; `english_catalogues_agree_with_the_compiled_help` fails
-otherwise. When a glossary term changes, search the locale's catalogue for the
-old form and update each use; the glossary's maintenance section describes the
-approval.
+review of every translation. When a command summary or option help is reworded,
+reword the matching Rust comment in the command definitions in the same commit,
+so the compiled help and the English catalogues stay aligned;
+`english_catalogues_agree_with_the_compiled_help` fails otherwise. Parser-error
+messages have no command comment and need no such change. When a glossary term
+changes, search the locale's catalogue for the old form and update each use;
+the glossary's maintenance section describes the approval.
 
 Do not register a locale twice, and do not edit `en-US` to make a translation
 easier.

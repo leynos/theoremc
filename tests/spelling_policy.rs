@@ -12,9 +12,10 @@
 //! the same prose at its root, so the patterns are still exercised.
 //!
 //! The pinned builder's bundled offline snapshot masks every inline code span,
-//! which the live shared authority no longer does. The fixture overlay
-//! withdraws that one shared pattern so the backticked literals are genuinely
-//! checked against this repository's patterns, as `make spelling` checks them.
+//! which the live shared authority no longer does. The production overlay
+//! withdraws that one shared pattern, so this test exercises the fallback gate
+//! with the unmodified overlay and checks the same backticked literals as
+//! `make spelling`.
 //!
 //! The test runs the same pinned command as `make spelling`, so it needs `uv`
 //! and the builder package. `make spelling` fetches the package into the
@@ -41,13 +42,6 @@ const FIXTURE_PROSE: &str = include_str!("fixtures/spelling/prose.txt");
 /// two in ordinary prose. A blanket inline-code mask would hide the first; a
 /// mask that grew wide enough to cover its line would hide the others.
 const INTRODUCED_TYPOS: &str = include_str!("fixtures/spelling/introduced-typo.txt");
-
-/// Withdraws the bundled snapshot's blanket inline-code mask in the fixture.
-///
-/// The live shared authority checks inline code, so the overlay's backticked
-/// patterns are exercised by `make spelling`. The bundled snapshot still masks
-/// every inline code span, which would hide those patterns from this test.
-const FIXTURE_REMOVE: &str = r"remove = ['`[^`\n]+`']";
 
 /// Returns the package root, which holds the Makefile and the pinned builder.
 fn repository_root() -> &'static Path {
@@ -84,16 +78,9 @@ fn stage_fixture(prose: &str) -> Result<tempfile::TempDir, String> {
         .map_err(|error| format!("open repository: {error}"))?;
     let fixture = Dir::open_ambient_dir(directory.path(), ambient_authority())
         .map_err(|error| format!("open temp dir: {error}"))?;
-    let overlay = repository
-        .read_to_string("typos.local.toml")
-        .map_err(|error| format!("read overlay: {error}"))?;
-    let fixture_overlay = overlay.replacen("[files]", &format!("{FIXTURE_REMOVE}\n\n[files]"), 1);
-    if fixture_overlay == overlay {
-        return Err("typos.local.toml must define a [files] table".to_owned());
-    }
-    fixture
-        .write("typos.local.toml", fixture_overlay)
-        .map_err(|error| format!("write overlay: {error}"))?;
+    repository
+        .copy("typos.local.toml", &fixture, "typos.local.toml")
+        .map_err(|error| format!("copy overlay: {error}"))?;
     fixture
         .write("prose.md", prose)
         .map_err(|error| format!("write prose: {error}"))?;

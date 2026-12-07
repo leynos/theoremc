@@ -91,6 +91,7 @@ fn is_letter_of_locale_script(tag: &str, character: char) -> bool {
             character,
             '\u{0600}'..='\u{06FF}'
                 | '\u{0750}'..='\u{077F}'
+                | '\u{08A0}'..='\u{08FF}'
                 | '\u{FB50}'..='\u{FDFF}'
                 | '\u{FE70}'..='\u{FEFF}'
         ),

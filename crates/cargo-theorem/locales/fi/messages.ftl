@@ -7,7 +7,7 @@
 
 # Command summaries.
 cargo-theorem-about = Ulompi kääre, joka noudattaa Cargo-nimisen työkalun käytäntöä ulkoisten alikomentojen argumenteille
-cargo-theorem-theorem-about = theoremc-komentojuuri, joka on tarkoitettu Cargo-työkalulle
+cargo-theorem-theorem-about = Cargo-natiivinen theoremc-komentojuuri
 cargo-theorem-theorem-context-about = Tulosta tiivis, versioitu komentokonteksti agenteille
 
 # Help for the options that every command accepts.
