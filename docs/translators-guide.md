@@ -336,10 +336,13 @@ make markdownlint
 make spelling
 ```
 
-`make spelling` scans the catalogues with the en-GB-oxendict dictionary. It
-reports only words on its correction list, so text in other languages normally
-passes. When a correctly spelled foreign word is reported, add a narrow pattern
-to `typos.local.toml`; never edit the generated `typos.toml`.
+`make spelling` scans the `en-GB` catalogue with the en-GB-oxendict dictionary.
+The other catalogues are excluded by explicit paths in `typos.local.toml`,
+because foreign text and the source's United States spelling would otherwise be
+corrected as English; the catalogue tests still check all 35 locales. The
+glossary quotes translated terms and non-Oxford examples as backticked
+literals, and Markdown-only patterns mask those exact literals. Add a narrow
+pattern for any other foreign word; never edit the generated `typos.toml`.
 
 Known gaps, none of which is repaired by this guide:
 

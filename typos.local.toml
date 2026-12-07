@@ -2,9 +2,11 @@
 #
 # The shared en-GB-oxendict dictionary is authoritative. This overlay carries
 # only terms and identifiers that the policy cannot correct: the `mold` linker
-# name, environment variables, a GitHub event keyword, and a quoted commit
-# hash. Every entry is a narrow pattern that masks one collocation, so ordinary
-# prose remains checked. Bare accepted words are deliberately absent.
+# name, environment variables, a GitHub event keyword, a quoted commit hash,
+# the fixed Fluent identifier that contains `color`, and the translated
+# literals quoted in the localization glossary. Every entry is a narrow pattern
+# that masks one collocation, so ordinary prose remains checked. Bare accepted
+# words are deliberately absent.
 
 schema = 1
 
@@ -59,10 +61,51 @@ ignore = [
   '\.color\b',
   '"color"',
   '\bTHEOREMC_COLOR\b',
+  # The fixed Fluent identifier for the --color help message. The API spelling
+  # stays `color` in the identifier, which must not be renamed, so masking the
+  # exact identifier leaves the help text on the same line checked.
+  '\bcargo-theorem-theorem-args-color-help\b',
   # `labeled` is a GitHub event keyword; the API spelling is fixed.
   'types: \[opened, reopened, synchronize, labeled, ready_for_review\]',
   # A commit hash quoted in a historical execplan; the hash is not prose.
   '`d06ba1e`',
+]
+
+# Translated terms and deliberately non-Oxford examples are quoted as literals
+# in docs/localization-glossary.md. Each pattern names the exact backticked
+# form, and the builder confines these expressions to Markdown files, so the
+# catalogue sources and the prose around a quoted literal remain checked.
+markdown_only = [
+  # Deliberate non-Oxford examples in the en-GB terminology table.
+  '`color`',
+  '`catalog`',
+  # German register and vocabulary examples.
+  '`Sie`',
+  '`oder`',
+  '`Lokal`',
+  # French terms.
+  '`moteur de rendu`',
+  '`enveloppe`',
+  # Scottish Gaelic terms.
+  '`Tha fo-àithne a dhìth`',
+  '`fo-àithne`',
+  # Indonesian terms.
+  '`Argumen tidak dikenal`',
+  '`argumen`',
+  '`lokal`',
+  # Norwegian Bokmål terms.
+  '`teorem`',
+  '`lokale`',
+  '`utdata som kan leses av mennesker`',
+  # Romanian terms.
+  '`profil de configurare`',
+  '`fișier de configurare`',
+  # Swedish terms. `teorem` and `lokal` are shared with the entries above.
+  '`utdata som kan läsas av människor`',
+  # Turkish terms. `teorem` is shared with the entry above.
+  '`siz`',
+  "`Cargo'nun`",
+  "`theoremc'nin`",
 ]
 
 [files]
@@ -71,4 +114,47 @@ ignore = [
 # directory. The test copies the prose into a temporary repository under
 # `prose.md`, which the exclusion does not match, so every pattern above is
 # still exercised.
-exclude = ["tests/fixtures/spelling/"]
+#
+# The catalogue entries name every locale except en-GB by path. Their text is
+# either a language other than English or, for en-US, the source's United
+# States spelling; either would be corrected as English by this gate. The
+# catalogue tests still load and check every locale, so this exclusion affects
+# only the spelling and phrase scans. Explicit paths avoid a broad exclusion
+# whose negation the builder would reorder.
+exclude = [
+  "tests/fixtures/spelling/",
+  "crates/cargo-theorem/locales/ar/messages.ftl",
+  "crates/cargo-theorem/locales/cs/messages.ftl",
+  "crates/cargo-theorem/locales/cy/messages.ftl",
+  "crates/cargo-theorem/locales/da/messages.ftl",
+  "crates/cargo-theorem/locales/de/messages.ftl",
+  "crates/cargo-theorem/locales/el/messages.ftl",
+  "crates/cargo-theorem/locales/en-US/messages.ftl",
+  "crates/cargo-theorem/locales/es-419/messages.ftl",
+  "crates/cargo-theorem/locales/es-ES/messages.ftl",
+  "crates/cargo-theorem/locales/fa/messages.ftl",
+  "crates/cargo-theorem/locales/fi/messages.ftl",
+  "crates/cargo-theorem/locales/fr/messages.ftl",
+  "crates/cargo-theorem/locales/gd/messages.ftl",
+  "crates/cargo-theorem/locales/he/messages.ftl",
+  "crates/cargo-theorem/locales/hi/messages.ftl",
+  "crates/cargo-theorem/locales/hu/messages.ftl",
+  "crates/cargo-theorem/locales/id/messages.ftl",
+  "crates/cargo-theorem/locales/it/messages.ftl",
+  "crates/cargo-theorem/locales/ja/messages.ftl",
+  "crates/cargo-theorem/locales/ko/messages.ftl",
+  "crates/cargo-theorem/locales/nb/messages.ftl",
+  "crates/cargo-theorem/locales/nl/messages.ftl",
+  "crates/cargo-theorem/locales/pl/messages.ftl",
+  "crates/cargo-theorem/locales/pt-BR/messages.ftl",
+  "crates/cargo-theorem/locales/pt-PT/messages.ftl",
+  "crates/cargo-theorem/locales/ro/messages.ftl",
+  "crates/cargo-theorem/locales/ru/messages.ftl",
+  "crates/cargo-theorem/locales/sv/messages.ftl",
+  "crates/cargo-theorem/locales/th/messages.ftl",
+  "crates/cargo-theorem/locales/tr/messages.ftl",
+  "crates/cargo-theorem/locales/uk/messages.ftl",
+  "crates/cargo-theorem/locales/vi/messages.ftl",
+  "crates/cargo-theorem/locales/zh-Hans/messages.ftl",
+  "crates/cargo-theorem/locales/zh-Hant/messages.ftl",
+]

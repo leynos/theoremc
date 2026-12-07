@@ -16,3 +16,13 @@ Reaches mold alone; mold never reaches; mold reaches; mold would reach; mold bey
 mold, which ships for Linux. Set mold the default.
 That is mold. The exception is explicit.
 The linker is expected mold in the Linux table and lost mold.
+The fixed identifier cargo-theorem-theorem-args-color-help keeps the API spelling.
+The en-GB table quotes `color` and `catalog` as deliberate non-Oxford forms.
+German quotes `Sie`, `oder`, and `Lokal` in its register notes.
+French quotes `moteur de rendu` and `enveloppe` for renderer and wrapper.
+Gaelic quotes `Tha fo-àithne a dhìth` and `fo-àithne` for a subcommand.
+Indonesian quotes `Argumen tidak dikenal`, `argumen`, and `lokal`.
+Norwegian quotes `teorem`, `lokale`, and `utdata som kan leses av mennesker`.
+Romanian quotes `profil de configurare` and `fișier de configurare`.
+Swedish quotes `utdata som kan läsas av människor` for human-readable output.
+Turkish quotes `siz`, `Cargo'nun`, and `theoremc'nin`.

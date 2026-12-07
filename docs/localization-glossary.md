@@ -140,7 +140,7 @@ have no catalogue message yet; see
 | diagnostic            | `diagnostic`            | `diagnostic detail`                       | `error message` (for all diagnostics)     |
 | diagnostic code       | `diagnostic code`       | —                                         | `error code`; `error number`              |
 | exit class            | `exit class`            | —                                         | `exit code` (the class is not the number) |
-| color                 | `color`                 | `--color` (the option, in every locale)   | `colour` (in `en-US`)                     |
+| `color`               | `color`                 | `--color` (the option, in every locale)   | `colour` (in `en-US`)                     |
 
 _Table 3: Command-line and configuration terms._
 
@@ -396,7 +396,7 @@ and must not be replaced with `sprog` ("language").
 
 | title                 | preferred                   | allowed | forbidden         |
 | --------------------- | --------------------------- | ------- | ----------------- |
-| theorem               | teorem                      | —       | sætning           |
+| theorem               | `teorem`                    | —       | sætning           |
 | proof                 | bevis                       | —       | test              |
 | subcommand            | underkommando               | —       | —                 |
 | argument              | argument                    | —       | —                 |
@@ -441,7 +441,7 @@ accessibility, and `Zugänglichkeit` reads as mere reachability.
 | proof                 | Beweis                  | —       | Test; Nachweis      |
 | subcommand            | Unterbefehl             | —       | —                   |
 | argument              | Argument                | —       | —                   |
-| locale                | Gebietsschema           | —       | Lokal; Sprache      |
+| locale                | Gebietsschema           | —       | `Lokal`; `Sprache`  |
 | configuration profile | Konfigurationsprofil    | Profil  | Konfigurationsdatei |
 | human-readable output | menschenlesbare Ausgabe | —       | —                   |
 | machine-readable      | maschinenlesbar         | —       | —                   |
@@ -515,10 +515,10 @@ keeps it so.
 `always`, and `never`. Only the prose word changes. The table lists the only
 terms that differ from the source.
 
-| title     | preferred | allowed | forbidden        |
-| --------- | --------- | ------- | ---------------- |
-| color     | colour    | —       | color (in prose) |
-| catalogue | catalogue | —       | catalog          |
+| title     | preferred | allowed | forbidden          |
+| --------- | --------- | ------- | ------------------ |
+| `color`   | colour    | —       | `color` (in prose) |
+| catalogue | catalogue | —       | `catalog`          |
 
 _Table 11: English, United Kingdom terminology._
 
@@ -719,11 +719,11 @@ renders "renderer".
 | human-readable output | sortie lisible par l'humain | —             | —                        |
 | machine-readable      | lisible par une machine     | —             | —                        |
 | agent                 | agent                       | —             | —                        |
-| renderer              | moteur de rendu             | —             | —                        |
+| renderer              | `moteur de rendu`           | —             | —                        |
 | paging                | pagination                  | —             | —                        |
 | prompt                | invite                      | —             | —                        |
 | accessibility         | accessibilité               | —             | —                        |
-| wrapper               | enveloppe                   | —             | —                        |
+| wrapper               | `enveloppe`                 | —             | —                        |
 
 _Table 16: French terminology._
 
@@ -756,7 +756,7 @@ Gaelic reviewer should treat every row marked draft as a question.
 | --------------------- | ------------------------ | ------- | -------------------- |
 | theorem               | teòirim                  | —       | —                    |
 | proof                 | dearbhadh                | —       | deuchainn            |
-| subcommand            | fo-àithne                | —       | —                    |
+| subcommand            | `fo-àithne`              | —       | —                    |
 | argument              | argamaid                 | —       | —                    |
 | locale                | sgeama ionadail          | —       | cànan                |
 | configuration profile | pròifil rèiteachaidh     | —       | faidhle rèiteachaidh |
@@ -935,8 +935,8 @@ the ordinary adjective "local"; a sentence must make the noun reading clear.
 | theorem               | teorema                       | —          | teori              |
 | proof                 | bukti                         | pembuktian | uji                |
 | subcommand            | subperintah                   | —          | —                  |
-| argument              | argumen                       | —          | —                  |
-| locale                | lokal                         | —          | bahasa             |
+| argument              | `argumen`                     | —          | —                  |
+| locale                | `lokal`                       | —          | bahasa             |
 | configuration profile | profil konfigurasi            | —          | berkas konfigurasi |
 | human-readable output | keluaran yang terbaca manusia | —          | —                  |
 | machine-readable      | terbaca mesin                 | —          | —                  |
@@ -1095,22 +1095,22 @@ for output and input. A genitive `s` attaches directly to a frozen name
 ordinary noun for premises; a Bokmål reviewer may prefer `språkinnstilling`.
 `ledetekst` is the established term for a prompt.
 
-| title                 | preferred                         | allowed | forbidden         |
-| --------------------- | --------------------------------- | ------- | ----------------- |
-| theorem               | teorem                            | —       | setning           |
-| proof                 | bevis                             | —       | test              |
-| subcommand            | underkommando                     | —       | —                 |
-| argument              | argument                          | —       | —                 |
-| locale                | lokale                            | —       | språk             |
-| configuration profile | konfigurasjonsprofil              | —       | konfigurasjonsfil |
-| human-readable output | utdata som kan leses av mennesker | —       | —                 |
-| machine-readable      | maskinlesbar                      | —       | —                 |
-| agent                 | agent                             | —       | —                 |
-| renderer              | renderer                          | —       | —                 |
-| paging                | sideinndeling                     | —       | —                 |
-| prompt                | ledetekst                         | —       | —                 |
-| accessibility         | tilgjengelighet                   | —       | —                 |
-| wrapper               | wrapper                           | —       | —                 |
+| title                 | preferred                           | allowed | forbidden         |
+| --------------------- | ----------------------------------- | ------- | ----------------- |
+| theorem               | `teorem`                            | —       | setning           |
+| proof                 | bevis                               | —       | test              |
+| subcommand            | underkommando                       | —       | —                 |
+| argument              | argument                            | —       | —                 |
+| locale                | `lokale`                            | —       | språk             |
+| configuration profile | konfigurasjonsprofil                | —       | konfigurasjonsfil |
+| human-readable output | `utdata som kan leses av mennesker` | —       | —                 |
+| machine-readable      | maskinlesbar                        | —       | —                 |
+| agent                 | agent                               | —       | —                 |
+| renderer              | renderer                            | —       | —                 |
+| paging                | sideinndeling                       | —       | —                 |
+| prompt                | ledetekst                           | —       | —                 |
+| accessibility         | tilgjengelighet                     | —       | —                 |
+| wrapper               | wrapper                             | —       | —                 |
 
 _Table 25: Norwegian Bokmål terminology._
 
@@ -1297,22 +1297,22 @@ avoids it. Option values are joined with `sau`.
 means localization. `motor de redare` renders "renderer". `demonstrație` is the
 mathematical word for a proof; `dovadă` is evidence.
 
-| title                 | preferred                             | allowed | forbidden             |
-| --------------------- | ------------------------------------- | ------- | --------------------- |
-| theorem               | teoremă                               | —       | teorie                |
-| proof                 | demonstrație                          | —       | dovadă; test          |
-| subcommand            | subcomandă                            | —       | —                     |
-| argument              | argument                              | —       | —                     |
-| locale                | configurație regională                | —       | localizare; limbă     |
-| configuration profile | profil de configurare                 | —       | fișier de configurare |
-| human-readable output | ieșire care poate fi citită de oameni | —       | —                     |
-| machine-readable      | care poate fi prelucrat automat       | —       | —                     |
-| agent                 | agent                                 | —       | —                     |
-| renderer              | motor de redare                       | —       | —                     |
-| paging                | paginare                              | —       | —                     |
-| prompt                | solicitare                            | —       | —                     |
-| accessibility         | accesibilitate                        | —       | —                     |
-| wrapper               | înveliș                               | —       | —                     |
+| title                 | preferred                             | allowed | forbidden               |
+| --------------------- | ------------------------------------- | ------- | ----------------------- |
+| theorem               | teoremă                               | —       | teorie                  |
+| proof                 | demonstrație                          | —       | dovadă; test            |
+| subcommand            | subcomandă                            | —       | —                       |
+| argument              | argument                              | —       | —                       |
+| locale                | configurație regională                | —       | localizare; limbă       |
+| configuration profile | `profil de configurare`               | —       | `fișier de configurare` |
+| human-readable output | ieșire care poate fi citită de oameni | —       | —                       |
+| machine-readable      | care poate fi prelucrat automat       | —       | —                       |
+| agent                 | agent                                 | —       | —                       |
+| renderer              | motor de redare                       | —       | —                       |
+| paging                | paginare                              | —       | —                       |
+| prompt                | solicitare                            | —       | —                       |
+| accessibility         | accesibilitate                        | —       | —                       |
+| wrapper               | înveliș                               | —       | —                       |
 
 _Table 30: Romanian terminology._
 
@@ -1376,22 +1376,22 @@ joined with `eller`.
 the catalogue uses `teorem`. `lokal` for a locale follows the estate precedent
 but is also the ordinary word for premises.
 
-| title                 | preferred                         | allowed | forbidden         |
-| --------------------- | --------------------------------- | ------- | ----------------- |
-| theorem               | teorem                            | —       | sats              |
-| proof                 | bevis                             | —       | test              |
-| subcommand            | underkommando                     | —       | —                 |
-| argument              | argument                          | —       | —                 |
-| locale                | lokal                             | —       | språk             |
-| configuration profile | konfigurationsprofil              | —       | konfigurationsfil |
-| human-readable output | utdata som kan läsas av människor | —       | —                 |
-| machine-readable      | maskinläsbar                      | —       | —                 |
-| agent                 | agent                             | —       | —                 |
-| renderer              | renderare                         | —       | —                 |
-| paging                | sidvisning                        | —       | —                 |
-| prompt                | fråga                             | —       | —                 |
-| accessibility         | tillgänglighet                    | —       | —                 |
-| wrapper               | wrapper                           | —       | —                 |
+| title                 | preferred                           | allowed | forbidden         |
+| --------------------- | ----------------------------------- | ------- | ----------------- |
+| theorem               | `teorem`                            | —       | sats              |
+| proof                 | bevis                               | —       | test              |
+| subcommand            | underkommando                       | —       | —                 |
+| argument              | argument                            | —       | —                 |
+| locale                | `lokal`                             | —       | språk             |
+| configuration profile | konfigurationsprofil                | —       | konfigurationsfil |
+| human-readable output | `utdata som kan läsas av människor` | —       | —                 |
+| machine-readable      | maskinläsbar                        | —       | —                 |
+| agent                 | agent                               | —       | —                 |
+| renderer              | renderare                           | —       | —                 |
+| paging                | sidvisning                          | —       | —                 |
+| prompt                | fråga                               | —       | —                 |
+| accessibility         | tillgänglighet                      | —       | —                 |
+| wrapper               | wrapper                             | —       | —                 |
 
 _Table 32: Swedish terminology._
 
@@ -1467,7 +1467,7 @@ suggests a spy.
 
 | title                 | preferred                         | allowed | forbidden            |
 | --------------------- | --------------------------------- | ------- | -------------------- |
-| theorem               | teorem                            | —       | teori                |
+| theorem               | `teorem`                          | —       | teori                |
 | proof                 | kanıt                             | ispat   | test                 |
 | subcommand            | alt komut                         | —       | —                    |
 | argument              | bağımsız değişken                 | —       | —                    |
