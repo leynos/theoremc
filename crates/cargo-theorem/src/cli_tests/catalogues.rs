@@ -9,10 +9,12 @@
 mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use anyhow::{Result, ensure};
 use clap::CommandFactory;
 use ortho_config::{LocalizationArgs, LocalizeCmd, Localizer};
+use regex::Regex;
 use rstest::{fixture, rstest};
 use support::{
     CATALOGUE_BASE, Catalogue, compiled_text, load_catalogues, open_locales, shipped_tags,
@@ -81,9 +83,20 @@ fn is_help_key(key: &str) -> bool {
     key.starts_with(CATALOGUE_BASE)
 }
 
+/// Matches one Unicode General_Category Letter.
+static LETTER: OnceLock<Option<Regex>> = OnceLock::new();
+
+/// Whether `character` is a Unicode General_Category Letter.
+fn is_letter(character: char) -> bool {
+    LETTER
+        .get_or_init(|| Regex::new(r"^\p{L}$").ok())
+        .as_ref()
+        .is_some_and(|pattern| pattern.is_match(&character.to_string()))
+}
+
 /// Whether `character` is a letter of the script used by `tag`.
 fn is_letter_of_locale_script(tag: &str, character: char) -> bool {
-    if !character.is_alphabetic() {
+    if !is_letter(character) {
         return false;
     }
     match tag {
@@ -98,6 +111,16 @@ fn is_letter_of_locale_script(tag: &str, character: char) -> bool {
         "he" => matches!(character, '\u{0590}'..='\u{05FF}' | '\u{FB1D}'..='\u{FB4F}'),
         _ => false,
     }
+}
+
+/// Whether a message opens with a letter of the script used by `tag`.
+fn opens_with_letter_of_locale_script(tag: &str, shape: &support::MessageShape) -> bool {
+    shape.opens_with_text
+        && shape
+            .text
+            .chars()
+            .next()
+            .is_some_and(|character| is_letter_of_locale_script(tag, character))
 }
 
 #[test]
@@ -261,12 +284,7 @@ fn right_to_left_catalogues_state_their_direction_in_text(
     }
     for tag in RIGHT_TO_LEFT_TAGS {
         for (key, shape) in &catalogue(&loaded, tag)?.messages {
-            let opens_right_to_left = shape.opens_with_text
-                && shape
-                    .text
-                    .chars()
-                    .next()
-                    .is_some_and(|character| is_letter_of_locale_script(tag, character));
+            let opens_right_to_left = opens_with_letter_of_locale_script(tag, shape);
             ensure!(
                 opens_right_to_left,
                 "{tag} {key} must begin with a letter of its own script"
@@ -274,6 +292,40 @@ fn right_to_left_catalogues_state_their_direction_in_text(
         }
     }
     Ok(())
+}
+
+#[rstest]
+#[case::arabic_extended_a("ar", '\u{08BB}', true)]
+#[case::persian_extended_a("fa", '\u{08BB}', true)]
+#[case::arabic_fatha("ar", '\u{064E}', false)]
+#[case::arabic_mark("fa", '\u{08D4}', false)]
+#[case::hebrew_point("he", '\u{05B0}', false)]
+#[case::arabic_letter("ar", 'س', true)]
+#[case::hebrew_letter("he", 'א', true)]
+fn locale_script_uses_general_category_letter(
+    #[case] tag: &str,
+    #[case] character: char,
+    #[case] expected: bool,
+) {
+    assert_eq!(
+        is_letter_of_locale_script(tag, character),
+        expected,
+        "{tag} U+{:04X} letter classification",
+        u32::from(character)
+    );
+}
+
+#[test]
+fn right_to_left_check_rejects_a_leading_combining_mark() {
+    let shape = support::MessageShape {
+        text: "\u{064E}سياسة".to_owned(),
+        opens_with_text: true,
+        ..support::MessageShape::default()
+    };
+    assert!(
+        !opens_with_letter_of_locale_script("ar", &shape),
+        "an Arabic value must not open with a combining mark"
+    );
 }
 
 #[rstest]
