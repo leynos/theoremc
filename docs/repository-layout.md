@@ -22,14 +22,14 @@ in the [developer's guide](developers-guide.md).
 
 **Table:** Workspace crate responsibilities
 
-| Path                             | Responsibility                                                                                                                   |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/cargo-theorem/`          | Cargo CLI entry point, application configuration, command metadata, workspace and package selection, and application diagnostics |
-| `crates/theoremc-runner/`        | Bounded command execution: the `CommandRunner` trait, `SystemCommandRunner`, stream limits, and process outcomes                 |
-| `crates/theoremc-build-support/` | Workspace-internal theorem discovery, generated-suite writing, and build-script preparation                                      |
-| `crates/theoremc-core/`          | Schema loading, validation, diagnostics, name mangling, collision checks, and theorem-file IO                                    |
-| `crates/theoremc-macros/`        | `theorem_file!` proc-macro expansion, generated Kani harnesses, and typed action probes                                          |
-| `crates/test-helpers/`           | Shared test support crate for integration tests that need reusable helpers                                                       |
+| Path                             | Responsibility                                                                                                                                                                   |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/cargo-theorem/`          | Cargo CLI entry point, application configuration, command metadata, workspace and package selection, application diagnostics, and the Fluent message catalogues under `locales/` |
+| `crates/theoremc-runner/`        | Bounded command execution: the `CommandRunner` trait, `SystemCommandRunner`, stream limits, and process outcomes                                                                 |
+| `crates/theoremc-build-support/` | Workspace-internal theorem discovery, generated-suite writing, and build-script preparation                                                                                      |
+| `crates/theoremc-core/`          | Schema loading, validation, diagnostics, name mangling, collision checks, and theorem-file IO                                                                                    |
+| `crates/theoremc-macros/`        | `theorem_file!` proc-macro expansion, generated Kani harnesses, and typed action probes                                                                                          |
+| `crates/test-helpers/`           | Shared test support crate for integration tests that need reusable helpers                                                                                                       |
 
 The root `theoremc` package remains the consumer-facing library facade and owns
 the Cargo build-script adapter. The `cargo-theorem` package owns the separate
@@ -64,6 +64,9 @@ core schema or macro expansion logic owned by the workspace crates.
 | `docs/theoremc-design.md`                                                      | Architecture, design rationale, and current versus planned system shape  |
 | `docs/cargo-theorem-cli-design.md`                                             | `cargo theorem` CLI contract, boundaries, and implementation sequence    |
 | `docs/cargo-theorem-cli-users-guide.md`                                        | User guide for the implemented `context` foundation and planned commands |
+| `docs/translators-guide.md`                                                    | Catalogue layout, message keys, locale registry, and translation checks  |
+| `docs/localization-styleguide.md`                                              | Voice, tone, register, and writing mechanics for localized text          |
+| `docs/localization-glossary.md`                                                | Source terminology and per-locale register and term mappings             |
 | `docs/adrs/adr-0009-orthoconfig-cli-configuration.md`                          | Application-only OrthoConfig configuration boundary                      |
 | `docs/adrs/adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md`             | Workspace-wide Rust 1.89 MSRV decision for serde-saphyr 2.0              |
 | `docs/adrs/adr-0016-adopt-orthoconfig-v0-12-0.md`                              | OrthoConfig v0.12.0 migration decision                                   |

@@ -485,10 +485,13 @@ Profile-management handlers remain a later roadmap item.
 
 The parser boundary uses OrthoConfig's localized parsing entry points and an
 application-owned localizer. The initial foundation keeps English Clap text as
-its fallback; translated CLI catalogues and locale negotiation remain a later
-slice. Machine-readable diagnostic codes and JSON fields remain non-localized.
-Libraries receive an injected localizer and do not read process locale
-variables.
+its fallback. Translated catalogues for command summaries, option help, and
+parser errors are kept under `crates/cargo-theorem/locales/` and validated by
+tests, as the [translator's guide](translators-guide.md) describes; loading
+them and locale negotiation remain a later slice, so the binary still renders
+English. Machine-readable diagnostic codes and JSON fields remain
+non-localized. Libraries receive an injected localizer and do not read process
+locale variables.
 
 ### 6.6 Phase 4 foundation scope
 

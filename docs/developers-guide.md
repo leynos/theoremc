@@ -1055,6 +1055,33 @@ closed enumerations the CLI or a provider descriptor controls; run IDs, paths,
 theorem IDs, and raw error text are event fields, never labels. Libraries emit
 instrumentation but never install global subscribers or recorders.
 
+#### Message catalogues
+
+`crates/cargo-theorem/locales/<tag>/messages.ftl` holds one Fluent catalogue
+per locale. The binary does not load them yet: `cli.rs` still builds a
+`NoOpLocalizer`, and locale negotiation is a later slice. The catalogues are
+held to the command definitions by the tests in
+`crates/cargo-theorem/src/cli_tests/catalogues.rs`, which load each file
+through OrthoConfig's `FluentLocalizer`.
+
+Those tests make the catalogues part of every change to command help:
+
+- Adding, removing, or renaming a command or option changes the derived
+  message keys. Add or remove the key in every catalogue in the same commit.
+- Rewording a doc comment that Clap turns into help changes the compiled
+  English text. Update `en-GB` to match it exactly, update `en-US` to match it
+  in United States spelling, and revise every translation.
+- A spelling that differs between the two English catalogues must be listed
+  in `OXFORD_TO_US_SPELLINGS` in the test module.
+
+The [translator's guide](translators-guide.md) owns the catalogue mechanics and
+explains each test. The [localization glossary](localization-glossary.md) owns
+terminology, and the [localization style guide](localization-styleguide.md)
+owns voice and writing mechanics. The test helpers in
+`cli_tests/catalogue_support.rs` are private to those tests; they are not a
+loader for production code, which must build its localizer at the composition
+root when the runtime is wired.
+
 ### 3.9 Roadmap and ExecPlan conventions
 
 [`docs/roadmap.md`](roadmap.md) uses the roadmap grammar that `mapsplice`
