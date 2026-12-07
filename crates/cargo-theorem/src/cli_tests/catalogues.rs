@@ -81,9 +81,22 @@ fn is_help_key(key: &str) -> bool {
     key.starts_with(CATALOGUE_BASE)
 }
 
-/// Whether `character` belongs to a right-to-left script.
-fn is_right_to_left(character: char) -> bool {
-    matches!(character, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+/// Whether `character` is a letter of the script used by `tag`.
+fn is_letter_of_locale_script(tag: &str, character: char) -> bool {
+    if !character.is_alphabetic() {
+        return false;
+    }
+    match tag {
+        "ar" | "fa" => matches!(
+            character,
+            '\u{0600}'..='\u{06FF}'
+                | '\u{0750}'..='\u{077F}'
+                | '\u{FB50}'..='\u{FDFF}'
+                | '\u{FE70}'..='\u{FEFF}'
+        ),
+        "he" => matches!(character, '\u{0590}'..='\u{05FF}' | '\u{FB1D}'..='\u{FB4F}'),
+        _ => false,
+    }
 }
 
 #[test]
@@ -248,9 +261,11 @@ fn right_to_left_catalogues_state_their_direction_in_text(
     for tag in RIGHT_TO_LEFT_TAGS {
         for (key, shape) in &catalogue(&loaded, tag)?.messages {
             let opens_right_to_left = shape.opens_with_text
-                && shape.text.chars().next().is_some_and(|character| {
-                    is_right_to_left(character) && character.is_alphabetic()
-                });
+                && shape
+                    .text
+                    .chars()
+                    .next()
+                    .is_some_and(|character| is_letter_of_locale_script(tag, character));
             ensure!(
                 opens_right_to_left,
                 "{tag} {key} must begin with a letter of its own script"
