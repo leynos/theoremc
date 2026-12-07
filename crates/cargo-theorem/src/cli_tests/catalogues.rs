@@ -247,8 +247,10 @@ fn right_to_left_catalogues_state_their_direction_in_text(
     }
     for tag in RIGHT_TO_LEFT_TAGS {
         for (key, shape) in &catalogue(&loaded, tag)?.messages {
-            let opens_right_to_left =
-                shape.opens_with_text && shape.text.chars().next().is_some_and(is_right_to_left);
+            let opens_right_to_left = shape.opens_with_text
+                && shape.text.chars().next().is_some_and(|character| {
+                    is_right_to_left(character) && character.is_alphabetic()
+                });
             ensure!(
                 opens_right_to_left,
                 "{tag} {key} must begin with a letter of its own script"

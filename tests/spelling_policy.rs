@@ -37,8 +37,9 @@ const FIXTURE_PROSE: &str = include_str!("fixtures/spelling/prose.txt");
 
 /// Misspellings added to the passing fixture.
 ///
-/// Two sit next to a masked literal or identifier, and two are ordinary prose,
-/// so a mask that grew wide enough to cover its line fails this test.
+/// One sits inside backticks, two next to a masked literal or identifier, and
+/// two in ordinary prose. A blanket inline-code mask would hide the first; a
+/// mask that grew wide enough to cover its line would hide the others.
 const INTRODUCED_TYPOS: &str = include_str!("fixtures/spelling/introduced-typo.txt");
 
 /// Withdraws the bundled snapshot's blanket inline-code mask in the fixture.
@@ -152,7 +153,7 @@ fn overlay_patterns_pass_and_introduced_typos_fail() -> Result<(), String> {
             "the gate rejected the fixture without a correction hint:\n{rendered}"
         ));
     }
-    for expected in ["sentence", "policy", "definitely", "receive"] {
+    for expected in ["the", "sentence", "policy", "definitely", "receive"] {
         let hint = format!("should be `{expected}`");
         if !rendered.contains(hint.as_str()) {
             return Err(format!(

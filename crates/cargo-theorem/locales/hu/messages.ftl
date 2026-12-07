@@ -7,7 +7,7 @@
 
 # Command summaries.
 cargo-theorem-about = Külső burkoló, amely a Cargo külső alparancsok argumentumaira vonatkozó konvencióját követi
-cargo-theorem-theorem-about = A theoremc Cargóba illesztett parancsgyökere
+cargo-theorem-theorem-about = A theoremc Cargo számára biztosított parancsgyökere
 cargo-theorem-theorem-context-about = A tömör, verziózott ügynöki parancskontextus kiírása
 
 # Help for the options that every command accepts.

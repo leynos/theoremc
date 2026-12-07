@@ -254,11 +254,17 @@ Run every command from the repository root.
 4. Add the tag to `EXPECTED_LOCALE_TAGS` in
    `crates/cargo-theorem/src/cli_tests/catalogues.rs`, in tag order. If the
    locale is written right to left, add it to `RIGHT_TO_LEFT_TAGS` in the same
-   file.
-5. Add a section for the locale to the glossary: register notes, loan-word
+   file. If it is an English variant other than `en-GB`, also add it to
+   `ENGLISH_TAGS` and add a case to
+   `english_catalogues_agree_with_the_compiled_help` for its spelling
+   convention; otherwise a valid English catalogue fails the copy check.
+5. Unless the locale is `en-GB`, add the catalogue's exact path to the
+   `[files] exclude` list in `typos.local.toml`, so `make spelling` does not
+   scan its translated text as English.
+6. Add a section for the locale to the glossary: register notes, loan-word
    notes, hazards, and the terminology table. State its review status.
-6. Add the tag to Table 1 in this guide.
-7. Run the gates in section 10.
+7. Add the tag to Table 1 in this guide.
+8. Run the gates in section 10.
 
 A tag need not introduce a new language. It may be a region or script variant
 of a language that already has a catalogue; record in the glossary how the two
@@ -267,9 +273,14 @@ differ.
 ### Updating a locale
 
 When the source catalogue gains, loses, or rewords a message, change every
-catalogue in the same commit. The key-parity test fails otherwise. When a
-glossary term changes, search the locale's catalogue for the old form and
-update each use; the glossary's maintenance section describes the approval.
+catalogue in the same commit. The key-parity test catches a key or variable
+change, but it cannot detect a reworded value, so rewording also needs a manual
+review of every translation. Reword the matching Rust comment in the command
+definitions in the same commit, so the compiled help and the English catalogues
+stay aligned; `english_catalogues_agree_with_the_compiled_help` fails
+otherwise. When a glossary term changes, search the locale's catalogue for the
+old form and update each use; the glossary's maintenance section describes the
+approval.
 
 Do not register a locale twice, and do not edit `en-US` to make a translation
 easier.

@@ -185,11 +185,12 @@ translation.
   the other mechanically.
 - `en-GB` differs from `en-US` in spelling only. It follows the repository's
   en-GB-oxendict convention: "colour", and "-ize" endings.
-- The source text reaches users by two routes. The comments in the Rust
-  command definitions become the English text compiled into the binary, and
-  they follow the repository's en-GB-oxendict rule for comments. The `en-US`
-  catalogue carries the same sentences in United States spelling. A test keeps
-  the two in step.
+- The source text has two forms. The comments in the Rust command definitions
+  become the English text compiled into the binary, and they follow the
+  repository's en-GB-oxendict rule for comments. The `en-US` catalogue carries
+  the same sentences in United States spelling; it becomes an output route once
+  runtime loading is implemented, and a test already keeps it in step with the
+  compiled text.
 - Right-to-left text follows the translator's guide's
   [right-to-left section](translators-guide.md#8-right-to-left-locales). Do not
   add direction marks on the strength of this guide.

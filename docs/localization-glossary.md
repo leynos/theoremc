@@ -657,12 +657,12 @@ option help use the second person singular imperative, the ordinary form for a
 command description, as in `Tulosta` and `Poista … käytöstä`, and parser errors
 are plain statements such as `Alikomento puuttuu`.
 
-**Loan words and script.** Finnish attaches case endings to names. A frozen
-name ending in a vowel takes the ending directly (`Cargon`, `Cargoon`); a name
-ending in a consonant takes a linking `i` (`theoremcin`). These endings are
-grammar, not respelling, and they are the only change a frozen name may
-undergo. Option values in backticks take no ending; the sentence is arranged so
-that they need none. They are joined with `tai`.
+**Loan words and script.** Finnish would normally attach a case ending to a
+name, but the catalogue keeps every frozen name unchanged and joins it to a
+native word with a hyphen (`Cargo-niminen työkalu`, `theoremc-komentojuuri`),
+or introduces it with a postposition. The case ending belongs to the native
+word, never to the name. Option values in backticks take no ending; the
+sentence is arranged so that they need none. They are joined with `tai`.
 
 **Hazards.** The mathematical word `lause` also means a sentence or clause, so
 the catalogue uses `teoreema`. `lokaali` is the established loan for a locale.
@@ -877,14 +877,13 @@ help use the verbal noun at the end of the phrase, as in `… kiírása` and
 `… letiltása`, and parser errors are impersonal statements such as
 `Hiányzó alparancs`.
 
-**Loan words and script.** Hungarian attaches case endings to names with a
-hyphen only where the name ends in a silent letter or an unusual sound;
-`Cargóba` lengthens the final vowel as Hungarian spelling requires, which is
-the one change a frozen name undergoes here, and a reviewer may prefer a
-phrasing that avoids it. `emodzsi` is the nativized spelling. The definite
-article varies (`a` or `az`) with the sound of the next word, so a sentence
-never places an article directly before a placeable. Option values are joined
-with `vagy`.
+**Loan words and script.** Hungarian would normally attach a case ending to a
+name, but the catalogue keeps every frozen name unchanged and uses a
+postposition or a possessive phrase instead, as in `Cargo számára` and
+`theoremc parancsgyökere`. A reviewer may prefer a more idiomatic construction.
+`emodzsi` is the nativized spelling. The definite article varies (`a` or `az`)
+with the sound of the next word, so a sentence never places an article directly
+before a placeable. Option values are joined with `vagy`.
 
 **Hazards.** `tétel` is the mathematical word for a theorem and also means an
 item or entry; `teoréma` is allowed where that reading would mislead.
