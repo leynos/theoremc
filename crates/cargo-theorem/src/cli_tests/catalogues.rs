@@ -83,10 +83,10 @@ fn is_help_key(key: &str) -> bool {
     key.starts_with(CATALOGUE_BASE)
 }
 
-/// Matches one Unicode General_Category Letter.
+/// Matches one Unicode `General_Category` Letter.
 static LETTER: OnceLock<Option<Regex>> = OnceLock::new();
 
-/// Whether `character` is a Unicode General_Category Letter.
+/// Whether `character` is a Unicode `General_Category` Letter.
 fn is_letter(character: char) -> bool {
     LETTER
         .get_or_init(|| Regex::new(r"^\p{L}$").ok())
