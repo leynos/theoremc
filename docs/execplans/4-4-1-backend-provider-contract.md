@@ -207,6 +207,11 @@ request and cumulatively. Spare capacity in one category never offsets another.
 *Table: Tolerances per pull request and in total, in net lines against
 `5367a19`.*
 
+Exception (authorized 2026-12-08, `D43`): the cumulative code and file limits
+were exceeded. `Outcomes & retrospective` records the measured spend, its
+breakdown, and the duplication, reuse, and scope reductions applied before the
+exception was granted.
+
 - Interface: only the additions and the `CommandRunner::run` migration in
   `Interfaces and dependencies`, plus the `install-verus` and `verus` Make
   targets. Changes to `cargo-theorem` are limited to the caller migrations
@@ -435,6 +440,9 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   - The budget recount is 10,198 net code lines (PR B 8,818), 92
     configuration lines, and 394 documentation lines against 8,350, 160, and
     900; the code overrun is 1,848 lines (22.13 %).
+- [x] (2026-12-08) Maintainer authorized the budget exception (`D43`). The
+  plan records the spend breakdown and the duplication, reuse, and deferral
+  measures; the completeness assessment's last open item is closed.
 - [ ] `EP-M5` moved to roadmap 4.4.2 (`D29`).
 - [x] (2026-12-02) PR A published: the branch's existing planning pull
   request #258 was adopted as the layer A pull request, retitled and given the
@@ -548,6 +556,15 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   declared `Replay` without an object is a contract error (`MissingReplay`), and
   `capabilities()` removes the declaration. Date/Author: 2026-12-03,
   implementation agent (assessment repair).
+- D43. Decision (maintainer): authorize the measured budget exception. The
+  delivered stack measures 103 files and 10,198 net code lines against 94 and
+  8,350, an overrun of 9 files and 1,848 lines (22.13 %); configuration is 92
+  of 160 and documentation 394 of 900. Rationale: the overrun sits in the
+  tests, test support, and proofs that the completeness and proof assessments
+  required, and removing them to meet the estimate would weaken the delivered
+  guarantees. The spend breakdown and the duplication, reuse, and deferral
+  measures are recorded in `Outcomes & retrospective`. Date/Author: 2026-12-08,
+  maintainer (recorded by the implementation agent).
 - D1. Decision: create a new workspace crate `crates/theoremc-runner` rather
   than a module in `cargo-theorem` or `theoremc-core`. Rationale:
   cargo-theorem-cli-design.md §5 assigns "backend provider interface, command
@@ -950,19 +967,16 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
 
 ## Open questions for the maintainer
 
-One decision remains open: whether to accept the code-budget exception in
-`Outcomes & retrospective` (1,848 net code lines, 22.13 %, and 9 files over the
-cumulative limits) or to require coverage to be removed to meet the original
-limits. The reconciliation questions Q1 to Q5 were answered on 2026-12-01
-(`D26` to `D30`), and the approval-readiness questions Q6 and Q7 the same day
-(`D37`, `D38`).
+None. The budget exception was authorized on 2026-12-08 (`D43`). The
+reconciliation questions Q1 to Q5 were answered on 2026-12-01 (`D26` to `D30`),
+and the approval-readiness questions Q6 and Q7 the same day (`D37`, `D38`).
 
 ## Outcomes & retrospective
 
 Completed 2026-12-03 across three stacked pull requests: PR A (bookend capture
 and the Verus on-ramp), PR B (protected inputs, the provider contract, and the
 test doubles), and PR C (documentation, ADR-0016, and the roadmap tick). The
-budget exception below is the only open item.
+budget exception below was authorized on 2026-12-08 (`D43`).
 
 - The users' guides are deliberately left unchanged: 4.4.1 adds no
   user-visible behaviour, and backend commands arrive in roadmap 4.4.3.
@@ -996,9 +1010,45 @@ budget exception below is the only open item.
   fields, nine snapshots, and the bijection proof. The extra files are the ADR,
   the two split proof sources, and the six error-display snapshots requested by
   the same assessment.
-- Exception requested: accept the measured code overrun. A maintainer
-  decision is the only open assessment item; the alternative is to remove
-  substantial proof or test coverage, which the same assessments require.
+- Exception authorized: on 2026-12-08 the maintainer accepted the measured
+  code and file overrun (`D43`). Removing proof or test coverage to meet the
+  estimate was rejected because the same assessments require that coverage.
+- Spend: of the 10,198 net code lines, 3,233 are production (25 files), 1,357
+  test support (9), 2,507 unit tests (19), 1,876 integration and behavioural
+  tests (12), 147 root contract tests (1), 979 Verus proofs (5), 65 snapshots
+  (13), 22 `Makefile` lines, and 12 caller-migration lines (3). Tests, their
+  support, and snapshots therefore account for 5,952 lines (58.4 %), proofs for
+  979 (9.6 %), and production for 3,233 (31.7 %). Every public item carries a
+  rustdoc example, which the production share also includes. Configuration (92
+  of 160) and documentation (394 of 900) stayed within their limits.
+- Duplication reduction. One capture-accounting kernel serves `Fail`,
+  `Truncate`, and `Bookend`; `next_tail_start`, `copy_range`, and
+  `ordered_tail` removed repeated ring arithmetic. `position_of` is the single
+  binding scan behind `find_key` and `contains_key`, and `key_at` is shared by
+  every scan. One `CommandRequest::validate` serves both the production and
+  scripted runners. The fake protocol parser is shared by run and replay, test
+  fixtures are shared (`support::fixture`, `planning_context`), the two
+  cancellation tests share `assert_raised_signal_stops`, and the byte and UTF-8
+  secrecy properties share `leaks` and `assert_secret_absent`. The BDD
+  scenarios, scripted-runner cases, and proof helpers were split into modules
+  for the 400-line rule without copying code, and the mirror tripwire was
+  repointed at the split sources. The final CodeScene pass reports 10.00 for
+  every changed file.
+- Reuse instead of NIH. The task extends [#257]'s `theoremc-runner` rather than
+  creating a crate (`D21`) and reuses its `CommandSpec`, `CapturedStream`,
+  `SystemCommandRunner`, `wait-timeout` handling, and validation seam. It uses
+  the existing `proptest`, `rstest`, `rstest-bdd`, `insta`,
+  `tracing-subscriber`, `cap_std`, and `cargo_metadata` rather than bespoke
+  harnesses. No dependency outside `D34` was added: `mockall`, `mockable`,
+  `nix`, `signal-hook`, and `rustix` remain unused, and no unsafe or
+  signal-handling code was written. `EnvironmentSnapshot` reuses the injected
+  environment shape instead of a new environment abstraction.
+- Unnecessary addition avoided. Protected-input delivery is refused (`D31`)
+  rather than half-implemented; process-tree supervision, running-child
+  cancellation, and the JSON isolation test remain with roadmap 4.4.2 and
+  `EP-H1` (`D29`). No CLI or user-visible surface changed, the users' guides
+  are untouched, and no speculative trait, install executor, or network code
+  was added.
 
 ## Context and orientation
 
