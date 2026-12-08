@@ -110,7 +110,7 @@ Delivered by 4.4.1, which also defines what completes it:
 - `EP-M4`: `ScriptedCommandRunner`, `FakeBackend`, the runner-contract suite
   over both runners, the argument-vector property test, the no-global-state
   fitness test, and the behavioural success scenario.
-- `EP-M6`: ADR-0016, design §12.1, the developers' guide, the repository layout
+- `EP-M6`: ADR-0017, design §12.1, the developers' guide, the repository layout
   and contents, the `EP-H1` re-check against [#260], and the roadmap tick.
 
 Carried forward to roadmap 4.4.2 (approved by the maintainer, specified in
@@ -172,7 +172,9 @@ records and file-backed sinks (6.x); metrics (4.5.4).
 - Completed ExecPlans are not modified. Marking the 4.4.1 checkbox is a
   non-structural roadmap edit; structural roadmap edits use `mapsplice`
   semantics.
-- The ADR for this task is ADR-0016; [#260] uses ADR-0017 (`D24`).
+- The ADR for this task is ADR-0017 (renumbered on 2026-12-08 because the
+  merged OrthoConfig migration took ADR-0016); [#260] must renumber to
+  ADR-0018. See `D24` and `D44`.
 
 ## Tolerances (exception triggers)
 
@@ -443,6 +445,12 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
 - [x] (2026-12-08) Maintainer authorized the budget exception (`D43`). The
   plan records the spend breakdown and the duplication, reuse, and deferral
   measures; the completeness assessment's last open item is closed.
+- [x] (2026-12-08) Rebased the whole stack onto `main` at `61db5ea` and resolved
+  the two documentation conflicts from the OrthoConfig 0.12.0 migration. Because
+  `main` merged that migration as ADR-0016, this plan's ADR was renumbered to
+  ADR-0017 (`D44`); the ADR file, contents, design, developers' guide, roadmap,
+  and the ADR-0014/0015 amendment notes were updated. `#260` must renumber to
+  ADR-0018.
 - [ ] `EP-M5` moved to roadmap 4.4.2 (`D29`).
 - [x] (2026-12-02) PR A published: the branch's existing planning pull
   request #258 was adopted as the layer A pull request, retitled and given the
@@ -565,6 +573,14 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   guarantees. The spend breakdown and the duplication, reuse, and deferral
   measures are recorded in `Outcomes & retrospective`. Date/Author: 2026-12-08,
   maintainer (recorded by the implementation agent).
+- D44. Decision: renumber this plan's ADR from 0016 to 0017. `main` merged the
+  OrthoConfig 0.12.0 migration (`61db5ea`) with ADR-0016 on 2026-12-02, before
+  this stack landed, and the lowest-open-PR rule from `D24` gives the remaining
+  free number to the lowest claimant. This plan (PR #258) takes ADR-0017;
+  [#260] must renumber to ADR-0018 when it rebases. Rationale: duplicate ADR
+  numbers break the name checker and the documentation indexes; renaming ours
+  is mechanical while `#260` is still a plan-only pull request. Date/Author:
+  2026-12-08, implementation agent (recording the rebase consequence).
 - D1. Decision: create a new workspace crate `crates/theoremc-runner` rather
   than a module in `cargo-theorem` or `theoremc-core`. Rationale:
   cargo-theorem-cli-design.md §5 assigns "backend provider interface, command
@@ -845,6 +861,9 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   they are fixed; the maintainer assigned ADR-0016 to this plan on 2026-12-01,
   which reverses the first proposal (this plan on ADR-0017, [#260] on
   ADR-0016). Date/Author: 2026-12-01, planning agent, at the user's direction.
+  Status (2026-12-08): superseded in part. `main` merged the OrthoConfig 0.12.0
+  migration as ADR-0016, so this plan now holds ADR-0017 and [#260] must
+  renumber to ADR-0018. The rest of the allocation rule stands.
 - D25. Decision: the supervision redesign (`D5`, `D13`, `D14`, `D15`, and
   cancellation) changes [#257]'s adapter behaviour: timeouts become data,
   reader threads give way to a poll loop, and the leader is reaped last. It
@@ -975,7 +994,7 @@ and the approval-readiness questions Q6 and Q7 the same day (`D37`, `D38`).
 
 Completed 2026-12-03 across three stacked pull requests: PR A (bookend capture
 and the Verus on-ramp), PR B (protected inputs, the provider contract, and the
-test doubles), and PR C (documentation, ADR-0016, and the roadmap tick). The
+test doubles), and PR C (documentation, ADR-0017, and the roadmap tick). The
 budget exception below was authorized on 2026-12-08 (`D43`).
 
 - The users' guides are deliberately left unchanged: 4.4.1 adds no
@@ -1337,7 +1356,7 @@ design 16 -> REQ-supply-chain -> EP-M3 -> install_plan_tests
 ADR-0014, ADR-0015 -> G1..G13 -> every milestone -> system_tests, span_tests, cargo-theorem suites unchanged
 GAP-no-verus -> EP-M0, EP-M1, EP-M2 -> make verus, verus_makefile_contract, verus_mirror
 roadmap 4.1.4 -> REQ-json-isolation -> EP-H1 spec (4.4.1); test lands with 4.2.4 -> cargo-theorem/tests/subprocess_output_isolation.rs
-GAP-illustrative-api -> EP-M6 -> design §12.1, ADR-0016
+GAP-illustrative-api -> EP-M6 -> design §12.1, ADR-0017
 ```
 
 ## Verification plan
@@ -1600,7 +1619,7 @@ the kernels' interesting cases need unbounded lengths. The bridge is `D16`
 (textual mirror tripwire in `make test`) and `D17` (shared representations).
 Tests own all observable behaviour, and the proof-shaped decisions (fault
 order, the channel-as-map precondition, the ring representation) are recorded
-in design §12.1 and ADR-0016.
+in design §12.1 and ADR-0017.
 
 ### Behavioural feature
 
@@ -1929,14 +1948,14 @@ Assigned: `GAP-illustrative-api`.
    It amends ADR-0014 and ADR-0015. Add amendment notes to both, rather than
    rewriting them.
 2. Rewrite cargo-theorem-cli-design.md §12.1 to describe the delivered
-   contract, citing ADR-0016 and the proof-shaped decisions. Label what roadmap
+   contract, citing ADR-0017 and the proof-shaped decisions. Label what roadmap
    4.4.2 changes.
 3. Update `docs/developers-guide.md` §3.8: the provider contract, its reuse
    policy (`Interfaces and dependencies`), the interim refusal, the
    test-support doubles, and the runner-contract suite. Correct the
    `rstest-bdd` version to 0.6.0.
 4. Update `docs/repository-layout.md` (`verus/`, `tools/verus/`, and the
-   runner's new modules) and `docs/contents.md` (ADR-0016).
+   runner's new modules) and `docs/contents.md` (ADR-0017).
 5. Leave the users' guides unchanged, and record why in
    `Outcomes & retrospective`.
 6. Re-check `EP-H1` against [#260] (`D30`).
@@ -2336,8 +2355,8 @@ backend process trees in the command runner"). It holds the scope, decisions,
 and verification obligations this plan developed before `D29` split them out.
 4.4.1 implements none of it.
 
-Approved contract changes, recorded in ADR-0016, which 4.4.2 implements and
-records as ADR-0016 amendments to ADR-0014 and ADR-0015:
+Approved contract changes, recorded in ADR-0017, which 4.4.2 implements and
+records as ADR-0017 amendments to ADR-0014 and ADR-0015:
 
 - `D27`, superseding `G3` and `G12`: the runner clears the child environment
   and applies exactly the spec's environment. Programs must be absolute. The
