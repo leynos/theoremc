@@ -130,7 +130,11 @@ fn a_valid_request_with_one_protected_input_validates() {
     let request = CommandRequest::new(&spec).with_inputs(&channel);
 
     let validated = request.validate().expect("the request must validate");
-    assert_eq!(validated.spec().protected_inputs.len(), 1);
+    assert_eq!(
+        validated.spec().protected_inputs.len(),
+        1,
+        "the validated spec must retain its one protected declaration"
+    );
     assert!(validated.inputs().is_some(), "the channel must be retained");
 }
 

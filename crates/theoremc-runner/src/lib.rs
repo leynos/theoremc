@@ -93,5 +93,8 @@ pub trait CommandRunner {
 }
 
 #[cfg(test)]
+mod telemetry_test_support;
+
+#[cfg(test)]
 #[path = "span_tests.rs"]
 mod span_tests;

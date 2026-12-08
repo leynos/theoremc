@@ -19,9 +19,15 @@ fn output_with_stdout(text: &str) -> CommandOutput {
     CommandOutput::new(ProcessExit::Code(0), stdout, empty(), Duration::ZERO)
 }
 
+/// A request targeting one proof file.
+fn proof_request() -> BackendRunRequest {
+    BackendRunRequest::new(RunTarget::ProofFile(Utf8PathBuf::from("proof.rs")))
+}
+
 /// Parse one protocol line and return the single outcome it reports.
 fn single_outcome(line: &str) -> TargetOutcome {
-    let mut result = parse_outcomes(&output_with_stdout(line)).expect("the line must parse");
+    let mut result =
+        parse_outcomes(&output_with_stdout(line), &proof_request()).expect("the line must parse");
     assert_eq!(
         result.outcomes.len(),
         1,
@@ -144,7 +150,7 @@ fn a_reason_name_becomes_the_status_reason(
 
 /// Assert that parsing the supplied stdout reports a missing verdict.
 fn assert_missing_verdict(stdout: &str) {
-    let result = parse_outcomes(&output_with_stdout(stdout))
+    let result = parse_outcomes(&output_with_stdout(stdout), &proof_request())
         .expect_err("stdout without a target line must not produce a result");
     assert!(
         matches!(
@@ -167,4 +173,123 @@ fn a_line_outside_the_protocol_contributes_no_outcome(#[case] line: &str) {
 #[test]
 fn empty_stdout_is_a_missing_verdict() {
     assert_missing_verdict("");
+}
+
+#[test]
+fn an_uncovered_requested_target_is_a_missing_verdict() {
+    let request = BackendRunRequest::new(RunTarget::Suite {
+        harnesses: vec![HarnessName::new("first"), HarnessName::new("second")],
+    });
+    let output = output_with_stdout("target=first status=proved\n");
+    let result = parse_outcomes(&output, &request);
+    assert!(
+        matches!(
+            result,
+            Err(BackendError::UnexpectedOutput {
+                reason: OutputReason::MissingVerdict
+            })
+        ),
+        "a verdict for only one requested target must be rejected"
+    );
+}
+
+#[test]
+fn verdicts_covering_every_requested_target_parse() {
+    let request = BackendRunRequest::new(RunTarget::Suite {
+        harnesses: vec![HarnessName::new("first"), HarnessName::new("second")],
+    });
+    let output = output_with_stdout("target=first status=proved\ntarget=second status=falsified\n");
+    let result = parse_outcomes(&output, &request).expect("both verdicts must parse");
+    assert_eq!(
+        result.outcomes.len(),
+        2,
+        "every requested target must have an outcome"
+    );
+}
+
+#[test]
+fn a_line_spanning_a_discarded_gap_is_not_a_verdict() {
+    let head = b"target=first status=".to_vec();
+    let tail = b"proved\ntarget=second status=proved\n".to_vec();
+    let stdout = CapturedStream::from_bookends(head, tail, 4096, 64);
+    assert!(
+        stdout.truncated,
+        "the fixture must drop bytes between the ends"
+    );
+    let output = CommandOutput::new(
+        ProcessExit::Code(0),
+        stdout,
+        CapturedStream::new(Vec::new(), 0, 16),
+        Duration::ZERO,
+    );
+    let request = BackendRunRequest::new(RunTarget::Suite {
+        harnesses: Vec::new(),
+    });
+    let result = parse_outcomes(&output, &request).expect("the complete tail line must parse");
+    assert_eq!(
+        result.outcomes.len(),
+        1,
+        "only the complete line in the retained tail may contribute"
+    );
+    assert_eq!(
+        result
+            .outcomes
+            .first()
+            .map(|outcome| outcome.native_target.as_str()),
+        Some("second"),
+        "the fabricated first verdict must not appear"
+    );
+}
+
+#[test]
+fn a_truncated_capture_with_no_retained_bytes_is_a_missing_verdict() {
+    let stdout = CapturedStream::from_bookends(Vec::new(), Vec::new(), 4096, 0);
+    let output = CommandOutput::new(
+        ProcessExit::Code(0),
+        stdout,
+        CapturedStream::new(Vec::new(), 0, 16),
+        Duration::ZERO,
+    );
+    let request = BackendRunRequest::new(RunTarget::Suite {
+        harnesses: Vec::new(),
+    });
+    let result = parse_outcomes(&output, &request);
+    assert!(
+        matches!(
+            result,
+            Err(BackendError::UnexpectedOutput {
+                reason: OutputReason::MissingVerdict
+            })
+        ),
+        "a capture with no retained bytes must not parse"
+    );
+}
+
+#[test]
+fn a_truncated_capture_with_only_a_complete_head_line_parses() {
+    let head = b"target=second status=proved\n".to_vec();
+    let stdout = CapturedStream::from_bookends(head, Vec::new(), 4096, 64);
+    let output = CommandOutput::new(
+        ProcessExit::Code(0),
+        stdout,
+        CapturedStream::new(Vec::new(), 0, 16),
+        Duration::ZERO,
+    );
+    let request = BackendRunRequest::new(RunTarget::Suite {
+        harnesses: Vec::new(),
+    });
+    let result = parse_outcomes(&output, &request).expect("the complete head line must parse");
+    assert_eq!(
+        result.outcomes.len(),
+        1,
+        "one head line must contribute one outcome"
+    );
+    assert_eq!(
+        result
+            .outcomes
+            .first()
+            .map(|outcome| outcome.native_target.as_str()),
+        Some("second"),
+        "the outcome must name the head line's target"
+    );
 }

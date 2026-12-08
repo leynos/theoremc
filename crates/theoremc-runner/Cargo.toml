@@ -25,7 +25,9 @@ proptest = { version = "1.11.0", default-features = false, features = ["std"] }
 rstest = "0.28.0"
 rstest-bdd = "0.6.0"
 rstest-bdd-macros = "0.6.0"
+serde.workspace = true
 tempfile = "3.15.0"
+trybuild = { version = "1.0.116", features = ["diff"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 
 [lints]

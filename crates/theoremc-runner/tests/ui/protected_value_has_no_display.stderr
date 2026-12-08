@@ -1,0 +1,8 @@
+error[E0277]: `ProtectedValue` doesn't implement `std::fmt::Display`
+ --> tests/ui/protected_value_has_no_display.rs:7:15
+  |
+7 |     println!("{value}");
+  |               ^^^^^^^ `ProtectedValue` cannot be formatted with the default formatter
+  |
+  = help: the trait `std::fmt::Display` is not implemented for `ProtectedValue`
+  = note: in format strings you may be able to use `{:?}` (or `{:#?}` for pretty-print) instead

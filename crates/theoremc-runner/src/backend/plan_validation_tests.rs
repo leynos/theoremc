@@ -1,4 +1,4 @@
-//! Additional run-plan validation cases.
+//! Run-plan validation cases for `validate.rs`.
 
 use rstest::rstest;
 

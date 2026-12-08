@@ -1,0 +1,23 @@
+error[E0277]: the trait bound `ProtectedValue: serde::Serialize` is not satisfied
+ --> tests/ui/protected_value_is_not_serializable.rs:8:27
+  |
+8 |     assert_serializable::<ProtectedValue>();
+  |                           ^^^^^^^^^^^^^^ the trait `Serialize` is not implemented for `ProtectedValue`
+  |
+  = note: for local types consider adding `#[derive(serde::Serialize)]` to your `ProtectedValue` type
+  = note: for types from other crates check whether the crate offers a `serde` feature flag
+  = help: the following other types implement trait `Serialize`:
+            &'a T
+            &'a mut T
+            `(T₁, T₂, …, Tₙ)` up to tuples of arity 16
+            Arguments<'a>
+            Atomic<bool>
+            Atomic<i16>
+            Atomic<i32>
+            Atomic<i64>
+          and $N others
+note: required by a bound in `assert_serializable`
+ --> tests/ui/protected_value_is_not_serializable.rs:5:27
+  |
+5 | fn assert_serializable<T: serde::Serialize>() {}
+  |                           ^^^^^^^^^^^^^^^^ required by this bound in `assert_serializable`

@@ -11,9 +11,10 @@ use camino::{Utf8Path, Utf8PathBuf};
 use super::{DEFAULT_FAKE_HOME, FAKE_HOME, FakeBackend};
 use crate::backend::{
     BackendArgument, BackendError, BackendId, BackendProvider, BackendRunRequest, BackendVersion,
-    DiscoveryRequest, EnvironmentSnapshot, HostTarget, HttpsUrl, InstallRequest, PlanningContext,
-    ProbeContext, ReleaseArtefact, ReleaseSource, ReleaseSourcePolicy, ResolvedRelease, RunTarget,
-    Sha256Digest,
+    DiscoveryRequest, EnvironmentSnapshot, HealthReport, HealthStatus, HostTarget, HttpsUrl,
+    InstallPlan, InstallRequest, InstallStep, PlanningContext, PreparationPolicy,
+    PreparationRequest, ProbeContext, ReleaseArtefact, ReleaseSource, ReleaseSourcePolicy,
+    ResolvedRelease, RunTarget, Sha256Digest,
 };
 use crate::test_support::ScriptedCommandRunner;
 use crate::{
@@ -188,4 +189,55 @@ fn the_success_scenario_records_stable_commands() {
         .expect("the fake health probe succeeds");
 
     insta::assert_debug_snapshot!("success_scenario_commands", runner.recorded());
+}
+
+/// Plan preparation for one health status and policy.
+fn preparation_plan(status: HealthStatus, policy: PreparationPolicy) -> InstallPlan {
+    let environment = EnvironmentSnapshot::from_pairs([(FAKE_HOME, DEFAULT_FAKE_HOME)]);
+    let backend = FakeBackend::new(environment.clone());
+    let sources = ReleaseSourcePolicy::https_only();
+    let planning = planning_context(&environment, &sources);
+    let installation = backend.installation();
+    let health = HealthReport::new(Vec::new(), None, status);
+    let request = PreparationRequest::new(&installation, &health, &planning, policy);
+    backend
+        .lifecycle()
+        .plan_preparation(&request)
+        .expect("the fake backend must plan preparation")
+}
+
+#[test]
+fn a_healthy_installation_needs_no_preparation() {
+    let plan = preparation_plan(
+        HealthStatus::Healthy,
+        PreparationPolicy::AllowToolchainInstall,
+    );
+    assert!(
+        plan.steps().is_empty(),
+        "a healthy installation must need no preparation"
+    );
+}
+
+#[test]
+fn a_report_only_policy_plans_nothing_for_a_missing_toolchain() {
+    let plan = preparation_plan(
+        HealthStatus::MissingToolchain,
+        PreparationPolicy::ReportOnly,
+    );
+    assert!(
+        plan.steps().is_empty(),
+        "a report-only policy must not plan an install"
+    );
+}
+
+#[test]
+fn an_allowed_install_plans_the_toolchain_command() {
+    let plan = preparation_plan(
+        HealthStatus::MissingToolchain,
+        PreparationPolicy::AllowToolchainInstall,
+    );
+    assert!(
+        matches!(plan.steps(), [InstallStep::Command(_)]),
+        "an allowed install must plan exactly the toolchain command"
+    );
 }

@@ -53,5 +53,6 @@ whitespace, removes the tagged lines, and requires the two bodies to be equal.
 
 A change to a proved kernel therefore needs the same textual change in its
 mirror. Verus files contain no `assume`, `admit`, or
-`#[verifier::external_body]`; the `make verus` acceptance command searches for
-them.
+`#[verifier::external_body]`. The acceptance sequence runs the separate check
+`rg -n '\b(assume|admit)\s*\(|external_body' verus/` after `make verus`; the
+Makefile target itself performs no search.

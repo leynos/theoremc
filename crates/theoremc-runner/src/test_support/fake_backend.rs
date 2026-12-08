@@ -326,10 +326,10 @@ impl BackendExecution for FakeBackend {
 
     fn parse_run(
         &self,
-        _request: &BackendRunRequest,
+        request: &BackendRunRequest,
         output: &CommandOutput,
     ) -> Result<BackendRunResult, BackendError> {
-        parse_outcomes(output)
+        parse_outcomes(output, request)
     }
 }
 

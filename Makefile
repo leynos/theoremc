@@ -127,11 +127,11 @@ clean: ## Remove build artefacts
 test: ## Run tests with warnings treated as errors
 	$(CARGO) fetch --locked
 	# trybuild builds its fixtures in a tree of its own (`<target>/tests/trybuild`)
-	# that a compile never fills, so the `expand` test would pay for them inside
-	# nextest's timer. Compile first, then run it once outside the timer, under the
-	# run's own flags.
+	# that a compile never fills, so the `expand` and `compile_fail` tests would
+	# pay for them inside nextest's timer. Compile first, then run them once
+	# outside the timer, under the run's own flags.
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --no-run $(WARM_FLAGS) $(BUILD_JOBS)
-	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --workspace --all-features --test expand $(BUILD_JOBS)
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test --workspace --all-features --test expand --test compile_fail $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) nextest run $(NEXTEST_FLAGS) $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" $(CARGO) test $(DOCTEST_FLAGS) $(BUILD_JOBS)
 

@@ -11,7 +11,7 @@ use rstest_bdd_macros::{given, scenario, then, when};
 use theoremc_runner::backend::{
     BackendError, BackendProvider, BackendRunRequest, BackendRunResult, BackendVersion, Capability,
     ChecksumPins, DiscoveryRequest, EnvironmentSnapshot, HealthReport, HealthStatus, HostTarget,
-    InstallPlan, InstallRequest, Installation, PlanningContext, PreparationPolicy,
+    InstallPlan, InstallRequest, Installation, NativeTarget, PlanningContext, PreparationPolicy,
     PreparationRequest, ProbeContext, ProofStatus, ReleaseSourcePolicy, ReplayRequest,
     ReplayResult, ResolvedRelease, RunPlan, RunTarget, StatusReason, VersionRequest,
     interpret_runner_failure,
@@ -53,6 +53,8 @@ struct World {
     failure: Option<BackendError>,
     /// The interpreted failure.
     interpreted: Option<BackendRunResult>,
+    /// The targets the interpreted request asked for.
+    requested_targets: Vec<NativeTarget>,
     /// The run plan's command specification.
     spec: Option<CommandSpec>,
     /// The protected-input channel.

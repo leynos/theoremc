@@ -10,7 +10,8 @@ use camino::{Utf8Component, Utf8Path};
 
 use super::descriptor::Capability;
 use super::error::{BackendError, InvalidRequestReason};
-use super::outcome::{BackendRunRequest, BackendRunResult, RunPlan, StatusReason};
+use super::identity::NativeTarget;
+use super::outcome::{BackendRunRequest, BackendRunResult, RunPlan, RunTarget, StatusReason};
 use super::provider::BackendProvider;
 use crate::{CommandError, CommandSpec, MAX_RETAINED_BYTES};
 
@@ -133,7 +134,8 @@ pub(crate) fn is_safe_relative(path: &Utf8Path) -> bool {
 ///
 /// A deadline makes every requested target undetermined with reason
 /// `timed_out`; a stdout limit makes them undetermined with reason
-/// `output_truncated`. Every other error is an operational command failure.
+/// `output_truncated`. An unrestricted suite names no harnesses, so it reports
+/// one suite-level target; every other error is an operational command failure.
 ///
 /// # Errors
 ///
@@ -142,7 +144,7 @@ pub fn interpret_runner_failure(
     request: &BackendRunRequest,
     error: &CommandError,
 ) -> Result<BackendRunResult, BackendError> {
-    let targets = request.target.native_targets();
+    let targets = failure_targets(&request.target);
     match error {
         CommandError::TimedOut { .. } => Ok(BackendRunResult::undetermined(
             &targets,
@@ -153,6 +155,19 @@ pub fn interpret_runner_failure(
             StatusReason::OutputTruncated,
         )),
         other => Err(BackendError::Command(Box::new(snapshot(other)))),
+    }
+}
+
+/// Return the targets a failure projection names.
+///
+/// An unrestricted suite has no native harness names yet, so the projection
+/// uses the suite-level name `suite` rather than dropping the reason.
+fn failure_targets(target: &RunTarget) -> Vec<NativeTarget> {
+    let targets = target.native_targets();
+    if targets.is_empty() {
+        vec![NativeTarget::new("suite")]
+    } else {
+        targets
     }
 }
 

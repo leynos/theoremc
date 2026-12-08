@@ -1,7 +1,7 @@
-// Scan helpers for the protected-input binding proof.
-//
-// The duplicate scan and the membership probe share one traversal so the
-// proof of fault priority rests on a single witness search.
+//! Scan helpers for the protected-input binding proof.
+//!
+//! The duplicate scan and the membership probe share one traversal so the
+//! proof of fault priority rests on a single witness search.
 
 use vstd::prelude::*;
 

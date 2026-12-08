@@ -9,6 +9,41 @@ use super::{EnvironmentSnapshot, PlanningContext, ProbeContext};
 use crate::backend::{HostTarget, ReleaseSourcePolicy};
 use crate::{CancellationSignal, CommandError, CommandOutput, CommandRequest, CommandRunner};
 
+/// The platform's PATH separator.
+#[cfg(not(windows))]
+const PATH_SEP: char = ':';
+#[cfg(windows)]
+const PATH_SEP: char = ';';
+
+/// An absolute directory on this platform.
+#[cfg(not(windows))]
+const ABSOLUTE_DIR: &str = "/opt/fake/bin";
+#[cfg(windows)]
+const ABSOLUTE_DIR: &str = r"C:\opt\fake\bin";
+
+/// A second absolute directory on this platform.
+#[cfg(not(windows))]
+const OTHER_ABSOLUTE_DIR: &str = "/usr/bin";
+#[cfg(windows)]
+const OTHER_ABSOLUTE_DIR: &str = r"C:\usr\bin";
+
+/// An absolute program on this platform.
+#[cfg(not(windows))]
+const ABSOLUTE_PROGRAM: &str = "/opt/fake/bin/fake";
+#[cfg(windows)]
+const ABSOLUTE_PROGRAM: &str = r"C:\opt\fake\bin\fake.exe";
+
+/// A PATH entry that preserves a parent-directory component.
+#[cfg(not(windows))]
+const PARENT_ENTRY: &str = "/opt/../usr/bin";
+#[cfg(windows)]
+const PARENT_ENTRY: &str = r"C:\opt\..\usr\bin";
+
+/// Join PATH entries with this platform's separator.
+fn path_value(entries: &[&str]) -> String {
+    entries.join(&PATH_SEP.to_string())
+}
+
 /// A runner that refuses every request before a process is created.
 struct NeverRuns;
 
@@ -41,24 +76,26 @@ fn an_environment_snapshot_reads_the_supplied_pairs() {
 
 #[test]
 fn an_absolute_program_is_its_own_candidate() {
-    let environment = EnvironmentSnapshot::from_pairs([("PATH", "/usr/bin:/bin")]);
-    let candidates = environment.program_candidates("/opt/fake/bin/fake");
+    let path = path_value(&[OTHER_ABSOLUTE_DIR]);
+    let environment = EnvironmentSnapshot::from_pairs([("PATH", path.as_str())]);
+    let candidates = environment.program_candidates(ABSOLUTE_PROGRAM);
     assert_eq!(
         candidates,
-        vec![Utf8PathBuf::from("/opt/fake/bin/fake")],
+        vec![Utf8PathBuf::from(ABSOLUTE_PROGRAM)],
         "an absolute program must not be joined to a PATH entry"
     );
 }
 
 #[test]
 fn each_path_entry_contributes_one_candidate() {
-    let environment = EnvironmentSnapshot::from_pairs([("PATH", ":/usr/bin::/opt/fake/bin:")]);
+    let path = path_value(&["", OTHER_ABSOLUTE_DIR, "", ABSOLUTE_DIR, ""]);
+    let environment = EnvironmentSnapshot::from_pairs([("PATH", path.as_str())]);
     let candidates = environment.program_candidates("fake");
     assert_eq!(
         candidates,
         vec![
-            Utf8PathBuf::from("/usr/bin/fake"),
-            Utf8PathBuf::from("/opt/fake/bin/fake"),
+            Utf8PathBuf::from(OTHER_ABSOLUTE_DIR).join("fake"),
+            Utf8PathBuf::from(ABSOLUTE_DIR).join("fake"),
         ],
         "only non-empty PATH entries must contribute a candidate"
     );
@@ -75,22 +112,23 @@ fn a_missing_path_yields_no_candidates() {
 
 #[test]
 fn parent_directory_entries_are_not_normalized() {
-    let environment = EnvironmentSnapshot::from_pairs([("PATH", "/opt/../usr/bin")]);
+    let environment = EnvironmentSnapshot::from_pairs([("PATH", PARENT_ENTRY)]);
     let candidates = environment.program_candidates("fake");
     assert_eq!(
         candidates,
-        vec![Utf8PathBuf::from("/opt/../usr/bin/fake")],
+        vec![Utf8PathBuf::from(PARENT_ENTRY).join("fake")],
         "a candidate must preserve its literal PATH entry"
     );
 }
 
 #[test]
 fn relative_path_entries_yield_no_candidates() {
-    let environment = EnvironmentSnapshot::from_pairs([("PATH", "bin:./tools:/usr/bin")]);
+    let path = path_value(&["bin", "./tools", OTHER_ABSOLUTE_DIR]);
+    let environment = EnvironmentSnapshot::from_pairs([("PATH", path.as_str())]);
     let candidates = environment.program_candidates("fake");
     assert_eq!(
         candidates,
-        vec![Utf8PathBuf::from("/usr/bin/fake")],
+        vec![Utf8PathBuf::from(OTHER_ABSOLUTE_DIR).join("fake")],
         "only absolute PATH entries may name a program candidate"
     );
 }

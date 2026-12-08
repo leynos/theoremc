@@ -12,7 +12,7 @@ use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 use tracing_subscriber::prelude::*;
 
-use crate::span_tests::RecordingLayer;
+use crate::telemetry_test_support::RecordingLayer;
 use crate::{
     BindingFault, CancellationSignal, CommandError, CommandRequest, CommandRunner, CommandSpec,
     DeliveryMode, ProtectedInputChannel, ProtectedInputDeclaration, ProtectedInputName,
@@ -59,11 +59,23 @@ fn scripted_renders(request: &CommandRequest<'_>) -> Vec<String> {
         .collect()
 }
 
+/// The companion command every platform can start.
+#[cfg(not(windows))]
+fn companion_spec() -> CommandSpec {
+    CommandSpec::new("/bin/true", Vec::<String>::new(), "/")
+}
+
+/// The companion command every platform can start.
+#[cfg(windows)]
+fn companion_spec() -> CommandSpec {
+    CommandSpec::new(r"C:\Windows\System32\cmd.exe", ["/C", "exit", "0"], r"C:\")
+}
+
 /// Capture the process-run span fields of one unprotected companion run.
 fn captured_span_fields() -> (Vec<String>, bool) {
     let layer = RecordingLayer::default();
     let subscriber = tracing_subscriber::registry().with(layer.clone());
-    let companion = CommandSpec::new("/bin/true", Vec::<String>::new(), "/tmp");
+    let companion = companion_spec();
     let outcome = tracing::subscriber::with_default(subscriber, || {
         SystemCommandRunner.run(&CommandRequest::new(&companion))
     });

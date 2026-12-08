@@ -25,7 +25,11 @@ use crate::protected::ProtectedInputDeclaration;
 /// ```
 /// use theoremc_runner::MAX_RETAINED_BYTES;
 ///
-/// assert_eq!(MAX_RETAINED_BYTES, 16 * 1024 * 1024);
+/// assert_eq!(
+///     MAX_RETAINED_BYTES,
+///     16 * 1024 * 1024,
+///     "the ceiling must be 16 MiB"
+/// );
 /// ```
 pub const MAX_RETAINED_BYTES: usize = 16 * 1024 * 1024;
 
@@ -110,10 +114,15 @@ impl StreamLimit {
     /// use theoremc_runner::{OverflowPolicy, StreamLimit};
     ///
     /// let limit = StreamLimit::bookend(1024, 3072);
-    /// assert_eq!(limit.bytes, 4096);
+    /// assert_eq!(
+    ///     limit.bytes,
+    ///     4096,
+    ///     "the clamped limit must retain head plus tail"
+    /// );
     /// assert_eq!(
     ///     limit.policy,
-    ///     OverflowPolicy::Bookend { head_bytes: 1024 }
+    ///     OverflowPolicy::Bookend { head_bytes: 1024 },
+    ///     "the head must keep its requested share"
     /// );
     /// ```
     #[must_use]
@@ -146,10 +155,15 @@ impl StreamLimit {
     /// use theoremc_runner::{OverflowPolicy, StreamLimit};
     ///
     /// let limit = StreamLimit::backend_default();
-    /// assert_eq!(limit.bytes, 16 * 1024 * 1024);
+    /// assert_eq!(
+    ///     limit.bytes,
+    ///     16 * 1024 * 1024,
+    ///     "the backend default must stay within the ceiling"
+    /// );
     /// assert_eq!(
     ///     limit.policy,
-    ///     OverflowPolicy::Bookend { head_bytes: 4 * 1024 * 1024 }
+    ///     OverflowPolicy::Bookend { head_bytes: 4 * 1024 * 1024 },
+    ///     "the backend default must split 4 MiB head and 12 MiB tail"
     /// );
     /// ```
     #[must_use]
@@ -260,7 +274,11 @@ impl CommandSpec {
     /// );
     /// let spec = CommandSpec::new("true", Vec::<String>::new(), "/tmp")
     ///     .with_protected_input(declaration);
-    /// assert_eq!(spec.protected_inputs.len(), 1);
+    /// assert_eq!(
+    ///     spec.protected_inputs.len(),
+    ///     1,
+    ///     "the declaration must be appended"
+    /// );
     /// ```
     #[must_use]
     pub fn with_protected_input(mut self, declaration: ProtectedInputDeclaration) -> Self {

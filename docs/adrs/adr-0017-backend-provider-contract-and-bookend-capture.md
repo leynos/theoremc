@@ -92,8 +92,11 @@ the reported set follows the objects rather than the descriptor alone.
 Planning methods receive `PlanningContext` and return argument-vector plans.
 `validate_run_plan` requires an absolute UTF-8 program, UTF-8 arguments, and
 stream limits within `MAX_RETAINED_BYTES`. `InstallPlan::validate` enforces the
-release-source policy (HTTPS only under production), a valid SHA-256 digest,
-bounded downloads, and install paths that stay under the staging root.
+release-source policy (HTTPS downloads and Cargo crate sources under
+production; local archives only for tests), a valid SHA-256 digest, bounded
+downloads, and lexical containment of install paths. It does not resolve
+symlinks; the install executor must enforce filesystem containment against the
+staging root.
 
 Outcomes use ADR-0007's six terminal statuses with optional reasons.
 `interpret_runner_failure` projects a deadline to `Undetermined` with reason

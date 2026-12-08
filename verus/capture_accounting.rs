@@ -1,12 +1,12 @@
-// Mirror of crates/theoremc-runner/src/capture.rs, proved with Verus.
-//
-// The abstract model (docs/theoremc-design.md §8.6): a stream is a finite
-// sequence C of bytes; the head limit is h and the tail limit is t. After
-// consuming C the account holds the first min(|C|, h) bytes as the head and
-// the final min(max(|C| - h, 0), t) bytes as the tail, in arrival order.
-// `bytes_seen` saturates at u64::MAX. The ring representation is shared with
-// production (ADR-0016, D17): the tail is a growable vector plus the index of
-// its oldest byte once full.
+//! Mirror of crates/theoremc-runner/src/capture.rs, proved with Verus.
+//!
+//! The abstract model (docs/theoremc-design.md §8.6): a stream is a finite
+//! sequence C of bytes; the head limit is h and the tail limit is t. After
+//! consuming C the account holds the first min(|C|, h) bytes as the head and
+//! the final min(max(|C| - h, 0), t) bytes as the tail, in arrival order.
+//! `bytes_seen` saturates at u64::MAX. The ring representation is shared with
+//! production (ADR-0016, D17): the tail is a growable vector plus the index of
+//! its oldest byte once full.
 
 use vstd::prelude::*;
 

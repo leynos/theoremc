@@ -106,6 +106,14 @@ fn a_duplicate_reference_is_rejected_and_keeps_the_first_binding() {
         vec![input_ref],
         "the first binding must remain the only binding"
     );
+    assert_eq!(
+        channel
+            .values
+            .get(&input_ref)
+            .map(|value| value.bytes.as_slice()),
+        Some([1, 2, 3].as_slice()),
+        "the rejected insert must retain the original value"
+    );
 }
 
 #[test]

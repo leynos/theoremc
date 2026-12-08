@@ -3,11 +3,11 @@
 //! The protocol is deliberately small: one `target=<name> status=<status>`
 //! line per outcome, with an optional `reason=<reason>`.
 
-use crate::CommandOutput;
 use crate::backend::{
     BackendArgument, BackendError, BackendRunRequest, BackendRunResult, NativeTarget, OutputReason,
     ProofStatus, RunTarget, StatusReason, TargetOutcome,
 };
+use crate::{CapturedStream, CommandOutput};
 
 /// Build the argument vector one run request implies.
 pub(super) fn run_arguments(request: &BackendRunRequest) -> Vec<String> {
@@ -35,33 +35,86 @@ pub(super) fn run_arguments(request: &BackendRunRequest) -> Vec<String> {
 }
 
 /// Parse the fake line protocol into per-target outcomes.
-pub(super) fn parse_outcomes(output: &CommandOutput) -> Result<BackendRunResult, BackendError> {
-    let stdout = String::from_utf8_lossy(&output.stdout.bytes);
-    let mut outcomes = Vec::new();
-    for line in stdout.lines() {
-        let Some((target_cell, status_cell)) = line.split_once(" status=") else {
-            continue;
-        };
-        let Some(target_name) = target_cell.strip_prefix("target=") else {
-            continue;
-        };
-        let (status_name, reason) = status_cell
-            .split_once(" reason=")
-            .map_or((status_cell, None), |(status_name, reason_text)| {
-                (status_name, parse_reason(reason_text))
-            });
-        outcomes.push(TargetOutcome::new(
-            NativeTarget::new(target_name),
-            parse_status(status_name),
-            reason,
-        ));
-    }
+///
+/// A truncated capture is parsed as two regions, because the retained prefix
+/// and suffix are not adjacent in the child's output; a line spanning the
+/// discarded gap must not become a verdict.
+pub(super) fn parse_outcomes(
+    output: &CommandOutput,
+    request: &BackendRunRequest,
+) -> Result<BackendRunResult, BackendError> {
+    let outcomes: Vec<TargetOutcome> = protocol_lines(&output.stdout)
+        .iter()
+        .filter_map(|line| parse_line(line))
+        .collect();
     if outcomes.is_empty() {
-        return Err(BackendError::UnexpectedOutput {
-            reason: OutputReason::MissingVerdict,
-        });
+        return Err(missing_verdict());
+    }
+    let requested = request.target.native_targets();
+    if !requested.is_empty()
+        && requested.iter().any(|target| {
+            !outcomes
+                .iter()
+                .any(|outcome| outcome.native_target == *target)
+        })
+    {
+        return Err(missing_verdict());
     }
     Ok(BackendRunResult::new(outcomes, false))
+}
+
+/// Return the complete protocol lines a capture can safely contribute.
+fn protocol_lines(stream: &CapturedStream) -> Vec<String> {
+    if stream.truncated {
+        let mut lines = complete_lines(stream.head(), false, true);
+        lines.extend(complete_lines(stream.tail(), true, false));
+        lines
+    } else {
+        String::from_utf8_lossy(&stream.bytes)
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+/// Split one retained region into complete lines.
+///
+/// `drop_first` discards a leading fragment whose start was dropped, and
+/// `drop_last` discards a trailing fragment whose end was dropped.
+fn complete_lines(bytes: &[u8], drop_first: bool, drop_last: bool) -> Vec<String> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    if drop_last {
+        lines.pop();
+    }
+    if drop_first && !lines.is_empty() {
+        lines.remove(0);
+    }
+    lines.retain(|line| !line.is_empty());
+    lines
+}
+
+/// Parse one protocol line, ignoring anything outside the protocol.
+fn parse_line(line: &str) -> Option<TargetOutcome> {
+    let (target_cell, status_cell) = line.split_once(" status=")?;
+    let target_name = target_cell.strip_prefix("target=")?;
+    let (status_name, reason) = status_cell
+        .split_once(" reason=")
+        .map_or((status_cell, None), |(status_name, reason_text)| {
+            (status_name, parse_reason(reason_text))
+        });
+    Some(TargetOutcome::new(
+        NativeTarget::new(target_name),
+        parse_status(status_name),
+        reason,
+    ))
+}
+
+/// Build the error for output that does not cover every requested target.
+const fn missing_verdict() -> BackendError {
+    BackendError::UnexpectedOutput {
+        reason: OutputReason::MissingVerdict,
+    }
 }
 
 /// Parse a proof status name.

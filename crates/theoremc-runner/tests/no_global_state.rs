@@ -23,7 +23,15 @@ const FORBIDDEN: [&str; 6] = [
 ];
 
 /// Direct process construction outside the system adapter.
-const PROCESS_COMMAND: &str = "std::process::Command";
+const PROCESS_COMMAND: &str = "process::Command";
+
+/// One production source file.
+struct Source<'a> {
+    /// The file's path relative to `src`.
+    path: &'a str,
+    /// The file's text without comments.
+    code: &'a str,
+}
 
 /// Every Rust source under `src`, as `(relative path, text)`.
 fn rust_sources(directory: &Dir, prefix: &str) -> Vec<(String, String)> {
@@ -61,29 +69,148 @@ fn without_comments(text: &str) -> String {
 }
 
 /// Assert that one file contains no forbidden token.
-fn check_forbidden_tokens(path: &str, code: &str) {
+fn check_forbidden_tokens(source: &Source<'_>) {
     for token in FORBIDDEN {
-        assert!(!code.contains(token), "{path} must not contain {token}");
-    }
-}
-
-/// Assert that only the system adapter constructs a process.
-fn check_process_construction(path: &str, code: &str) {
-    if path != "system.rs" {
         assert!(
-            !code.contains(PROCESS_COMMAND),
-            "{path} must not construct a process directly"
+            !source.code.contains(token),
+            "{} must not contain {token}",
+            source.path
         );
     }
 }
 
-/// Assert that provider code does not reach the process or system adapter.
-fn check_provider_boundary(path: &str, code: &str) {
-    if path.starts_with("backend/") || path.starts_with("test_support/") {
-        for forbidden in ["std::process", "crate::system"] {
-            assert!(!code.contains(forbidden), "{path} must not use {forbidden}");
-        }
+/// Normalize an import or call so grouped braces and whitespace do not hide a
+/// path.
+fn normalized(code: &str) -> String {
+    code.chars()
+        .filter(|character| !character.is_whitespace() && *character != '{' && *character != '}')
+        .collect()
+}
+
+/// Return the alias an import binds to the `process` module, if any.
+fn process_alias(source: &Source<'_>) -> Option<String> {
+    let normalized = normalized(source.code);
+    let (_, rest) = normalized.split_once("processas")?;
+    let alias: String = rest
+        .chars()
+        .take_while(|character| character.is_alphanumeric() || *character == '_')
+        .collect();
+    (!alias.is_empty()).then_some(alias)
+}
+
+/// Return whether an aliased process import constructs a command.
+fn aliased_process_call(source: &Source<'_>) -> bool {
+    let normalized = normalized(source.code);
+    process_alias(source).is_some_and(|alias| normalized.contains(&format!("{alias}::Command")))
+}
+
+/// Return the process construction a file contains, unless it is the adapter.
+fn process_violation(source: &Source<'_>) -> Option<&'static str> {
+    if source.path == "system.rs" {
+        return None;
     }
+    let direct = normalized(source.code).contains(PROCESS_COMMAND);
+    (direct || aliased_process_call(source)).then_some(PROCESS_COMMAND)
+}
+
+/// Return the forbidden adapter path provider code contains.
+fn provider_boundary_violation(source: &Source<'_>) -> Option<&'static str> {
+    if source.path.starts_with("backend/") || source.path.starts_with("test_support/") {
+        let code = normalized(source.code);
+        ["std::process", "process::", "crate::system"]
+            .into_iter()
+            .find(|forbidden| code.contains(forbidden))
+    } else {
+        None
+    }
+}
+
+/// Assert that only the system adapter constructs a process.
+fn check_process_construction(source: &Source<'_>) {
+    assert!(
+        process_violation(source).is_none(),
+        "{} must not construct a process directly",
+        source.path
+    );
+}
+
+/// Assert that provider code does not reach the process or system adapter.
+fn check_provider_boundary(source: &Source<'_>) {
+    assert!(
+        provider_boundary_violation(source).is_none(),
+        "{} must not reach the process or system adapter",
+        source.path
+    );
+}
+
+/// Assert that provider code cannot reach process construction.
+fn assert_process_rejected(source: &Source<'_>) {
+    assert!(
+        process_violation(source).is_some(),
+        "a process access must be rejected: {}",
+        source.code
+    );
+}
+
+/// A provider source with one process access.
+const fn process_source(code: &'static str) -> Source<'static> {
+    Source {
+        path: "backend/probe.rs",
+        code,
+    }
+}
+
+#[test]
+fn grouped_process_imports_are_rejected() {
+    assert_process_rejected(&process_source(
+        "use std::{process::Command}; Command::new(\"probe\").output();",
+    ));
+}
+
+#[test]
+fn aliased_process_imports_are_rejected() {
+    assert_process_rejected(&process_source(
+        "use std::{process as proc}; proc::Command::new(\"probe\").output();",
+    ));
+}
+
+#[test]
+fn fully_qualified_process_calls_are_rejected() {
+    assert_process_rejected(&process_source(
+        "std::process::Command::new(\"probe\").output();",
+    ));
+}
+
+#[test]
+fn the_system_adapter_may_construct_a_process() {
+    let source = Source {
+        path: "system.rs",
+        code: "std::process::Command::new(\"probe\");",
+    };
+    assert!(
+        process_violation(&source).is_none(),
+        "the system adapter owns process construction"
+    );
+}
+
+#[test]
+fn provider_code_may_not_import_the_process_module() {
+    let backend = Source {
+        path: "backend/probe.rs",
+        code: "use std::process;",
+    };
+    assert!(
+        provider_boundary_violation(&backend).is_some(),
+        "provider code must not import the process module"
+    );
+    let support = Source {
+        path: "test_support/probe.rs",
+        code: "crate::system::run();",
+    };
+    assert!(
+        provider_boundary_violation(&support).is_some(),
+        "test support must not reach the system adapter"
+    );
 }
 
 #[test]
@@ -101,8 +228,9 @@ fn the_runner_holds_no_process_global_state() {
 
     for (path, text) in &sources {
         let code = without_comments(text);
-        check_forbidden_tokens(path, &code);
-        check_process_construction(path, &code);
-        check_provider_boundary(path, &code);
+        let source = Source { path, code: &code };
+        check_forbidden_tokens(&source);
+        check_process_construction(&source);
+        check_provider_boundary(&source);
     }
 }

@@ -92,10 +92,54 @@ fn runner_failures_with_partial_evidence_are_undetermined(
         "the status must be undetermined"
     );
     assert_eq!(
+        result
+            .outcomes
+            .first()
+            .map(|outcome| outcome.native_target.as_str()),
+        Some("smoke"),
+        "the outcome must name the requested target"
+    );
+    assert_eq!(
         result.outcomes.first().and_then(|outcome| outcome.reason),
         Some(reason),
         "the status must carry the mapped reason"
     );
+}
+
+#[rstest]
+#[case::timed_out(CommandError::TimedOut { deadline: Duration::from_secs(1) }, StatusReason::TimedOut)]
+#[case::stdout_limit(stdout_limit(), StatusReason::OutputTruncated)]
+fn an_unrestricted_suite_failure_names_the_suite_target(
+    #[case] error: CommandError,
+    #[case] reason: StatusReason,
+) {
+    let request = BackendRunRequest::new(RunTarget::Suite {
+        harnesses: Vec::new(),
+    });
+    let result = interpret_runner_failure(&request, &error)
+        .expect("a deadline or stdout limit is data, not an error");
+    assert_eq!(
+        result.outcomes.len(),
+        1,
+        "an unrestricted suite must report one suite-level outcome"
+    );
+    let outcome = result.outcomes.first().expect("the outcome must exist");
+    assert_eq!(
+        outcome.native_target.as_str(),
+        "suite",
+        "the outcome must name the suite-level target"
+    );
+    assert_eq!(
+        outcome.status,
+        ProofStatus::Undetermined,
+        "the suite must be undetermined"
+    );
+    assert_eq!(
+        outcome.reason,
+        Some(reason),
+        "the suite must retain the failure reason"
+    );
+    assert!(result.partial, "the result must mark the run incomplete");
 }
 
 #[rstest]
@@ -176,5 +220,18 @@ fn a_protected_argument_keeps_only_its_reference() {
         request.arguments,
         vec![argument],
         "the argument must be kept"
+    );
+}
+
+#[test]
+fn an_empty_target_list_still_builds_a_partial_result() {
+    let result = BackendRunResult::undetermined(&[], StatusReason::TimedOut);
+    assert!(
+        result.outcomes.is_empty(),
+        "an empty target list has no per-target outcomes"
+    );
+    assert!(
+        result.partial,
+        "a result without coverage must be marked partial"
     );
 }

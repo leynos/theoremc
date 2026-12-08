@@ -111,6 +111,32 @@ fn the_verus_pins_are_not_overridable_from_the_environment() {
 }
 
 #[test]
+fn an_inherited_prover_tools_is_overridden() {
+    let sentinel = "/tmp/theoremc-inherited-prover-tools";
+    let output = Command::new("make")
+        .current_dir(repo_root())
+        .args(["-n", "verus"])
+        .env("PROVER_TOOLS", sentinel)
+        .env_remove("PROVER_TOOLS_CONTRACT_TEST")
+        .output()
+        .expect("`make -n` must run");
+    assert!(
+        output.status.success(),
+        "`make -n verus` must succeed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).expect("make writes UTF-8");
+    assert!(
+        text.contains("rust-prover-tools@"),
+        "an inherited PROVER_TOOLS must not replace the pinned installer: {text}"
+    );
+    assert!(
+        !text.contains(sentinel),
+        "an inherited PROVER_TOOLS must not select the command: {text}"
+    );
+}
+
+#[test]
 fn the_verus_recipes_delegate_to_the_pinned_installer() {
     for target in ["install-verus", "verus"] {
         let recipe = recipe(target);

@@ -44,7 +44,7 @@ Feature: Backend provider contract
     And the scripted runner recorded no execution
 
   Scenario: Replay is unavailable for a provider without replay capability
-    Given a fake backend registered as "no-replay" without replay capability
+    Given a fake backend without replay capability
     When the caller asks for the replay capability
     Then no replay capability is available
     And the descriptor does not declare replay

@@ -10,7 +10,14 @@ use super::{
     DownloadLimits, HttpsUrl, InstallPlan, InstallStep, InvalidRequestReason, ReleaseArtefact,
     ReleaseSource, ReleaseSourcePolicy, Sha256Digest, validate_run_plan,
 };
+use crate::backend::MAX_DOWNLOAD_BYTES;
 use crate::{CommandSpec, MAX_RETAINED_BYTES};
+
+/// An absolute program on this platform.
+#[cfg(not(windows))]
+const ABSOLUTE_PROGRAM: &str = "/opt/fake/bin/fake";
+#[cfg(windows)]
+const ABSOLUTE_PROGRAM: &str = r"C:\opt\fake\bin\fake.exe";
 
 /// A valid lowercase SHA-256 digest.
 fn valid_digest() -> Sha256Digest {
@@ -93,16 +100,43 @@ fn an_invalid_digest_is_rejected() {
     );
 }
 
-#[test]
-fn out_of_bounds_download_limits_are_rejected() {
+#[rstest]
+#[case::zero_bytes(
+    DownloadLimits::new(0, Duration::from_secs(15), Duration::from_secs(300)),
+    Some(InvalidRequestReason::DownloadLimits)
+)]
+#[case::over_the_ceiling(
+    DownloadLimits::new(
+        MAX_DOWNLOAD_BYTES + 1,
+        Duration::from_secs(15),
+        Duration::from_secs(300)
+    ),
+    Some(InvalidRequestReason::DownloadLimits)
+)]
+#[case::zero_connect_timeout(
+    DownloadLimits::new(1024, Duration::ZERO, Duration::from_secs(300)),
+    Some(InvalidRequestReason::DownloadLimits)
+)]
+#[case::zero_total_timeout(
+    DownloadLimits::new(1024, Duration::from_secs(15), Duration::ZERO),
+    Some(InvalidRequestReason::DownloadLimits)
+)]
+#[case::at_the_ceiling(
+    DownloadLimits::new(MAX_DOWNLOAD_BYTES, Duration::from_secs(15), Duration::from_secs(300)),
+    None
+)]
+fn every_download_bound_is_checked_independently(
+    #[case] limits: DownloadLimits,
+    #[case] expected: Option<InvalidRequestReason>,
+) {
     let step = InstallStep::Download {
         artefact: ReleaseArtefact::new(https(), valid_digest()),
-        limits: DownloadLimits::new(0, Duration::ZERO, Duration::from_secs(1)),
+        limits,
     };
     assert_eq!(
         invalid_reason(&plan(step).validate(&ReleaseSourcePolicy::https_only())),
-        Some(InvalidRequestReason::DownloadLimits),
-        "zero-byte download limits must be rejected"
+        expected,
+        "each download bound must be checked on its own"
     );
 }
 
@@ -122,6 +156,26 @@ fn unsafe_install_paths_are_rejected(#[case] path: &str) {
     );
 }
 
+#[rstest]
+#[case::extract_archive(InstallStep::Extract {
+    archive: Utf8PathBuf::from(".."),
+    destination: Utf8PathBuf::from("staging"),
+})]
+#[case::extract_destination(InstallStep::Extract {
+    archive: Utf8PathBuf::from("archive.zip"),
+    destination: Utf8PathBuf::from("/tmp"),
+})]
+#[case::normalize_root(InstallStep::Normalize {
+    expected_root: Utf8PathBuf::from("a/../b"),
+})]
+fn every_install_path_is_validated(#[case] step: InstallStep) {
+    assert_eq!(
+        invalid_reason(&plan(step).validate(&ReleaseSourcePolicy::https_only())),
+        Some(InvalidRequestReason::InstallPath),
+        "each install path must stay inside the staging root"
+    );
+}
+
 #[test]
 fn a_relative_planned_program_is_rejected() {
     let spec = CommandSpec::new("fake", Vec::<String>::new(), "/tmp");
@@ -136,7 +190,7 @@ fn a_relative_planned_program_is_rejected() {
 
 #[test]
 fn a_run_plan_with_bookend_limits_passes() {
-    let spec = CommandSpec::new("/opt/fake/bin/fake", ["prove"], "/tmp")
+    let spec = CommandSpec::new(ABSOLUTE_PROGRAM, ["prove"], "/tmp")
         .with_stdout(crate::StreamLimit::backend_default())
         .with_stderr(crate::StreamLimit::backend_default());
     assert!(
@@ -147,7 +201,7 @@ fn a_run_plan_with_bookend_limits_passes() {
 
 #[test]
 fn a_run_plan_over_the_ceiling_is_rejected() {
-    let spec = CommandSpec::new("/opt/fake/bin/fake", ["prove"], "/tmp")
+    let spec = CommandSpec::new(ABSOLUTE_PROGRAM, ["prove"], "/tmp")
         .with_stdout(crate::StreamLimit::fail(MAX_RETAINED_BYTES + 1));
     assert_eq!(
         invalid_reason(&validate_run_plan(&RunPlan::new(spec))),

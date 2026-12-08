@@ -183,7 +183,12 @@ pub struct ReleaseSourcePolicy {
 }
 
 impl ReleaseSourcePolicy {
-    /// Accept HTTPS sources only.
+    /// Accept HTTPS downloads and Cargo crate sources, rejecting local
+    /// archives.
+    ///
+    /// A `CargoCrate` source is accepted because Cargo fetches the registry
+    /// over HTTPS and enforces TLS itself; the policy still rejects a local
+    /// archive, which bypasses transport security.
     #[must_use]
     pub const fn https_only() -> Self {
         Self { allow_local: false }

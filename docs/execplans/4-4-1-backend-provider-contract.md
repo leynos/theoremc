@@ -120,8 +120,8 @@ supervision, the single-thread poll loop, stdin delivery of protected inputs,
 timeouts and cancellations as data, a cleared child environment with absolute
 programs, the fake-tool executable, and removal of `wait-timeout`.
 
-Handed off to roadmap 4.2.4 (or 4.2.3 if it lands first): committing and
-passing the JSON stream-isolation regression test specified in `EP-H1`.
+Handed off to roadmap 4.2.4: committing and passing the JSON stream-isolation
+regression test specified in `EP-H1`.
 
 Out of scope for every 4.4 task named above: `theoremc.toml` intent,
 `theoremc.lock`, the backend cache, `BackendRegistry`, and `backend` commands
@@ -451,6 +451,19 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   ADR-0017 (`D44`); the ADR file, contents, design, developers' guide, roadmap,
   and the ADR-0014/0015 amendment notes were updated. `#260` must renumber to
   ADR-0018.
+- [x] (2026-12-08) CodeRabbit formal review at `a3c39cb` (changes requested:
+  18 inline findings and three pre-merge rows). Repairs: platform-aware PATH
+  and program fixtures; independent download-bound and install-path cases; the
+  Cargo-source exception documented in the HTTPS policy; a suite-level
+  `Undetermined` outcome for unrestricted suites; the duplicate-insert
+  retention check; diagnostic messages in doctests and tests; region-aware
+  fake-output parsing with request-coverage checks; outcome target-identity
+  assertions; a grouped-import process check with negative fixtures; lexical
+  containment wording in the ADR and design; 4.2.4 test ownership and command;
+  the stderr-excerpt exception; the separate forbidden-construct search in the
+  Verus README; an inherited-`PROVER_TOOLS` override test; a platform-neutral
+  span recorder; `//!` Verus module headers; trybuild compile-fail contracts for
+  `ProtectedValue`; and fake preparation branch tests.
 - [ ] `EP-M5` moved to roadmap 4.4.2 (`D29`).
 - [x] (2026-12-02) PR A published: the branch's existing planning pull
   request #258 was adopted as the layer A pull request, retitled and given the
@@ -572,7 +585,10 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   required, and removing them to meet the estimate would weaken the delivered
   guarantees. The spend breakdown and the duplication, reuse, and deferral
   measures are recorded in `Outcomes & retrospective`. Date/Author: 2026-12-08,
-  maintainer (recorded by the implementation agent).
+  maintainer (recorded by the implementation agent). Status (2026-12-10): the
+  review-required repairs and compile contracts raised the final measured spend
+  to 113 files and 11,118 code lines against the current base; this
+  authorization covers that count.
 - D44. Decision: renumber this plan's ADR from 0016 to 0017. `main` merged the
   OrthoConfig 0.12.0 migration (`61db5ea`) with ADR-0016 on 2026-12-02, before
   this stack landed, and the lowest-open-PR rule from `D24` gives the remaining
@@ -835,9 +851,9 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   roadmap 4.1.4's promise that subprocess output cannot leak beside a JSON
   document, and the test lands in the integration pull request of roadmap task
   4.2.4 (`check`), the first command that runs a child through the production
-  runner behind the application's JSON emitter. If 4.2.3 (`list` and `get`)
-  lands first, it carries the test instead. The roadmap records the handoff on
-  4.2.4 and links the test from 4.1.4. Rationale: this plan adds no
+  runner behind the application's JSON emitter. 4.2.3 (`list` and `get`) does
+  not implement `check`, so it cannot carry the test. The roadmap records the
+  handoff on 4.2.4 and links the test from 4.1.4. Rationale: this plan adds no
   command-line caller (backend commands arrive in 4.4.3); [#257] wires
   `cargo metadata` into a library function but into no command (`Commands`
   still holds only `context`); and [#260] (4.1.4) delivers the JSON emitter
@@ -897,9 +913,13 @@ work (about 2,400 lines) belongs to roadmap 4.4.2's own plan.
   with whitespace ignored, because `mapsplice` reflows untouched lists.
   `backend run` (now 4.4.6) also requires 4.4.2. 4.4.1 now delivers `EP-M0` to
   `EP-M4`, `EP-H1`'s specification, and `EP-M6`, and needs no supersession of
-  `G1` to `G13`. ADR-0016 still records the approved supersessions (`D27`,
+  `G1` to `G13`. ADR-0017 still records the approved supersessions (`D27`,
   `D28`), so 4.4.2 implements an accepted decision. Date/Author: 2026-12-01,
-  maintainer; planning agent applied it.
+  maintainer; planning agent applied it. Status (2026-12-10): the decision
+  record was renumbered to ADR-0017 (`D44`), and the maintainer's merge
+  authorization for 4.4.1 confirmed this allocation. `#260` recorded no
+  acknowledgement of the new allocation and must renumber to ADR-0018 at its
+  rebase.
 - D30. Decision (maintainer, Q5): this plan's owner re-checks `EP-H1` against
   [#260] once [#260] rebases onto `main`, and updates the specification and the
   roadmap handoff if the emitter's envelope or streams change. Date/Author:
@@ -1014,14 +1034,15 @@ budget exception below was authorized on 2026-12-08 (`D43`).
   unit tests raised `theoremc-runner` from 85.92% to 94.49% line coverage and
   the workspace to 92.79% with the Kani scenarios skipped, as the hosted CI
   does.
-- Budget: against `5367a19`, PR A measures 21 files, 1,380 code lines, 62
-  configuration lines, and 114 documentation lines, all within its limits. PR B
-  measures 84 files and 8,818 net code lines against 62 and 6,400. PR C
-  measures 8 files and 280 documentation lines, within its limits. The stack
-  measures 103 files and 10,198 net code lines against a cumulative 94 and
-  8,350, an overrun of 9 files and 1,848 lines (22.13 %); configuration (92 of
-  160) and documentation (394 of 900) remain within their limits. An earlier
-  record of 7,836 undercounted the stack.
+- Budget: the integration pull request now carries the whole stack against
+  `main` at `b945576`; PR A's original slice remains within its limits (21
+  files, 1,380 code lines). The final whole-stack spend is 113 files and 11,118
+  net code lines against 94 and 8,350, an overrun of 19 files and 2,768 lines
+  (33.15 %); configuration (96 of 160) and documentation (401 of 900) remain
+  within their limits. The authorized `D43` exception covers this spend; the
+  review-required repairs and compile contracts raised the count from the
+  10,198 measured when it was granted. An earlier record of 7,836 undercounted
+  the stack.
 - Cause: the same compression that 4.2.1 recorded in its `D20`. The estimate
   assumed 6,400 code lines for PR B, but every public item carries a rustdoc
   example, the proof mirrors are larger than estimated, and the assessment
@@ -1032,14 +1053,14 @@ budget exception below was authorized on 2026-12-08 (`D43`).
 - Exception authorized: on 2026-12-08 the maintainer accepted the measured
   code and file overrun (`D43`). Removing proof or test coverage to meet the
   estimate was rejected because the same assessments require that coverage.
-- Spend: of the 10,198 net code lines, 3,233 are production (25 files), 1,357
-  test support (9), 2,507 unit tests (19), 1,876 integration and behavioural
-  tests (12), 147 root contract tests (1), 979 Verus proofs (5), 65 snapshots
-  (13), 22 `Makefile` lines, and 12 caller-migration lines (3). Tests, their
-  support, and snapshots therefore account for 5,952 lines (58.4 %), proofs for
-  979 (9.6 %), and production for 3,233 (31.7 %). Every public item carries a
-  rustdoc example, which the production share also includes. Configuration (92
-  of 160) and documentation (394 of 900) stayed within their limits.
+- Spend: of the final 11,118 net code lines, 3,468 are production, 1,587 test
+  support, 2,547 unit tests, 2,265 integration, behavioural, and
+  compile-fixture tests, 173 root contract tests, 979 Verus proofs, 65
+  snapshots, 22 `Makefile` lines, and 12 caller-migration lines. Tests, their
+  support, and snapshots therefore account for 6,637 lines (59.7 %), proofs for
+  979 (8.8 %), and production for 3,468 (31.2 %). Every public item carries a
+  rustdoc example, which the production share also includes. Configuration (96
+  of 160) and documentation (401 of 900) stayed within their limits.
 - Duplication reduction. One capture-accounting kernel serves `Fail`,
   `Truncate`, and `Bookend`; `next_tail_start`, `copy_range`, and
   `ordered_tail` removed repeated ring arithmetic. `position_of` is the single
@@ -1859,10 +1880,10 @@ Assigned: `REQ-json-isolation`, `INV-json-isolation`, `D23`, `D26`, `D30`.
 
 4.4.1 delivers this specification and the roadmap handoff, which are already on
 this branch. The test is committed and must pass in the integration pull
-request of roadmap 4.2.4 (or 4.2.3, if that lands first), the first change in
-which a command runs a child through the production runner behind the 4.1.4
-JSON emitter. Neither that test nor [#260]'s implementation is a completion
-criterion of 4.4.1.
+request of roadmap 4.2.4, the first change in which a command runs a child
+through the production runner behind the 4.1.4 JSON emitter. Run it with
+`cargo test -p cargo-theorem --test subprocess_output_isolation`. Neither that
+test nor [#260]'s implementation is a completion criterion of 4.4.1.
 
 Test file: `crates/cargo-theorem/tests/subprocess_output_isolation.rs`. It runs
 the `cargo-theorem` binary (`CARGO_BIN_EXE_cargo-theorem`) with a cleared

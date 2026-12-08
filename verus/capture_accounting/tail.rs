@@ -1,7 +1,7 @@
-// Tail-copy helpers for the capture-accounting proof.
-//
-// `copy_range` and `ordered_tail` are the only readers of the ring, so they
-// live beside each other and keep the write path in the parent module.
+//! Tail-copy helpers for the capture-accounting proof.
+//!
+//! `copy_range` and `ordered_tail` are the only readers of the ring, so they
+//! live beside each other and keep the write path in the parent module.
 
 use vstd::prelude::*;
 

@@ -1,11 +1,11 @@
-// Mirror of crates/theoremc-runner/src/binding_kernel.rs, proved with Verus.
-//
-// The abstract model (design §§11.3 and 16): a command declares a finite
-// sequence D of protected-input references and the request supplies a finite
-// sequence S of channel keys, which are distinct because the channel is a map.
-// The kernel checks duplicate declarations, missing values, and extra values in
-// that order and returns either the declaration-to-channel index map or one
-// genuine witness.
+//! Mirror of crates/theoremc-runner/src/binding_kernel.rs, proved with Verus.
+//!
+//! The abstract model (design §§11.3 and 16): a command declares a finite
+//! sequence D of protected-input references and the request supplies a finite
+//! sequence S of channel keys, which are distinct because the channel is a map.
+//! The kernel checks duplicate declarations, missing values, and extra values in
+//! that order and returns either the declaration-to-channel index map or one
+//! genuine witness.
 
 use vstd::prelude::*;
 

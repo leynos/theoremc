@@ -24,7 +24,10 @@ use crate::{
 ///
 /// let spec = CommandSpec::new("cargo", ["metadata"], "/tmp");
 /// let request = CommandRequest::new(&spec);
-/// assert!(request.validate().is_ok());
+/// assert!(
+///     request.validate().is_ok(),
+///     "an unprotected request must validate"
+/// );
 /// ```
 #[derive(Debug)]
 pub struct CommandRequest<'a> {
@@ -88,10 +91,13 @@ impl<'a> CommandRequest<'a> {
     /// let signal = CancellationSignal::new();
     /// signal.cancel();
     /// let request = CommandRequest::new(&spec).with_cancellation(&signal);
-    /// assert!(matches!(
-    ///     request.validate(),
-    ///     Err(theoremc_runner::CommandError::CancelledBeforeStart)
-    /// ));
+    /// assert!(
+    ///     matches!(
+    ///         request.validate(),
+    ///         Err(theoremc_runner::CommandError::CancelledBeforeStart)
+    ///     ),
+    ///     "a raised signal must be rejected before start"
+    /// );
     /// ```
     pub fn validate(&self) -> Result<ValidatedRequest<'a>, CommandError> {
         if self

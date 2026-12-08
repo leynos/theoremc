@@ -1172,9 +1172,11 @@ Providers plan commands as argument vectors with absolute UTF-8 programs and
 UTF-8 arguments. `validate_run_plan` enforces that shape, the 16 MiB per-stream
 retention ceiling, and a `Bookend` head no larger than its reported bound
 before a plan reaches a runner. `InstallPlan::validate` enforces the
-release-source policy (HTTPS only under production), a valid SHA-256 digest,
-positive bounded download limits, and install paths that are relative and
-cannot escape the staging root.
+release-source policy (HTTPS downloads and Cargo crate sources under
+production; local archives only for tests), a valid SHA-256 digest, positive
+bounded download limits, and lexical containment of install paths. It does not
+resolve symlinks; the install executor must enforce filesystem containment
+against the staging root.
 
 Run results use ADR-0007's terminal statuses (`Proved`, `Falsified`,
 `Unreachable`, `Undetermined`, `Unsupported`, `ExecutionError`) with optional

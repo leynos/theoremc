@@ -7,19 +7,70 @@
 use super::*;
 
 #[given("the scripted runner reports that the run exceeded its deadline")]
-fn given_the_run_exceeded_its_deadline(_world: &RefCell<World>) {}
+fn given_the_run_exceeded_its_deadline(world: &RefCell<World>) {
+    let state = world.borrow();
+    state.runner.expect_error(CommandError::TimedOut {
+        deadline: Duration::from_secs(30),
+    });
+}
 
 #[when("the caller interprets the runner failure")]
 fn when_interprets(world: &RefCell<World>) -> Result<(), String> {
     let mut state = world.borrow_mut();
     let request = BackendRunRequest::new(RunTarget::Suite {
-        harnesses: vec![theoremc_runner::backend::HarnessName::new("smoke")],
+        harnesses: vec![
+            theoremc_runner::backend::HarnessName::new("smoke"),
+            theoremc_runner::backend::HarnessName::new("regression"),
+        ],
     });
-    let error = CommandError::TimedOut {
-        deadline: Duration::from_secs(30),
+    state.requested_targets = request.target.native_targets();
+    let spec = CommandSpec::new("/bin/true", Vec::<String>::new(), "/tmp");
+    let Err(error) = state.runner.run(&CommandRequest::new(&spec)) else {
+        return Err(String::from("the scripted runner must report its deadline"));
     };
     state.interpreted =
         Some(interpret_runner_failure(&request, &error).map_err(|failure| failure.to_string())?);
+    Ok(())
+}
+
+/// Map the scenario's status text to a proof status.
+fn expected_status(status: &str) -> Result<ProofStatus, String> {
+    match unquote(status).as_str() {
+        "undetermined" => Ok(ProofStatus::Undetermined),
+        other => Err(format!("unknown status {other}")),
+    }
+}
+
+/// Map the scenario's reason text to a status reason.
+fn expected_reason(reason: &str) -> Result<StatusReason, String> {
+    match unquote(reason).as_str() {
+        "timed_out" => Ok(StatusReason::TimedOut),
+        other => Err(format!("unknown reason {other}")),
+    }
+}
+
+/// Check that every requested target has the expected outcome.
+fn check_outcomes(
+    result: &BackendRunResult,
+    requested: &[NativeTarget],
+    status: ProofStatus,
+    reason: StatusReason,
+) -> Result<(), String> {
+    if result.outcomes.len() != requested.len() {
+        return Err(String::from("the outcome count does not match the request"));
+    }
+    for (outcome, target) in result.outcomes.iter().zip(requested) {
+        if &outcome.native_target != target {
+            return Err(format!(
+                "outcome target {} does not match requested {}",
+                outcome.native_target.as_str(),
+                target.as_str()
+            ));
+        }
+        if outcome.status != status || outcome.reason != Some(reason) {
+            return Err(format!("unexpected outcome {outcome:?}"));
+        }
+    }
     Ok(())
 }
 
@@ -30,23 +81,12 @@ fn then_every_target(world: &RefCell<World>, status: String, reason: String) -> 
         .interpreted
         .as_ref()
         .ok_or_else(|| String::from("no interpreted result"))?;
-    if result.outcomes.is_empty() {
-        return Err(String::from("no outcomes were reported"));
-    }
-    let expected_status = match unquote(&status).as_str() {
-        "undetermined" => ProofStatus::Undetermined,
-        other => return Err(format!("unknown status {other}")),
-    };
-    let expected_reason = match unquote(&reason).as_str() {
-        "timed_out" => StatusReason::TimedOut,
-        other => return Err(format!("unknown reason {other}")),
-    };
-    for outcome in &result.outcomes {
-        if outcome.status != expected_status || outcome.reason != Some(expected_reason) {
-            return Err(format!("unexpected outcome {outcome:?}"));
-        }
-    }
-    Ok(())
+    check_outcomes(
+        result,
+        &state.requested_targets,
+        expected_status(&status)?,
+        expected_reason(&reason)?,
+    )
 }
 
 #[given("a run plan that declares the protected input {name}")]
@@ -114,9 +154,8 @@ fn then_no_execution(world: &RefCell<World>) -> Result<(), String> {
     }
 }
 
-#[given("a fake backend registered as {name} without replay capability")]
-fn given_a_backend_without_replay(world: &RefCell<World>, name: String) {
-    let _name = unquote(&name);
+#[given("a fake backend without replay capability")]
+fn given_a_backend_without_replay(world: &RefCell<World>) {
     let mut state = world.borrow_mut();
     let backend = FakeBackend::without_replay(environment(&state.environment));
     state.backend = Some(backend);
