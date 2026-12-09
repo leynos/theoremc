@@ -38,6 +38,10 @@ concurrency:
 jobs:
   coverage-upload:
     runs-on: ubuntu-latest
+    # The coverage watchdog allows 330 minutes, and the nextest profile
+    # bounds the run at 270. The job ceiling must sit strictly above the
+    # watchdog plus the work outside it and a margin (21,300 s).
+    timeout-minutes: 360
     # The CodeScene token lives in this environment, whose deployment policy
     # admits `main` alone; the codescene environment contract holds it to
     # this job.
@@ -70,6 +74,11 @@ jobs:
           output-path: lcov.info
           format: lcov
           with-ratchet: "true"
+          # The nextest profile bounds the run at 270 minutes, so the action's
+          # 1,800-second default watchdog would kill a contended run first.
+          # Allow the instrumented build plus the full run and report inside
+          # the job's 360-minute limit.
+          cargo-wait-timeout: "19800"
       # The expression is evaluated before the shell starts, so this step
       # binds no secret and holds no shell conditional. With no
       # CS_ACCESS_TOKEN secret, as on a fork, the upload below skips.

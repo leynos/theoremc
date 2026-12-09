@@ -121,6 +121,11 @@ jobs:
           output-path: lcov.info
           format: lcov
           with-ratchet: "true"
+          # The nextest profile bounds the run at 270 minutes, so the action's
+          # 1,800-second default watchdog would kill a contended run first.
+          # Allow the instrumented build plus the full run and report inside
+          # the job's 360-minute limit.
+          cargo-wait-timeout: "19800"
           # Pull requests ratchet against the baseline coverage-main.yml
           # writes on main and never contact CodeScene; that workflow is the
           # one publisher. `make test-workflow-contracts` holds the shape.
