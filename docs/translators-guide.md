@@ -368,7 +368,10 @@ Known gaps, none of which is repaired by this guide:
 
 ## 11. Testing translations
 
-All catalogue tests live in `crates/cargo-theorem/src/cli_tests/catalogues.rs`.
+The catalogue contracts live in
+`crates/cargo-theorem/src/cli_tests/catalogues.rs`; the script classifier and
+its property tests live in
+`crates/cargo-theorem/src/cli_tests/catalogue_scripts.rs`.
 
 | Test                                                     | What a failure means                                                |
 | -------------------------------------------------------- | ------------------------------------------------------------------- |
