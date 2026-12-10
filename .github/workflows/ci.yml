@@ -12,6 +12,9 @@ concurrency:
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    # `make test` and coverage each consume their own 270-minute nextest
+    # allowance, so they run in separate jobs with independent job limits.
+    timeout-minutes: 360
     permissions:
       contents: read
     env:
@@ -79,6 +82,33 @@ jobs:
       - name: Fetch dependencies
         # Tests start their own cargo offline; fetch once so none resolves cold.
         run: cargo fetch --locked
+      - name: Install cargo-nextest
+        # The coverage job installs its own copy, but this job runs `make test`
+        # independently and needs the same pinned runner.
+        run: cargo install cargo-nextest --version 0.9.145 --locked
+      - name: Test
+        run: make test
+
+  coverage:
+    runs-on: ubuntu-latest
+    # Give the coverage run an independent allowance from `make test`.
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      BUILD_PROFILE: debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        uses: leynos/shared-actions/.github/actions/setup-rust@0eabb6bc07148981de5da395e30cd78d83f5c7c2
+        with:
+          install-mold: 'true'
+      - name: Fetch dependencies
+        # Tests start their own cargo offline; fetch once so none resolves cold.
+        run: cargo fetch --locked
       - name: Test and Measure Coverage
         env:
           # One of the two exclusions from the build standard: a coverage build is a
@@ -91,10 +121,12 @@ jobs:
           output-path: lcov.info
           format: lcov
           with-ratchet: "true"
+          # The nextest profile bounds the run at 270 minutes, so the action's
+          # 1,800-second default watchdog would kill a contended run first.
+          # Allow the instrumented build plus the full run and report inside
+          # the job's 360-minute limit.
+          cargo-wait-timeout: "19800"
           # Pull requests ratchet against the baseline coverage-main.yml
           # writes on main and never contact CodeScene; that workflow is the
           # one publisher. `make test-workflow-contracts` holds the shape.
           publish-artefact: "false"
-      - name: Test
-        # Coverage installs cargo-nextest, which this target requires.
-        run: make test

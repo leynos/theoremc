@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Cargo subcommand for theoremc"
-license = "MIT OR Apache-2.0"
+license = "ISC"
 
 [package.metadata.ortho_config.policy]
 mode = "deny"
