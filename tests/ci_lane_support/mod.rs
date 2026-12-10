@@ -71,6 +71,16 @@ impl Line<'_> {
             && !self.0.trim_start().starts_with('#')
             && self.0.trim_end().ends_with(':')
     }
+
+    /// Returns the number of leading spaces on the line.
+    fn indent(&self) -> usize {
+        self.0.len() - self.0.trim_start().len()
+    }
+
+    /// Reports whether the line opens a step: a `- ` list item.
+    fn opens_step(&self) -> bool {
+        self.0.trim_start().starts_with("- ")
+    }
 }
 
 /// A CI workflow, viewed as text.
@@ -91,33 +101,26 @@ impl<'a> Workflow<'a> {
     }
 }
 
-/// Returns the number of leading spaces on a line.
-fn indent(line: &str) -> usize {
-    line.len() - line.trim_start().len()
-}
-
-/// Reports whether a line opens a step: a `- ` list item.
-fn opens_step(line: &str) -> bool {
-    line.trim_start().starts_with("- ")
-}
-
 /// Returns the lines of the step holding the line at `at`.
 ///
 /// The step runs from its own list item to the line before the next step, or
 /// to the end of the job.
 fn step_lines<'a>(lines: &[&'a str], at: usize) -> Vec<&'a str> {
-    let here = lines.get(at).copied().unwrap_or_default();
+    let here = Line(lines.get(at).copied().unwrap_or_default());
     let starts_the_step = |index: &usize| {
-        lines
-            .get(*index)
-            .is_some_and(|line| opens_step(line) && (*index == at || indent(line) < indent(here)))
+        lines.get(*index).is_some_and(|raw| {
+            let line = Line(raw);
+            line.opens_step() && (*index == at || line.indent() < here.indent())
+        })
     };
     let start = (0..=at).rev().find(starts_the_step).unwrap_or(at);
-    let step_indent = lines.get(start).map_or(0, |line| indent(line));
+    let step_indent = lines.get(start).map_or(0, |line| Line(line).indent());
     let ends_the_step = |index: &usize| {
-        lines.get(*index).is_some_and(|line| {
-            !line.trim().is_empty()
-                && (indent(line) < step_indent || (opens_step(line) && indent(line) <= step_indent))
+        lines.get(*index).is_some_and(|raw| {
+            let line = Line(raw);
+            !line.0.trim().is_empty()
+                && (line.indent() < step_indent
+                    || (line.opens_step() && line.indent() <= step_indent))
         })
     };
     let end = (at + 1..lines.len())
@@ -136,14 +139,37 @@ fn coverage_step<'a>(job: &[&'a str]) -> Vec<&'a str> {
     step_lines(job, at)
 }
 
-/// Returns the value of a YAML `key:` line in a block, with quotes trimmed.
-fn value<'a>(block: &[&'a str], key: &str) -> Option<&'a str> {
-    block.iter().find_map(|line| {
-        line.trim()
-            .strip_prefix(key)
-            .and_then(|rest| rest.strip_prefix(':'))
-            .map(|rest| rest.trim().trim_matches(['"', '\'']))
-    })
+/// The separator a configuration syntax writes between a key and its value.
+#[derive(Clone, Copy)]
+enum Syntax {
+    /// YAML's `key: value`.
+    Yaml,
+    /// TOML's `key = value`.
+    Toml,
+}
+
+impl Syntax {
+    /// Returns the separator between a key and its value.
+    const fn separator(self) -> &'static str {
+        match self {
+            Self::Yaml => ":",
+            Self::Toml => " = ",
+        }
+    }
+}
+
+/// Returns the value of a `key` entry in a block, with quotes trimmed.
+fn entry<'a>(block: &[&'a str], key: &str, syntax: Syntax) -> Option<&'a str> {
+    for line in block {
+        let Some(rest) = line.trim().strip_prefix(key) else {
+            continue;
+        };
+        let Some(found) = rest.strip_prefix(syntax.separator()) else {
+            continue;
+        };
+        return Some(found.trim().trim_matches(['"', '\'']));
+    }
+    None
 }
 
 /// Parses a nextest duration such as `270m` or `60s` into seconds.
@@ -165,35 +191,22 @@ pub fn duration_seconds(text: &str) -> Option<u64> {
     }
 }
 
-/// Returns the value of a TOML `key = value` line in a block, with quotes
-/// trimmed.
-fn toml_value<'a>(block: &[&'a str], key: &str) -> Option<&'a str> {
-    block.iter().find_map(|line| {
-        line.trim()
-            .strip_prefix(key)
-            .and_then(|rest| rest.strip_prefix(" = "))
-            .map(|rest| rest.trim().trim_matches(['"', '\'']))
-    })
-}
-
 /// Returns the default profile's suite-wide bound, in seconds.
 fn suite_seconds() -> Option<u64> {
     let lines: Vec<&str> = NEXTEST.lines().collect();
-    toml_value(&lines, "global-timeout").and_then(duration_seconds)
+    entry(&lines, "global-timeout", Syntax::Toml).and_then(duration_seconds)
 }
 
 /// The filter marker that identifies the compiler-work override.
 ///
-/// A second override also joins the nested-build group but grants a much
-/// smaller allowance, so the `test-group` field alone does not identify the
-/// per-test bound this contract holds.
+/// A second override joins the group with a smaller allowance, so the
+/// `test-group` field alone does not identify this bound.
 const COMPILER_WORK_MARKER: &str = "binary_id(=theoremc-macros::expand)";
 
 /// Returns the serial nested-build group's per-test bound, in seconds.
 ///
 /// The override is selected by its filter and group fields rather than by its
 /// position, so the profile's table order does not change the result.
-///
 /// ```text
 /// nested_build_seconds(GROUP_AFTER_OVERRIDES) == Some(7_200)
 /// ```
@@ -209,8 +222,8 @@ pub fn nested_build_seconds(nextest: &str) -> Option<u64> {
             .position(|line| line.trim_start().starts_with('['))
             .map_or(lines.len(), |offset| start + 1 + offset);
         let block = lines.get(start..end)?;
-        let is_compiler_work = toml_value(block, "filter")?.contains(COMPILER_WORK_MARKER)
-            && toml_value(block, "test-group")? == "nested-cargo-builds";
+        let is_compiler_work = entry(block, "filter", Syntax::Toml)?.contains(COMPILER_WORK_MARKER)
+            && entry(block, "test-group", Syntax::Toml)? == "nested-cargo-builds";
         if !is_compiler_work {
             return None;
         }
@@ -241,7 +254,6 @@ fn slow_timeout_seconds(block: &[&str]) -> Option<u64> {
 /// the cargo watchdog, and the job ceiling. The ceiling must also contain
 /// the work outside the watchdog window and a margin, so a cancelled job
 /// cannot discard the watchdog's own report.
-///
 /// ```text
 /// tier_problem(7_200, 16_200, 19_800, 21_600) == None
 /// tier_problem(7_200, 16_200, 16_200, 21_600) != None
@@ -281,7 +293,8 @@ pub fn ceiling_problems() -> Problems {
             problems.push(format!("{file}: no `{name}` job"));
             continue;
         };
-        let declared = value(&job, "timeout-minutes").and_then(|raw| raw.parse::<u64>().ok());
+        let declared =
+            entry(&job, "timeout-minutes", Syntax::Yaml).and_then(|raw| raw.parse::<u64>().ok());
         if declared != Some(CEILING_MINUTES) {
             problems.push(format!(
                 "{file}:{name}: timeout-minutes is {declared:?}, not {CEILING_MINUTES}"
@@ -307,7 +320,8 @@ pub fn watchdog_problems() -> Problems {
             problems.push(format!("{file}:{name}: no generate-coverage step"));
             continue;
         }
-        let declared = value(&step, "cargo-wait-timeout").and_then(|raw| raw.parse::<u64>().ok());
+        let declared = entry(&step, "cargo-wait-timeout", Syntax::Yaml)
+            .and_then(|raw| raw.parse::<u64>().ok());
         if declared != Some(WATCHDOG_SECONDS) {
             problems.push(format!(
                 "{file}:{name}: cargo-wait-timeout is {declared:?}, not {WATCHDOG_SECONDS}"
