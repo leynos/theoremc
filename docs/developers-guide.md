@@ -538,7 +538,8 @@ CI runs `make check-fmt`, the markdownlint-cli2 action, `make spelling`,
 measures coverage in a separate `coverage` job. The jobs run independently, so
 each nextest run has its own 360-minute job limit; both install the same pinned
 `cargo-nextest`, which `make test` needs and the coverage action would
-otherwise provide.
+otherwise provide. `tests/ci_lane_contract.rs` holds the job split, the pinned
+`cargo-nextest` version, and the nested timeout tiers.
 
 Capture long command output through `tee` with `set -o pipefail` to avoid
 losing truncated results:
