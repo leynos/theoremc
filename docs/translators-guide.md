@@ -253,11 +253,12 @@ Run every command from the repository root.
    every literal in backticks.
 4. Add the tag to `EXPECTED_LOCALE_TAGS` in
    `crates/cargo-theorem/src/cli_tests/catalogues.rs`, in tag order. If the
-   locale is written right to left, add it to `RIGHT_TO_LEFT_TAGS` and add a
-   matching script arm to `is_letter_of_locale_script` in the same file;
-   without the arm the right-to-left test rejects every value. If it is an
-   English variant other than `en-GB`, also add it to `ENGLISH_TAGS` and add a
-   case to `english_catalogues_agree_with_the_compiled_help` for its spelling
+   locale is written right to left, add it to `RIGHT_TO_LEFT_TAGS` there and
+   add a matching script arm to `in_locale_script_range` in
+   `crates/cargo-theorem/src/cli_tests/catalogue_scripts.rs`; without the arm
+   the right-to-left test rejects every value. If it is an English variant
+   other than `en-GB`, also add it to `ENGLISH_TAGS` and add a case to
+   `english_catalogues_agree_with_the_compiled_help` for its spelling
    convention; otherwise a valid English catalogue fails the copy check.
 5. Unless the locale is `en-GB`, add the catalogue's exact path to the
    `[files] exclude` list in `typos.local.toml`, so `make spelling` does not
