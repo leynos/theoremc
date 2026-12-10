@@ -16,10 +16,12 @@
 mod ci_lane_support;
 
 use ci_lane_support::{
-    CEILING_SECONDS, NESTED_BUILD_SECONDS, REQUIRED_CEILING_SECONDS, SUITE_SECONDS,
-    WATCHDOG_SECONDS, ceiling_problems, duration_seconds, nextest_pin_problems,
-    separation_problems, tier_problem, timeout_tier_problems, watchdog_problems,
+    CEILING_MARGIN_SECONDS, CEILING_SECONDS, NESTED_BUILD_SECONDS, OUTSIDE_WINDOW_SECONDS,
+    REQUIRED_CEILING_SECONDS, SUITE_SECONDS, WATCHDOG_SECONDS, ceiling_problems, duration_seconds,
+    nested_build_seconds, nextest_pin_problems, separation_problems, tier_problem,
+    timeout_tier_problems, watchdog_problems,
 };
+use proptest::prelude::*;
 use rstest::rstest;
 
 /// Turns a list of complaints into a test result.
@@ -61,6 +63,54 @@ fn build_test_installs_the_pinned_nextest() -> Result<(), String> {
 #[test]
 fn nextest_bounds_nest_below_the_watchdog_and_ceiling() -> Result<(), String> {
     none_of(&timeout_tier_problems())
+}
+
+/// A profile whose group table precedes the overrides.
+const GROUP_BEFORE_OVERRIDES: &str = concat!(
+    "[test-groups.nested-cargo-builds]\n",
+    "max-threads = 1\n\n",
+    "[[profile.default.overrides]]\n",
+    "filter = 'binary_id(=theoremc-macros::expand)'\n",
+    "test-group = \"nested-cargo-builds\"\n",
+    "slow-timeout = { period = \"60s\", terminate-after = 120 }\n"
+);
+
+/// A profile whose group table follows the overrides.
+const GROUP_AFTER_OVERRIDES: &str = concat!(
+    "[[profile.default.overrides]]\n",
+    "filter = 'binary_id(=theoremc-macros::expand)'\n",
+    "test-group = \"nested-cargo-builds\"\n",
+    "slow-timeout = { period = \"60s\", terminate-after = 120 }\n\n",
+    "[test-groups.nested-cargo-builds]\n",
+    "max-threads = 1\n"
+);
+
+/// A profile whose smaller resolution override precedes the compiler-work one.
+const RESOLUTION_OVERRIDE_FIRST: &str = concat!(
+    "[test-groups.nested-cargo-builds]\n",
+    "max-threads = 1\n\n",
+    "[[profile.default.overrides]]\n",
+    "filter = 'binary(=workspace_resolution)'\n",
+    "test-group = \"nested-cargo-builds\"\n",
+    "slow-timeout = { period = \"10s\", terminate-after = 3 }\n\n",
+    "[[profile.default.overrides]]\n",
+    "filter = 'binary_id(=theoremc-macros::expand)'\n",
+    "test-group = \"nested-cargo-builds\"\n",
+    "slow-timeout = { period = \"60s\", terminate-after = 120 }\n"
+);
+
+/// The bound survives table reordering and selects the compiler-work override
+/// by its fields rather than by its position.
+#[rstest]
+#[case(GROUP_BEFORE_OVERRIDES)]
+#[case(GROUP_AFTER_OVERRIDES)]
+#[case(RESOLUTION_OVERRIDE_FIRST)]
+fn nested_build_bound_survives_table_reordering(#[case] nextest: &str) {
+    assert_eq!(
+        nested_build_seconds(nextest),
+        Some(NESTED_BUILD_SECONDS),
+        "nested_build_seconds did not read the compiler-work override"
+    );
 }
 
 /// One candidate set of the four timeout tiers, in seconds.
@@ -115,6 +165,33 @@ struct Tiers {
     },
     false
 )]
+#[case(
+    Tiers {
+        nested: NESTED_BUILD_SECONDS,
+        suite: SUITE_SECONDS,
+        watchdog: WATCHDOG_SECONDS,
+        ceiling: REQUIRED_CEILING_SECONDS + 1,
+    },
+    true
+)]
+#[case(
+    Tiers {
+        nested: 0,
+        suite: 1,
+        watchdog: u64::MAX,
+        ceiling: u64::MAX,
+    },
+    false
+)]
+#[case(
+    Tiers {
+        nested: 0,
+        suite: 1,
+        watchdog: u64::MAX - 1_501,
+        ceiling: u64::MAX,
+    },
+    true
+)]
 fn the_tier_rule_accepts_only_nested_budgets(#[case] tiers: Tiers, #[case] is_nested: bool) {
     let problem = tier_problem(tiers.nested, tiers.suite, tiers.watchdog, tiers.ceiling);
     assert_eq!(
@@ -137,4 +214,45 @@ fn durations_parse_only_seconds_and_minutes(#[case] text: &str, #[case] expected
         expected,
         "duration_seconds({text:?})"
     );
+}
+
+proptest! {
+    /// The tier rule accepts exactly the budget sets that nest.
+    #[test]
+    fn tier_problem_accepts_exactly_nested_budgets(
+        nested in 0u64..=u64::MAX,
+        suite in 0u64..=u64::MAX,
+        watchdog in 0u64..=u64::MAX,
+        ceiling in 0u64..=u64::MAX,
+    ) {
+        let required = watchdog
+            .saturating_add(OUTSIDE_WINDOW_SECONDS)
+            .saturating_add(CEILING_MARGIN_SECONDS);
+        let is_nested = nested < suite && suite < watchdog && ceiling > required;
+        prop_assert_eq!(
+            tier_problem(nested, suite, watchdog, ceiling).is_none(),
+            is_nested
+        );
+    }
+
+    /// A generated amount parses in the unit it names, and overflow is absent.
+    #[test]
+    fn duration_parses_generated_amounts(amount in 0u64..=u64::MAX, unit in "[sm]") {
+        let text = format!("{amount}{unit}");
+        let expected = if unit == "s" { Some(amount) } else { amount.checked_mul(60) };
+        prop_assert_eq!(duration_seconds(&text), expected);
+    }
+
+    /// Any other trailing unit is not a duration.
+    #[test]
+    fn duration_rejects_other_units(
+        amount in 0u64..=u64::MAX,
+        unit in any::<char>()
+            .prop_filter("only s and m are units", |candidate| {
+                *candidate != 's' && *candidate != 'm'
+            }),
+    ) {
+        let text = format!("{amount}{unit}");
+        prop_assert_eq!(duration_seconds(&text), None);
+    }
 }

@@ -39,10 +39,10 @@ pub const NESTED_BUILD_SECONDS: u64 = 120 * 60;
 pub const WATCHDOG_SECONDS: u64 = 19_800;
 
 /// The work outside a watchdog window, from the estate's four-tier rule.
-const OUTSIDE_WINDOW_SECONDS: u64 = 10 * 60;
+pub const OUTSIDE_WINDOW_SECONDS: u64 = 10 * 60;
 
 /// The margin a ceiling must carry above the watchdog window, from that rule.
-const CEILING_MARGIN_SECONDS: u64 = 15 * 60;
+pub const CEILING_MARGIN_SECONDS: u64 = 15 * 60;
 
 /// The ceiling converted to seconds.
 pub const CEILING_SECONDS: u64 = CEILING_MINUTES * 60;
@@ -165,35 +165,62 @@ pub fn duration_seconds(text: &str) -> Option<u64> {
     }
 }
 
-/// Returns the default profile's suite-wide bound, in seconds.
-///
-/// The nextest profile is TOML, so its keys use `=` rather than the YAML
-/// reader's `:`.
-fn suite_seconds() -> Option<u64> {
-    NEXTEST
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("global-timeout = "))
-        .and_then(duration_seconds)
+/// Returns the value of a TOML `key = value` line in a block, with quotes
+/// trimmed.
+fn toml_value<'a>(block: &[&'a str], key: &str) -> Option<&'a str> {
+    block.iter().find_map(|line| {
+        line.trim()
+            .strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix(" = "))
+            .map(|rest| rest.trim().trim_matches(['"', '\'']))
+    })
 }
 
-/// Returns the serial nested-build group's per-test bound, in seconds.
-fn nested_build_seconds() -> Option<u64> {
+/// Returns the default profile's suite-wide bound, in seconds.
+fn suite_seconds() -> Option<u64> {
     let lines: Vec<&str> = NEXTEST.lines().collect();
-    let group = lines
-        .iter()
-        .position(|line| line.trim() == "[test-groups.nested-cargo-builds]")?;
-    let overrides = lines
-        .iter()
-        .skip(group + 1)
-        .position(|line| line.trim() == "[[profile.default.overrides]]")?;
-    let start = group + 1 + overrides;
-    let end = lines
-        .iter()
-        .skip(start + 1)
-        .position(|line| line.trim_start().starts_with('['))
-        .map_or(lines.len(), |offset| start + 1 + offset);
-    let slow = *lines
-        .get(start..end)?
+    toml_value(&lines, "global-timeout").and_then(duration_seconds)
+}
+
+/// The filter marker that identifies the compiler-work override.
+///
+/// A second override also joins the nested-build group but grants a much
+/// smaller allowance, so the `test-group` field alone does not identify the
+/// per-test bound this contract holds.
+const COMPILER_WORK_MARKER: &str = "binary_id(=theoremc-macros::expand)";
+
+/// Returns the serial nested-build group's per-test bound, in seconds.
+///
+/// The override is selected by its filter and group fields rather than by its
+/// position, so the profile's table order does not change the result.
+///
+/// ```text
+/// nested_build_seconds(GROUP_AFTER_OVERRIDES) == Some(7_200)
+/// ```
+pub fn nested_build_seconds(nextest: &str) -> Option<u64> {
+    let lines: Vec<&str> = nextest.lines().collect();
+    let starts = lines.iter().enumerate().filter_map(|(index, line)| {
+        (line.trim() == "[[profile.default.overrides]]").then_some(index)
+    });
+    starts.find_map(|start| {
+        let end = lines
+            .iter()
+            .skip(start + 1)
+            .position(|line| line.trim_start().starts_with('['))
+            .map_or(lines.len(), |offset| start + 1 + offset);
+        let block = lines.get(start..end)?;
+        let is_compiler_work = toml_value(block, "filter")?.contains(COMPILER_WORK_MARKER)
+            && toml_value(block, "test-group")? == "nested-cargo-builds";
+        if !is_compiler_work {
+            return None;
+        }
+        slow_timeout_seconds(block)
+    })
+}
+
+/// Returns a block's `slow-timeout` declaration in seconds.
+fn slow_timeout_seconds(block: &[&str]) -> Option<u64> {
+    let slow = *block
         .iter()
         .find(|line| line.trim_start().starts_with("slow-timeout"))?;
     let period = slow.split("period = ").nth(1)?.split(',').next()?.trim();
@@ -338,7 +365,7 @@ pub fn timeout_tier_problems() -> Problems {
     let Some(suite) = suite_seconds() else {
         return vec!["nextest.toml: no parseable default global-timeout".to_owned()];
     };
-    let Some(nested) = nested_build_seconds() else {
+    let Some(nested) = nested_build_seconds(NEXTEST) else {
         return vec!["nextest.toml: no parseable nested-build slow-timeout".to_owned()];
     };
     if suite != SUITE_SECONDS {
