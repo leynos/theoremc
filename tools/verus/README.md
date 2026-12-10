@@ -1,0 +1,57 @@
+# Verus pins
+
+`make verus` proves the command runner's kernels with the Verus release pinned
+here. The proofs live in [`verus/`](../../verus); this directory holds only the
+release pins and their download digest.
+
+## Pins
+
+- `VERSION` names one Verus release tag, for example
+  `0.2026.11.29.f823b28`.
+- `SHA256SUMS` records the digest of every published archive for that release
+  in `sha256sum` format. The installer looks up the row whose file name matches
+  the archive it is about to download; a missing row is a hard failure, and a
+  digest mismatch removes the pending file.
+
+Verus publishes archives without a checksum file, so a pin update downloads the
+archive for the chosen release and records its digest:
+
+```bash
+version=0.2026.11.29.f823b28
+curl -fsSLO "https://github.com/verus-lang/verus/releases/download/release/${version}/verus-${version}-x86-linux.zip"
+sha256sum "verus-${version}-x86-linux.zip" >> SHA256SUMS
+printf '%s\n' "${version}" > VERSION
+rm "verus-${version}-x86-linux.zip"
+```
+
+Keep every target's row so a different host can verify the same release, and
+keep the rows sorted by file name.
+
+## Commands
+
+`make install-verus` installs the pinned release under `.verus/<version>/`,
+which Git ignores. `make verus` runs the proof root `verus/runner_contract.rs`.
+Both delegate through `$(PROVER_TOOLS)`, an `override` locked to the revision in
+`tools/rust-prover-tools/REF`, so an inherited `PROVER_TOOLS` value cannot
+replace the installer or its digests.
+
+`make verus` is deliberately absent from `make all`, `make test`, and
+`make lint`: the proofs need a prover download, while the ordinary test gate
+runs the mirror tripwire that keeps the proved copies equal to production.
+
+CI runs the same commands through the shared `install-prover-tools` action in
+`.github/workflows/verus.yml`.
+
+## Mirror rule
+
+Each production kernel body sits between `// MIRROR-BEGIN <name>` and
+`// MIRROR-END <name>` in `crates/theoremc-runner/src`, and the Verus `exec fn`
+body sits between the same markers in `verus/`. Proof-only lines in the mirror
+carry a trailing `// ghost` tag. The tripwire in
+`crates/theoremc-runner/tests/verus_mirror.rs` drops comments, collapses
+whitespace, removes the tagged lines, and requires the two bodies to be equal.
+
+A change to a proved kernel therefore needs the same textual change in its
+mirror. Verus files contain no `assume`, `admit`, or
+`#[verifier::external_body]`; the `make verus` acceptance command searches for
+them.
