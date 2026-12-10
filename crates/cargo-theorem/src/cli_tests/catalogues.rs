@@ -5,17 +5,18 @@
 //! `locales/` through the real `OrthoConfig` Fluent localizer.
 //! `docs/translators-guide.md` explains what a failure of each test means.
 
+#[path = "catalogue_scripts.rs"]
+mod scripts;
 #[path = "catalogue_support.rs"]
 mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
 
-use anyhow::{Result, ensure};
+use anyhow::{Result, anyhow, ensure};
 use clap::CommandFactory;
 use ortho_config::{LocalizationArgs, LocalizeCmd, Localizer};
-use regex::Regex;
 use rstest::{fixture, rstest};
+use scripts::is_letter_of_locale_script;
 use support::{
     CATALOGUE_BASE, Catalogue, compiled_text, load_catalogues, open_locales, shipped_tags,
 };
@@ -81,36 +82,6 @@ fn catalogue<'catalogues>(
 /// Whether `key` names a command summary or option help message.
 fn is_help_key(key: &str) -> bool {
     key.starts_with(CATALOGUE_BASE)
-}
-
-/// Matches one Unicode `General_Category` Letter.
-static LETTER: OnceLock<Option<Regex>> = OnceLock::new();
-
-/// Whether `character` is a Unicode `General_Category` Letter.
-fn is_letter(character: char) -> bool {
-    LETTER
-        .get_or_init(|| Regex::new(r"^\p{L}$").ok())
-        .as_ref()
-        .is_some_and(|pattern| pattern.is_match(&character.to_string()))
-}
-
-/// Whether `character` is a letter of the script used by `tag`.
-fn is_letter_of_locale_script(tag: &str, character: char) -> bool {
-    if !is_letter(character) {
-        return false;
-    }
-    match tag {
-        "ar" | "fa" => matches!(
-            character,
-            '\u{0600}'..='\u{06FF}'
-                | '\u{0750}'..='\u{077F}'
-                | '\u{08A0}'..='\u{08FF}'
-                | '\u{FB50}'..='\u{FDFF}'
-                | '\u{FE70}'..='\u{FEFF}'
-        ),
-        "he" => matches!(character, '\u{0590}'..='\u{05FF}' | '\u{FB1D}'..='\u{FB4F}'),
-        _ => false,
-    }
 }
 
 /// Whether a message opens with a letter of the script used by `tag`.
@@ -250,6 +221,17 @@ fn translations_preserve_backtick_literals(
     Ok(())
 }
 
+/// The first source key whose translation still equals the source message.
+fn first_untranslated_key<'a>(
+    source: &'a BTreeMap<String, support::MessageShape>,
+    translated: &BTreeMap<String, support::MessageShape>,
+) -> Option<&'a str> {
+    source
+        .iter()
+        .find(|(key, shape)| translated.get(*key) == Some(*shape))
+        .map(|(key, _)| key.as_str())
+}
+
 #[rstest]
 fn translated_catalogues_are_not_copies_of_the_source(
     catalogues: Result<BTreeMap<String, Catalogue>>,
@@ -261,14 +243,28 @@ fn translated_catalogues_are_not_copies_of_the_source(
         .filter(|tag| !ENGLISH_TAGS.contains(&tag.as_str()));
     for tag in translated_tags {
         let translated = catalogue(&loaded, tag)?;
-        for (key, shape) in source.messages.iter().filter(|(key, _)| is_help_key(key)) {
-            ensure!(
-                translated.messages.get(key) != Some(shape),
-                "{tag} {key} still carries the {SOURCE_TAG} text"
-            );
+        if let Some(key) = first_untranslated_key(&source.messages, &translated.messages) {
+            return Err(anyhow!("{tag} {key} still carries the {SOURCE_TAG} text"));
         }
     }
     Ok(())
+}
+
+#[test]
+fn copied_parser_error_is_detected() {
+    let source = BTreeMap::from([(
+        "clap-error-invalid-value".to_owned(),
+        support::MessageShape {
+            text: "Invalid value for { $argument }: { $value }".to_owned(),
+            ..support::MessageShape::default()
+        },
+    )]);
+    let translated = source.clone();
+    assert_eq!(
+        first_untranslated_key(&source, &translated),
+        Some("clap-error-invalid-value"),
+        "a copied parser error must be reported"
+    );
 }
 
 #[rstest]
@@ -292,27 +288,6 @@ fn right_to_left_catalogues_state_their_direction_in_text(
         }
     }
     Ok(())
-}
-
-#[rstest]
-#[case::arabic_extended_a("ar", '\u{08BB}', true)]
-#[case::persian_extended_a("fa", '\u{08BB}', true)]
-#[case::arabic_fatha("ar", '\u{064E}', false)]
-#[case::arabic_mark("fa", '\u{08D4}', false)]
-#[case::hebrew_point("he", '\u{05B0}', false)]
-#[case::arabic_letter("ar", 'س', true)]
-#[case::hebrew_letter("he", 'א', true)]
-fn locale_script_uses_general_category_letter(
-    #[case] tag: &str,
-    #[case] character: char,
-    #[case] expected: bool,
-) {
-    assert_eq!(
-        is_letter_of_locale_script(tag, character),
-        expected,
-        "{tag} U+{:04X} letter classification",
-        u32::from(character)
-    );
 }
 
 #[test]

@@ -26,3 +26,4 @@ Norwegian quotes `teorem`, `lokale`, and `utdata som kan leses av mennesker`.
 Romanian quotes `profil de configurare` and `fișier de configurare`.
 Swedish quotes `utdata som kan läsas av människor` for human-readable output.
 Turkish quotes `siz`, `Cargo'nun`, and `theoremc'nin`.
+The colour of the catalogue is checked.
