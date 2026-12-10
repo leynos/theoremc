@@ -1084,10 +1084,22 @@ Those tests make the catalogues part of every change to command help:
 The [translator's guide](translators-guide.md) owns the catalogue mechanics and
 explains each test. The [localization glossary](localization-glossary.md) owns
 terminology, and the [localization style guide](localization-styleguide.md)
-owns voice and writing mechanics. The test helpers in
-`cli_tests/catalogue_support.rs` are private to those tests; they are not a
+owns voice and writing mechanics.
+
+The catalogue tests use three test-only dev-dependencies: `fluent-bundle`
+0.16.0 and `fluent-syntax` 0.12.0, which parse each catalogue and check the
+bundle in `cli_tests/catalogue_support.rs`, and `regex` 1.13.1, which
+classifies script letters in `cli_tests/catalogue_scripts.rs`. They are
+dev-dependencies only and never part of the binary.
+
+The test helpers in `cli_tests/catalogue_support.rs` and
+`cli_tests/catalogue_scripts.rs` are private to those tests; they are not a
 loader for production code, which must build its localizer at the composition
-root when the runtime is wired.
+root when the runtime is wired. `is_letter_of_locale_script` in
+`catalogue_scripts.rs` is private to the catalogue tests. A new right-to-left
+locale needs a matching script arm there;
+[section 7 of the translator's guide](translators-guide.md#7-adding-or-updating-a-locale)
+lists the full steps.
 
 ### 3.9 Roadmap and ExecPlan conventions
 

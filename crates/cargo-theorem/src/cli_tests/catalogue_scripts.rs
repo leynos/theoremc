@@ -13,14 +13,13 @@ use regex::Regex;
 use rstest::rstest;
 
 /// Matches one Unicode `General_Category` Letter.
-static LETTER: OnceLock<Option<Regex>> = OnceLock::new();
+static LETTER: OnceLock<Regex> = OnceLock::new();
 
 /// Whether `character` is a Unicode `General_Category` Letter.
 fn is_letter(character: char) -> bool {
     LETTER
-        .get_or_init(|| Regex::new(r"^\p{L}$").ok())
-        .as_ref()
-        .is_some_and(|pattern| pattern.is_match(&character.to_string()))
+        .get_or_init(|| Regex::new(r"^\p{L}$").expect("the Letter pattern must compile"))
+        .is_match(&character.to_string())
 }
 
 /// Whether `character` is in a script range used by `tag`.
@@ -45,13 +44,12 @@ pub(super) fn is_letter_of_locale_script(tag: &str, character: char) -> bool {
 }
 
 /// Matches one Unicode `General_Category` Mark.
-static MARK: OnceLock<Option<Regex>> = OnceLock::new();
+static MARK: OnceLock<Regex> = OnceLock::new();
 
 /// Whether `character` is a Unicode `General_Category` Mark.
 fn is_mark(character: char) -> bool {
-    MARK.get_or_init(|| Regex::new(r"^\p{M}$").ok())
-        .as_ref()
-        .is_some_and(|pattern| pattern.is_match(&character.to_string()))
+    MARK.get_or_init(|| Regex::new(r"^\p{M}$").expect("the Mark pattern must compile"))
+        .is_match(&character.to_string())
 }
 
 /// A strategy selecting a character in a script range used by `tag`.
@@ -79,6 +77,7 @@ fn locale_script_character(tag: &str) -> BoxedStrategy<char> {
 #[case::arabic_mark("fa", '\u{08D4}', false)]
 #[case::arabic_curly_fatha("ar", '\u{08E4}', false)]
 #[case::persian_curly_fatha("fa", '\u{08E4}', false)]
+#[case::latin_letter_in_arabic("ar", 'a', false)]
 #[case::hebrew_point("he", '\u{05B0}', false)]
 #[case::arabic_letter("ar", 'س', true)]
 #[case::hebrew_letter("he", 'א', true)]
