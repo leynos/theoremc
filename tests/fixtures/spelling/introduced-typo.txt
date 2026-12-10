@@ -1,1 +1,5 @@
+The glossary quotes `lokal` for a locale, but this sentance is wrong.
+The fixture quotes `teh` inside code.
+The fixed identifier cargo-theorem-theorem-args-color-help has a polciy typo.
+The colour of the catalogue is definately wrong.
 We recieve the message.

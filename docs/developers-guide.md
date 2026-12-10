@@ -558,9 +558,13 @@ Because the dictionary is live, `typos.toml` changes whenever shared policy
 changes; CI runs the gate rather than a drift check, and the regenerated file
 is committed. `typos.local.toml` holds narrow repository-specific exceptions
 only: exact or full-line patterns for identifiers and terms the policy cannot
-correct, never bare accepted words. Its one file exclusion covers the spelling
-policy's own fixture data, whose purpose is to contain rejected spellings; the
-builder rejects broad exclusions. Never edit `typos.toml` by hand.
+correct, never bare accepted words. Its file exclusions name, by path, every
+catalogue outside the English spelling scan (every locale except `en-GB`) and
+the spelling policy's own fixture data, whose purpose is to contain rejected
+spellings; the builder rejects broad exclusions. The catalogue tests still load
+and check every locale, and Markdown-only patterns mask the exact backticked
+translated terms and non-Oxford examples quoted in the localization glossary,
+leaving the surrounding prose checked. Never edit `typos.toml` by hand.
 
 The target needs `uv`, taken from the `UV` make variable (`UV ?= uv`), so a
 contributor without `uv` on `PATH` can run `make UV=/path/to/uv spelling`. `uv`
@@ -588,11 +592,14 @@ command, its defaults, the recipe, and the ordering after Markdown lint.
 `spelling_command_contract` runs the recipe against a stub `uv` and needs no
 network. `spelling_policy` runs the real pinned builder against temporary
 tracked fixtures: one exercises every `typos.local.toml` pattern and must pass,
-and one adds a misspelling and must fail. The fixture prose lives under
-`tests/fixtures/spelling/`, which the overlay excludes from the repository gate
-because it must contain the spellings the gate rejects; the copy staged in the
-temporary repository is not excluded, so the patterns are still exercised. The
-test sets `TYPOS_CONFIG_BUILDER_OFFLINE`, so the dictionary comes from the
+and one adds misspellings beside masked literals and in ordinary prose and must
+fail. The live authority checks inline code, but the bundled offline snapshot
+masks every inline code span, so the fixture overlay withdraws that one shared
+pattern and the backticked patterns are exercised. The fixture prose lives under
+`tests/fixtures/spelling/`, which the overlay excludes from the repository
+gate because it must contain the spellings the gate rejects; the copy staged in
+the temporary repository is not excluded, so the patterns are still exercised.
+The test sets `TYPOS_CONFIG_BUILDER_OFFLINE`, so the dictionary comes from the
 builder's bundled snapshot. The builder package itself is fetched from the
 pinned tag on first use, so the first run needs network or a warm uv cache;
 `make spelling` warms the same cache, and CI runs the gate before the test
@@ -1058,6 +1065,45 @@ matching `describe_*` declaration for each. Metric labels are drawn only from
 closed enumerations the CLI or a provider descriptor controls; run IDs, paths,
 theorem IDs, and raw error text are event fields, never labels. Libraries emit
 instrumentation but never install global subscribers or recorders.
+
+#### Message catalogues
+
+`crates/cargo-theorem/locales/<tag>/messages.ftl` holds one Fluent catalogue
+per locale. The binary does not load them yet: `cli.rs` still builds a
+`NoOpLocalizer`, and locale negotiation is a later slice. The catalogues are
+held to the command definitions by the tests in
+`crates/cargo-theorem/src/cli_tests/catalogues.rs`, which load each file
+through OrthoConfig's `FluentLocalizer`.
+
+Those tests make the catalogues part of every change to command help:
+
+- Adding, removing, or renaming a command or option changes the derived
+  message keys. Add or remove the key in every catalogue in the same commit.
+- Rewording a doc comment that Clap turns into help changes the compiled
+  English text. Update `en-GB` to match it exactly, update `en-US` to match it
+  in United States spelling, and revise every translation.
+- A spelling that differs between the two English catalogues must be listed
+  in `OXFORD_TO_US_SPELLINGS` in the test module.
+
+The [translator's guide](translators-guide.md) owns the catalogue mechanics and
+explains each test. The [localization glossary](localization-glossary.md) owns
+terminology, and the [localization style guide](localization-styleguide.md)
+owns voice and writing mechanics.
+
+The catalogue tests use three test-only dev-dependencies: `fluent-bundle`
+0.16.0 and `fluent-syntax` 0.12.0, which parse each catalogue and check the
+bundle in `cli_tests/catalogue_support.rs`, and `regex` 1.13.1, which
+classifies script letters in `cli_tests/catalogue_scripts.rs`. They are
+dev-dependencies only and never part of the binary.
+
+The test helpers in `cli_tests/catalogue_support.rs` and
+`cli_tests/catalogue_scripts.rs` are private to those tests; they are not a
+loader for production code, which must build its localizer at the composition
+root when the runtime is wired. `is_letter_of_locale_script` in
+`catalogue_scripts.rs` is private to the catalogue tests. A new right-to-left
+locale needs a matching script arm there;
+[section 7 of the translator's guide](translators-guide.md#7-adding-or-updating-a-locale)
+lists the full steps.
 
 ### 3.9 Roadmap and ExecPlan conventions
 

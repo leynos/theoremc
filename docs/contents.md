@@ -23,6 +23,12 @@
 - [0.2.0 migration guide](v0-2-0-migration-guide.md) - What the new build
   defaults and `cargo theorem` configuration rules change for an existing
   checkout.
+- [Localization style guide](localization-styleguide.md) - Voice, tone,
+  register, and writing mechanics for user-facing text in every locale.
+- [Localization glossary](localization-glossary.md) - Source terminology,
+  localizability notes, and each locale's register and term mappings.
+- [Translator's guide](translators-guide.md) - Catalogue layout, message
+  keys, the locale registry, and the checks a translation must pass.
 - [OrthoConfig v0.12.0 user's guide](ortho-config/users-guide.md) - Imported
   release guide for the configuration APIs used by `cargo-theorem`.
 - [OrthoConfig v0.12.0 migration guide](ortho-config/v0-12-0-migration-guide.md)
