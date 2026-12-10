@@ -136,7 +136,7 @@ fn coverage_step<'a>(job: &[&'a str]) -> Vec<&'a str> {
     step_lines(job, at)
 }
 
-/// Returns the value of a `key:` line in a block, with quotes trimmed.
+/// Returns the value of a YAML `key:` line in a block, with quotes trimmed.
 fn value<'a>(block: &[&'a str], key: &str) -> Option<&'a str> {
     block.iter().find_map(|line| {
         line.trim()
@@ -166,9 +166,14 @@ pub fn duration_seconds(text: &str) -> Option<u64> {
 }
 
 /// Returns the default profile's suite-wide bound, in seconds.
+///
+/// The nextest profile is TOML, so its keys use `=` rather than the YAML
+/// reader's `:`.
 fn suite_seconds() -> Option<u64> {
-    let lines: Vec<&str> = NEXTEST.lines().collect();
-    value(&lines, "global-timeout").and_then(duration_seconds)
+    NEXTEST
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("global-timeout = "))
+        .and_then(duration_seconds)
 }
 
 /// Returns the serial nested-build group's per-test bound, in seconds.
