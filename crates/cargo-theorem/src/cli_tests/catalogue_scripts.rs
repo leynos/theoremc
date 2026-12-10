@@ -77,6 +77,8 @@ fn locale_script_character(tag: &str) -> BoxedStrategy<char> {
 #[case::persian_extended_a("fa", '\u{08BB}', true)]
 #[case::arabic_fatha("ar", '\u{064E}', false)]
 #[case::arabic_mark("fa", '\u{08D4}', false)]
+#[case::arabic_curly_fatha("ar", '\u{08E4}', false)]
+#[case::persian_curly_fatha("fa", '\u{08E4}', false)]
 #[case::hebrew_point("he", '\u{05B0}', false)]
 #[case::arabic_letter("ar", 'س', true)]
 #[case::hebrew_letter("he", 'א', true)]
