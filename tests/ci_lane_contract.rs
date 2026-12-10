@@ -63,49 +63,64 @@ fn nextest_bounds_nest_below_the_watchdog_and_ceiling() -> Result<(), String> {
     none_of(&timeout_tier_problems())
 }
 
+/// One candidate set of the four timeout tiers, in seconds.
+#[derive(Debug)]
+struct Tiers {
+    /// The serial nested-build group's per-test bound.
+    nested: u64,
+    /// The nextest suite bound.
+    suite: u64,
+    /// The cargo watchdog.
+    watchdog: u64,
+    /// The job ceiling.
+    ceiling: u64,
+}
+
 /// The tier rule rejects budgets that do not nest, so the live values pass
 /// because the rule is satisfied rather than because it accepts anything.
 #[rstest]
 #[case(
-    NESTED_BUILD_SECONDS,
-    SUITE_SECONDS,
-    WATCHDOG_SECONDS,
-    CEILING_SECONDS,
+    Tiers {
+        nested: NESTED_BUILD_SECONDS,
+        suite: SUITE_SECONDS,
+        watchdog: WATCHDOG_SECONDS,
+        ceiling: CEILING_SECONDS,
+    },
     true
 )]
 #[case(
-    NESTED_BUILD_SECONDS,
-    NESTED_BUILD_SECONDS,
-    WATCHDOG_SECONDS,
-    CEILING_SECONDS,
+    Tiers {
+        nested: NESTED_BUILD_SECONDS,
+        suite: NESTED_BUILD_SECONDS,
+        watchdog: WATCHDOG_SECONDS,
+        ceiling: CEILING_SECONDS,
+    },
     false
 )]
 #[case(
-    NESTED_BUILD_SECONDS,
-    SUITE_SECONDS,
-    SUITE_SECONDS,
-    CEILING_SECONDS,
+    Tiers {
+        nested: NESTED_BUILD_SECONDS,
+        suite: SUITE_SECONDS,
+        watchdog: SUITE_SECONDS,
+        ceiling: CEILING_SECONDS,
+    },
     false
 )]
 #[case(
-    NESTED_BUILD_SECONDS,
-    SUITE_SECONDS,
-    WATCHDOG_SECONDS,
-    REQUIRED_CEILING_SECONDS,
+    Tiers {
+        nested: NESTED_BUILD_SECONDS,
+        suite: SUITE_SECONDS,
+        watchdog: WATCHDOG_SECONDS,
+        ceiling: REQUIRED_CEILING_SECONDS,
+    },
     false
 )]
-fn the_tier_rule_accepts_only_nested_budgets(
-    #[case] nested: u64,
-    #[case] suite: u64,
-    #[case] watchdog: u64,
-    #[case] ceiling: u64,
-    #[case] is_nested: bool,
-) {
-    let problem = tier_problem(nested, suite, watchdog, ceiling);
+fn the_tier_rule_accepts_only_nested_budgets(#[case] tiers: Tiers, #[case] is_nested: bool) {
+    let problem = tier_problem(tiers.nested, tiers.suite, tiers.watchdog, tiers.ceiling);
     assert_eq!(
         problem.is_none(),
         is_nested,
-        "tier_problem({nested}, {suite}, {watchdog}, {ceiling}) returned {problem:?}"
+        "tier_problem({tiers:?}) returned {problem:?}"
     );
 }
 
