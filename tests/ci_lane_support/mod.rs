@@ -199,7 +199,7 @@ const COMPILER_WORK_MARKER: &str = "binary_id(=theoremc-macros::expand)";
 /// ```
 pub fn nested_build_seconds(nextest: &str) -> Option<u64> {
     let lines: Vec<&str> = nextest.lines().collect();
-    let starts = lines.iter().enumerate().filter_map(|(index, line)| {
+    let mut starts = lines.iter().enumerate().filter_map(|(index, line)| {
         (line.trim() == "[[profile.default.overrides]]").then_some(index)
     });
     starts.find_map(|start| {
