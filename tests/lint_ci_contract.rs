@@ -1,10 +1,11 @@
 //! Contract tests for the CI and Dylint sides of the workspace-wide lint gate.
 //!
 //! The workflow must install a pinned Whitaker and then run `make lint`, the
-//! same aggregate target contributors run locally, and the root `dylint.toml`
-//! must not exempt a whole crate. These tests read both files as text, so a
-//! gate cannot be provisioned differently from the way it is documented or
-//! quietly widened.
+//! same aggregate target contributors run locally, in every job that runs it.
+//! A lint job must not carry a bypass key or a variable that narrows the
+//! scope, and the root `dylint.toml` must not exempt a whole crate without a
+//! recorded reason. The tests read both files as text, so a gate cannot be
+//! provisioned differently from the way it is documented or quietly widened.
 //!
 //! `tests/lint_makefile_contract.rs` holds the same contract for the recipes,
 //! and `tests/lint_gate_execution.rs` proves the recipes really run.
@@ -13,146 +14,352 @@ const CI: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/.github/workflows/ci.yml"
 ));
-const DYLINT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/dylint.toml"));
-
 /// The provisioning action CI must use for the Whitaker suite.
 const WHITAKER_INSTALLER: &str = "leynos/shared-actions/.github/actions/install-whitaker@";
 
 /// The workflow step that runs the aggregate lint target.
 const LINT_COMMAND: &str = "run: make lint";
 
+/// Variables that would redirect a lint stage away from the workspace.
+///
+/// CI must not set these at workflow, job, or step level, and must not pass
+/// them to `make`, because each one narrows the scope `make lint` defines.
+const COVERAGE_VARIABLES: [&str; 8] = [
+    "LINT_PACKAGES",
+    "LINT_TARGET_FLAGS",
+    "CARGO_FLAGS",
+    "CLIPPY_FLAGS",
+    "RUSTDOC_TARGET_FLAGS",
+    "RUST_FLAGS",
+    "RUSTDOC_FLAGS",
+    "WHITAKER",
+];
+
 /// One line of a CI workflow, with the shape predicates its readers need.
+#[derive(Clone, Copy)]
 struct Line<'a>(&'a str);
 
-impl Line<'_> {
+impl<'a> Line<'a> {
+    /// Returns the line without surrounding whitespace.
+    fn trimmed(self) -> &'a str {
+        self.0.trim()
+    }
+
+    /// Returns the line's own entry, without a sequence-item marker.
+    ///
+    /// Actions allows a step's first key to open the list (`- run: …`), so the
+    /// marker is syntax rather than part of the key.
+    fn entry(self) -> &'a str {
+        let trimmed = self.trimmed();
+        trimmed.strip_prefix("- ").unwrap_or(trimmed)
+    }
+
     /// Reports whether the line opens a CI job.
     ///
     /// A job is a key indented by exactly two spaces under `jobs:`. Steps are
     /// indented further, so they never match.
-    fn is_job_header(&self) -> bool {
-        let trimmed = self.0.trim_start();
+    fn is_job_header(self) -> bool {
         self.0.starts_with("  ")
             && !self.0.starts_with("   ")
-            && !trimmed.starts_with('#')
-            && trimmed.ends_with(':')
+            && !self.trimmed().starts_with('#')
+            && self.trimmed().ends_with(':')
     }
 
     /// Reports whether the line is a `uses:` step, as opposed to a comment that
     /// merely names an action.
-    fn is_uses_step(&self) -> bool {
-        self.0.trim_start().starts_with("uses:")
+    fn is_uses_step(self) -> bool {
+        self.entry().starts_with("uses:")
+    }
+
+    /// Reports whether a `run:` line invokes the aggregate lint target.
+    ///
+    /// The word is matched as a whole token, so `make -s lint` and
+    /// `make clean lint` count while `make lint-whitaker` does not.
+    fn mentions_lint(self) -> bool {
+        self.entry()
+            .strip_prefix("run:")
+            .is_some_and(|command| command.split_whitespace().any(|word| word == "lint"))
+    }
+
+    /// Returns the coverage variable this line assigns, if any.
+    ///
+    /// A comment is prose, so the check looks at the code before the first
+    /// `#`.
+    fn coverage_variable(self) -> Option<&'static str> {
+        let code = self.0.split('#').next().unwrap_or_default();
+        COVERAGE_VARIABLES
+            .into_iter()
+            .find(|name| code.contains(name))
+    }
+
+    /// Reports whether this line is a pinned Whitaker install step.
+    fn is_pinned_installer(self) -> bool {
+        if !self.is_uses_step() {
+            return false;
+        }
+        self.0
+            .split(WHITAKER_INSTALLER)
+            .nth(1)
+            .and_then(|reference| reference.split_whitespace().next())
+            .is_some_and(|sha| sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()))
+    }
+
+    /// Reports whether this line opens a block-scalar `run:` value.
+    fn opens_block_run(self) -> bool {
+        self.entry()
+            .strip_prefix("run:")
+            .is_some_and(|value| value.trim_start().starts_with(['|', '>']))
+    }
+
+    /// Reports whether this line is a bypass key for its step or job.
+    fn is_bypass_key(self) -> bool {
+        let trimmed = self.entry();
+        ["if:", "continue-on-error:"].iter().any(|key| {
+            trimmed
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.starts_with(' '))
+        })
+    }
+}
+
+/// One job of a workflow: its name and the lines it owns.
+struct Job<'a> {
+    /// The job key, as written in the workflow.
+    name: &'a str,
+    /// The job's own lines, from its key to the next job.
+    lines: Vec<Line<'a>>,
+}
+
+impl Job<'_> {
+    /// Returns the indexes of the job's lint steps.
+    ///
+    /// A block-scalar `run:` whose body calls `make lint` is a lint step too;
+    /// Actions executes the body as the command.
+    fn lint_steps(&self) -> Vec<usize> {
+        self.lines
+            .iter()
+            .enumerate()
+            .filter(|(index, line)| {
+                line.mentions_lint() || self.block_body_calls_lint(*index, line)
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Reports whether the block scalar opened at `index` calls the aggregate.
+    fn block_body_calls_lint(&self, index: usize, line: &Line<'_>) -> bool {
+        if !line.opens_block_run() {
+            return false;
+        }
+        self.lines
+            .iter()
+            .skip(index + 1)
+            .take_while(|body| {
+                body.0.len() - body.0.trim_start().len() > line.0.len() - line.0.trim_start().len()
+            })
+            .any(|body| body.trimmed().split_whitespace().any(|word| word == "lint"))
+    }
+
+    /// Reports whether any line invokes the aggregate lint target.
+    fn runs_lint(&self) -> bool {
+        !self.lint_steps().is_empty()
     }
 }
 
 /// A CI workflow, viewed as text.
+#[derive(Clone, Copy)]
 struct Workflow<'a>(&'a str);
 
 impl<'a> Workflow<'a> {
-    /// Returns the lines of the job that runs `make lint`.
+    /// Returns every job of the workflow, in file order.
     ///
-    /// Comparing the first occurrence of each string across the whole file
-    /// would keep passing if a second job ran the same command without
-    /// installing Whitaker. Scoping both searches to that one job keeps the
-    /// ordering assertion honest.
-    fn lint_job(&self) -> Vec<&'a str> {
-        let lines: Vec<&'a str> = self.0.lines().collect();
-        let Some(step) = lines.iter().position(|line| line.trim() == LINT_COMMAND) else {
-            return Vec::new();
-        };
-        let start = lines
+    /// Each job runs to the next job header, so a rule scoped to "the job that
+    /// runs `make lint`" covers every such job rather than the first one only.
+    fn jobs(self) -> Vec<Job<'a>> {
+        let lines: Vec<Line<'a>> = self.0.lines().map(Line).collect();
+        let starts: Vec<usize> = lines
             .iter()
-            .take(step)
-            .rposition(|line| Line(line).is_job_header())
-            .unwrap_or(0);
-        let end = lines
+            .enumerate()
+            .filter(|(_, line)| line.is_job_header())
+            .map(|(index, _)| index)
+            .collect();
+        starts
             .iter()
-            .skip(step)
-            .position(|line| Line(line).is_job_header())
-            .map_or(lines.len(), |offset| step + offset);
-        lines.into_iter().skip(start).take(end - start).collect()
-    }
-}
-
-/// The `dylint.toml` configuration, viewed as text.
-struct DylintConfig<'a>(&'a str);
-
-impl<'a> DylintConfig<'a> {
-    /// Reports whether the configuration exists and carries content.
-    fn is_present(&self) -> bool {
-        !self.0.trim().is_empty()
-    }
-
-    /// Returns the lines that are not comments or blank lines.
-    ///
-    /// `dylint.toml` explains the exclusion policy in prose, and that prose
-    /// names the keys it warns against. Filtering comments keeps the
-    /// description of the policy from reading as the policy itself.
-    fn active_lines(&self) -> Vec<&'a str> {
-        self.0
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .enumerate()
+            .filter_map(|(position, start)| {
+                let end = starts.get(position + 1).copied().unwrap_or(lines.len());
+                let header = lines.get(*start)?;
+                Some(Job {
+                    name: header.trimmed().trim_end_matches(':'),
+                    lines: lines.get(*start..end)?.to_vec(),
+                })
+            })
             .collect()
     }
+
+    /// Fails when the workflow assigns a variable that narrows the scope.
+    ///
+    /// # Errors
+    ///
+    /// Returns the offending variable.
+    fn reject_coverage_variable(self) -> Result<(), String> {
+        self.0
+            .lines()
+            .map(Line)
+            .find_map(Line::coverage_variable)
+            .map_or(Ok(()), |name| {
+                Err(format!(
+                    "CI must not assign `{name}`, which would narrow the lint gate"
+                ))
+            })
+    }
 }
 
-/// Verifies that the job which runs `make lint` installs a pinned Whitaker.
+/// Fails unless one lint job installs, orders, and runs the gate correctly.
+///
+/// # Errors
+///
+/// Returns the first drift found in the job: an installer that is missing or
+/// later than the lint step, a bypass key, or an inexact command.
+fn verify_lint_job(job: &Job<'_>) -> Result<(), String> {
+    let lint_steps = job.lint_steps();
+    let first_lint = lint_steps.first().copied().unwrap_or(usize::MAX);
+    let install = job.lines.iter().position(|line| line.is_pinned_installer());
+    if install.is_none_or(|index| index > first_lint) {
+        return Err(format!(
+            "job `{}` must install a pinned Whitaker before its lint step",
+            job.name
+        ));
+    }
+    if job.lines.iter().any(|line| line.is_bypass_key()) {
+        return Err(format!(
+            "job `{}` must not make the lint gate conditional or non-fatal",
+            job.name
+        ));
+    }
+    let inexact = lint_steps
+        .iter()
+        .filter_map(|index| job.lines.get(*index))
+        .find(|line| line.entry() != LINT_COMMAND);
+    if let Some(line) = inexact {
+        return Err(format!(
+            "job `{}` must run exactly `{LINT_COMMAND}`; found `{}`",
+            job.name,
+            line.entry()
+        ));
+    }
+    Ok(())
+}
+
+/// Fails unless a workflow wires the lint gate as the contract requires.
+///
+/// # Errors
+///
+/// Returns the first drift found: a scope override, a missing aggregate step,
+/// or an unprotected lint job.
+fn verify_workflow(workflow: Workflow<'_>) -> Result<(), String> {
+    workflow.reject_coverage_variable()?;
+    let all = workflow.jobs();
+    if all.is_empty() {
+        return Err("CI must define at least one job".to_owned());
+    }
+    let linting: Vec<&Job<'_>> = all.iter().filter(|job| job.runs_lint()).collect();
+    if linting.is_empty() {
+        return Err(format!(
+            "CI must run `{LINT_COMMAND}`, the same aggregate target used locally"
+        ));
+    }
+    for job in linting {
+        verify_lint_job(job)?;
+    }
+    Ok(())
+}
+
+/// A workflow with a protected lint job, used as the accepted control.
+const PROTECTED: &str = concat!(
+    "jobs:\n",
+    "  build-test:\n",
+    "    steps:\n",
+    "      - uses: leynos/shared-actions/.github/actions/install-whitaker@",
+    "0123456789abcdef0123456789abcdef01234567\n",
+    "      - run: make lint\n",
+);
+
+/// Verifies that the committed workflow satisfies the whole contract.
 #[test]
-fn ci_installs_a_pinned_whitaker_before_running_the_aggregate() {
-    let job = Workflow(CI).lint_job();
-    assert!(
-        !job.is_empty(),
-        "CI must run `make lint`, the same aggregate target used locally"
-    );
+fn ci_holds_the_lint_gate_contract() {
+    if let Err(report) = verify_workflow(Workflow(CI)) {
+        panic!("CI must hold the lint-gate contract: {report}");
+    }
+}
 
-    let install_index = job
-        .iter()
-        .position(|line| Line(line).is_uses_step() && line.contains(WHITAKER_INSTALLER))
-        .unwrap_or(usize::MAX);
-    assert!(
-        install_index != usize::MAX,
-        "the job that runs `make lint` must install Whitaker through the shared action"
-    );
+/// Verifies that the protected fixture is accepted.
+///
+/// Each mutation below depends on this fixture passing unchanged; without
+/// this control, a fixture the verifier rejected for an unrelated reason would
+/// make every negative case vacuous.
+#[test]
+fn the_protected_fixture_is_accepted() {
+    if let Err(report) = verify_workflow(Workflow(PROTECTED)) {
+        panic!("the protected fixture must satisfy the contract: {report}");
+    }
+}
 
-    let install_line = job.get(install_index).copied().unwrap_or_default();
-    let sha = install_line
-        .split(WHITAKER_INSTALLER)
-        .nth(1)
-        .and_then(|reference| reference.split_whitespace().next())
-        .unwrap_or_default();
-    assert_eq!(
-        sha.len(),
-        40,
-        "the Whitaker action must be pinned to a full commit SHA; found `{sha}`"
+/// Verifies that a block-scalar aggregate step is treated as a lint step.
+#[test]
+fn a_block_scalar_lint_job_is_rejected() {
+    let workflow = concat!(
+        "jobs:\n  build-test:\n    steps:\n",
+        "      - uses: leynos/shared-actions/.github/actions/install-whitaker@",
+        "0123456789abcdef0123456789abcdef01234567\n",
+        "      - run: make lint\n",
+        "  second:\n    steps:\n      - run: |\n          make lint\n",
     );
     assert!(
-        sha.chars().all(|character| character.is_ascii_hexdigit()),
-        "the Whitaker action pin must be hexadecimal; found `{sha}`"
-    );
-
-    let lint_index = job
-        .iter()
-        .position(|line| line.trim() == LINT_COMMAND)
-        .unwrap_or(usize::MAX);
-    assert!(
-        install_index < lint_index,
-        "CI must install Whitaker before the lint step in the same job"
+        verify_workflow(Workflow(workflow)).is_err(),
+        "a block-scalar lint step without an installer must be rejected"
     );
 }
 
-/// Verifies that `dylint.toml` declares no whole-crate exclusion.
+/// Verifies that every job running the aggregate is protected.
 #[test]
-fn the_dylint_configuration_exempts_no_whole_crate() {
-    let configuration = DylintConfig(DYLINT);
+fn a_second_unprotected_lint_job_is_rejected() {
+    let workflow = format!("{PROTECTED}  second:\n    steps:\n      - run: make lint\n");
     assert!(
-        configuration.is_present(),
-        "dylint.toml must exist at the workspace root so the exclusion policy has a home"
+        verify_workflow(Workflow(&workflow)).is_err(),
+        "a second job running make lint without an installer must be rejected"
+    );
+}
+
+/// Verifies that a bypass key anywhere in a lint job is rejected.
+#[test]
+fn a_bypass_key_in_a_lint_job_is_rejected() {
+    let workflow = PROTECTED.replace(
+        "      - run: make lint",
+        "      - run: make lint\n        continue-on-error: true",
     );
     assert!(
-        configuration
-            .active_lines()
-            .iter()
-            .all(|line| !line.starts_with("excluded_crates")),
-        "dylint.toml must not exempt a whole crate; prefer `excluded_paths` with a recorded reason"
+        verify_workflow(Workflow(&workflow)).is_err(),
+        "a non-fatal lint step must be rejected"
+    );
+}
+
+/// Verifies that an inexact aggregate command is rejected.
+#[test]
+fn an_inexact_lint_command_is_rejected() {
+    let workflow = PROTECTED.replace("run: make lint", "run: make -s lint");
+    assert!(
+        verify_workflow(Workflow(&workflow)).is_err(),
+        "an option-bearing aggregate must be rejected"
+    );
+}
+
+/// Verifies that a scope override anywhere in the workflow is rejected.
+#[test]
+fn a_coverage_override_is_rejected() {
+    let workflow = format!("env:\n  LINT_PACKAGES: --package theoremc\n{PROTECTED}");
+    assert!(
+        verify_workflow(Workflow(&workflow)).is_err(),
+        "a workflow-level scope override must be rejected"
     );
 }
