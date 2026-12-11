@@ -258,3 +258,68 @@ fn an_absent_base_falls_back_to_the_repository_target() {
         "an absent base must resolve to the canonical repository fixture target"
     );
 }
+
+/// Drops `..` segments that would climb above the temporary base.
+///
+/// The property must not create directories outside its own temporary tree,
+/// so a `..` only survives when an earlier segment gives it a directory to
+/// return from.
+fn bounded_base_segments(raw: Vec<&'static str>) -> Vec<&'static str> {
+    let mut depth = 0usize;
+    raw.into_iter()
+        .filter(|segment| match *segment {
+            ".." if depth == 0 => false,
+            ".." => {
+                depth -= 1;
+                true
+            }
+            "." => true,
+            _ => {
+                depth += 1;
+                true
+            }
+        })
+        .collect()
+}
+
+/// Generates base spellings from a bounded set of path segments.
+fn base_segments() -> impl Strategy<Value = Vec<&'static str>> {
+    proptest::collection::vec(
+        prop_oneof![Just("plain"), Just("."), Just("nested"), Just("..")],
+        0..6,
+    )
+    .prop_map(bounded_base_segments)
+}
+
+proptest! {
+    /// Whatever spelling the base uses, the selector returns one absolute,
+    /// canonical, existing directory with the fixed leaf name.
+    #[test]
+    fn every_base_spelling_reaches_the_canonical_shared_directory(
+        segments in base_segments(),
+    ) {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let root = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
+        let mut base = root.to_path_buf();
+        for segment in &segments {
+            base.push(segment);
+        }
+
+        let target = fixture_target_dir(Some(&base)).expect("a temporary base is usable");
+
+        let canonical_base = base
+            .canonicalize_utf8()
+            .expect("the base exists after the call");
+        prop_assert_eq!(
+            &target,
+            &canonical_base.join("theoremc-fixture-builds"),
+            "the selector must canonicalize the base it was given"
+        );
+        prop_assert!(
+            target.is_absolute(),
+            "{} must be absolute",
+            target
+        );
+        prop_assert!(target.is_dir(), "{} must be created", target);
+    }
+}
