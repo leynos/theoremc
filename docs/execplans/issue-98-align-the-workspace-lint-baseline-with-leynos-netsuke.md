@@ -266,3 +266,34 @@ directly, and all pass:
 Conclusion: every gate that the host could run to completion passes, the one
 abort is environmental and reproducible on unmodified code, and the tests that
 prove this change pass when run individually.
+
+## Rebase and review-round repairs (2026-12-11)
+
+The branch was rebased onto `origin/main` at `ac1b305`, 24 commits ahead of the
+last review. Conflicts were resolved in three places:
+
+- `.config/nextest.toml`: upstream rewrote the nested-build allowance; its text
+  was kept and `binary(=lint_policy_contract)` added to the filter.
+- `docs/contents.md`: upstream had allocated ADR-0014 to workspace and package
+  selection (with 0015-0017 following), so this branch's ADR was renumbered to
+  ADR-0018 and every reference updated: the index, ADR-0013, the developers'
+  guide, this plan, and the contract test's include path.
+- `tests/theorem_file_macro_bdd/cargo_runner.rs`: upstream added a Kani
+  probe-and-run test module while this branch added flag-composition tests. One
+  module now holds both.
+
+CodeScene's local delta then reported three successive findings, each fixed
+rather than suppressed:
+
+1. Duplication between the two strict-warning step functions: one helper now
+   states the fixture shape and each step names its registration.
+2. String-heavy arguments in the harness module (75% against a 39% threshold):
+   the two string pairs became `KaniSkip` and `ListingExpectation`, and the
+   four-argument assertion wrapper was replaced by direct
+   `ExpectedBuildFailure` construction.
+3. Duplication of that construction across three diagnostic steps: each case is
+   now a named `FailingTheorem` constant feeding one helper.
+
+The module's code health rose to 10.00 with no outstanding finding. Because
+those repairs took `cargo_runner.rs` past the 400-line limit, its test module
+moved to `cargo_runner_tests.rs` behind a `#[path]` attribute.
