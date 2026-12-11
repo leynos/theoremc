@@ -198,8 +198,8 @@ fn workspace_members(manifest: &str) -> Result<Vec<String>, String> {
             .split_once('#')
             .map_or(line, |(before, _)| before)
             .trim();
-        for field in content.split(',') {
-            let field = field.trim();
+        for raw in content.split(',') {
+            let field = raw.trim();
             if field.is_empty() {
                 continue;
             }
