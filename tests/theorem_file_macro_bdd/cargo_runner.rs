@@ -99,66 +99,76 @@ pub(crate) fn cargo_run_denying_warnings(
     subcommand: CargoSubcommand,
     _guard: &CargoGuard<'_>,
 ) -> Result<(), String> {
-    let rustflags = denying_warnings_rustflags()?;
+    let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited_rustflags()).join("\u{1f}");
     let output = hermetic_cargo(manifest_dir, target_dir)
         .args(subcommand.args())
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
-        .env("RUSTFLAGS", rustflags)
+        .env_remove("RUSTFLAGS")
+        .env("CARGO_ENCODED_RUSTFLAGS", encoded)
         .output()
         .map_err(|error| error.to_string())?;
     command_result(subcommand, &output).map(|_| ())
 }
 
-/// Composes the build standard, inherited arguments, and the denial.
+/// Composes the build standard, inherited arguments, and the denial as one
+/// argument list.
 ///
-/// Inherited arguments are preserved rather than replaced, mirroring
-/// `${RUSTFLAGS:+$RUSTFLAGS }` in the Makefile, and blank entries add nothing.
-/// Any inherited `--cap-lints` is dropped, because a cap of `warn` would turn
-/// the denial back into a warning and let a fixture pass that should fail.
-fn compose_rustflags(standard: &str, inherited: &[String]) -> String {
-    let mut composed = vec![standard.to_owned()];
-    composed.extend(
-        inherited
-            .iter()
-            .map(|flag| flag.trim())
-            .filter(|flag| !flag.is_empty())
-            .filter(|flag| !flag.starts_with("--cap-lints"))
-            .map(str::to_owned),
-    );
-    composed.push("-D warnings".to_owned());
-    composed.join(" ")
+/// Inherited arguments keep their boundaries: an encoded argument containing a
+/// space stays a single argument, which a whitespace-joined variable could not
+/// express. Any inherited lint cap is dropped, because a cap of `warn` would
+/// turn the denial back into a warning and let a fixture pass that should fail.
+fn compose_rustflags(standard: &str, inherited: &[String]) -> Vec<String> {
+    let mut composed: Vec<String> = standard.split_whitespace().map(str::to_owned).collect();
+    composed.extend(without_lint_caps(inherited));
+    composed.push("-D".to_owned());
+    composed.push("warnings".to_owned());
+    composed
 }
 
-/// Returns the child build's `RUSTFLAGS`.
+/// Drops any inherited lint cap, in both the joined and the separated spelling.
 ///
-/// Cargo prefers `CARGO_ENCODED_RUSTFLAGS` over `RUSTFLAGS` and splits it on
-/// its own separator rather than on whitespace, so an encoded value is read as
-/// distinct arguments; that keeps a linker path containing spaces intact.
-/// Blank values in the legacy variable are dropped, which is what the Makefile
-/// does when it appends its flags.
+/// `--cap-lints=warn` carries its value; the older `--cap-lints warn` form
+/// carries it in the next argument, so that argument is skipped too.
+fn without_lint_caps(inherited: &[String]) -> Vec<String> {
+    let mut kept = Vec::with_capacity(inherited.len());
+    let mut skip_value = false;
+    for flag in inherited {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if flag == "--cap-lints" {
+            skip_value = true;
+            continue;
+        }
+        if flag.starts_with("--cap-lints=") {
+            continue;
+        }
+        kept.push(flag.clone());
+    }
+    kept
+}
+
+/// Returns the inherited compiler arguments, preserving encoded boundaries.
+///
+/// Cargo prefers `CARGO_ENCODED_RUSTFLAGS` and separates its arguments with the
+/// unit separator rather than whitespace, so an encoded value is read as
+/// distinct arguments. When neither variable is set the inherited list is empty
+/// rather than an error: most invocations run without one.
 #[expect(
     clippy::disallowed_methods,
     reason = "the fixture build must inherit the host Cargo invocation's rustflags, so it composes them exactly as the Makefile recipes do"
 )]
-fn denying_warnings_rustflags() -> Result<String, String> {
-    let encoded = std::env::var("CARGO_ENCODED_RUSTFLAGS").ok();
-    let inherited = match encoded.as_deref() {
-        Some(value) if !value.trim().is_empty() => value
+fn inherited_rustflags() -> Vec<String> {
+    match std::env::var("CARGO_ENCODED_RUSTFLAGS") {
+        Ok(encoded) if !encoded.is_empty() => encoded
             .split('\u{1f}')
-            .filter(|flag| !flag.trim().is_empty())
+            .filter(|flag| !flag.is_empty())
             .map(str::to_owned)
-            .collect::<Vec<_>>(),
-        _ => {
-            let legacy = std::env::var("RUSTFLAGS").map_err(|error| {
-                format!("reading the inherited RUSTFLAGS for the strict build: {error}")
-            })?;
-            legacy
-                .split_whitespace()
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        }
-    };
-    Ok(compose_rustflags(STANDARD_RUSTFLAGS, &inherited))
+            .collect(),
+        _ => std::env::var("RUSTFLAGS")
+            .map(|legacy| legacy.split_whitespace().map(str::to_owned).collect())
+            .unwrap_or_default(),
+    }
 }
 
 pub(crate) fn recover_mutex_guard(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {

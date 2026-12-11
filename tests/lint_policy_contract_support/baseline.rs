@@ -5,7 +5,7 @@
 //! `leynos/netsuke` without reading test logic.
 
 /// The `leynos/netsuke` commit the baseline was read from.
-pub const BASELINE_COMMIT: &str = "871b609d4228ac3be714ad7ead1ddb0fb4ac17f6";
+pub const BASELINE_COMMIT: &str = "deec797713bd5935a35a91526aaa57032ad6e899";
 
 /// Every Clippy rule the Netsuke baseline denies.
 pub const BASELINE_CLIPPY_DENIALS: [&str; 45] = [

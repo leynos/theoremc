@@ -138,7 +138,8 @@ fn compose_rustflags_without_inherited_flags_keeps_the_standard() {
     let composed = compose_rustflags("-Zthreads=8", &[]);
 
     assert_eq!(
-        composed, "-Zthreads=8 -D warnings",
+        composed,
+        flags(&["-Zthreads=8", "-D", "warnings"]),
         "the standard and the denial should both be present"
     );
 }
@@ -148,30 +149,47 @@ fn compose_rustflags_places_inherited_flags_before_the_denial() {
     let composed = compose_rustflags("-Zthreads=8", &flags(&["-Cdebuginfo=1"]));
 
     assert_eq!(
-        composed, "-Zthreads=8 -Cdebuginfo=1 -D warnings",
+        composed,
+        flags(&["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"]),
         "inherited flags should sit between the standard and the denial"
     );
 }
 
 #[test]
-fn compose_rustflags_drops_a_weakening_lint_cap() {
+fn compose_rustflags_drops_a_joined_lint_cap() {
     let composed = compose_rustflags(
         "-Zthreads=8",
         &flags(&["--cap-lints=warn", "-Cdebuginfo=1"]),
     );
 
     assert_eq!(
-        composed, "-Zthreads=8 -Cdebuginfo=1 -D warnings",
+        composed,
+        flags(&["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"]),
         "an inherited cap must not survive to soften the denial"
     );
 }
 
 #[test]
-fn compose_rustflags_ignores_a_blank_inherited_argument() {
-    let composed = compose_rustflags("-Zthreads=8", &flags(&["   "]));
+fn compose_rustflags_drops_a_separated_lint_cap_and_its_value() {
+    let composed = compose_rustflags(
+        "-Zthreads=8",
+        &flags(&["--cap-lints", "warn", "-Cdebuginfo=1"]),
+    );
 
     assert_eq!(
-        composed, "-Zthreads=8 -D warnings",
-        "a blank argument should not leave a stray space"
+        composed,
+        flags(&["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"]),
+        "the separated spelling should lose both its flag and its value"
+    );
+}
+
+#[test]
+fn compose_rustflags_preserves_an_argument_containing_spaces() {
+    let spaced = "-Clink-arg=-fuse-ld=my linker";
+    let composed = compose_rustflags("-Zthreads=8", &flags(&[spaced]));
+
+    assert!(
+        composed.iter().any(|flag| flag == spaced),
+        "an encoded argument with spaces must stay one argument: {composed:?}"
     );
 }

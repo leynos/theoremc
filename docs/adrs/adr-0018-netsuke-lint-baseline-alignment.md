@@ -50,7 +50,7 @@ future deletion.
 ## Baseline
 
 The comparison used `leynos/netsuke` at commit
-`871b609d4228ac3be714ad7ead1ddb0fb4ac17f6` (`main`), retrieved on 2026-11-23.
+`deec797713bd5935a35a91526aaa57032ad6e899` (`main`), retrieved on 2026-12-11.
 Every rule in its `[workspace.lints.clippy]`, `[workspace.lints.rust]`, and
 `[workspace.lints.rustdoc]` tables is present in TheoremC at the same or a
 stricter level, and TheoremC adds none. The rule set is pinned by
@@ -77,7 +77,9 @@ stricter level, and TheoremC adds none. The rule set is pinned by
    `cfg(verus)` is not registered, because no Verus cfg exists yet and ADR-0007
    keeps that backend planned. `cfg(theoremc_has_theorems)` stays registered by
    the package's `build.rs`, because that script travels into every consumer
-   crate and owns that package's discovery result. The two non-environment
+   crate and owns that package's discovery result. `cfg(netsuke_runtime)` is
+   not registered, because it names Netsuke's own runtime and no TheoremC crate
+   is compiled with it. The two non-environment
    disallowed methods (`shell_quote::QuoteRefExt::quoted` and
    `std::io::IsTerminal::is_terminal`) are omitted because TheoremC has no
    shell-quoting dependency and performs no terminal detection.

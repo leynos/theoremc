@@ -236,9 +236,11 @@ Acceptance commands: the full gate list above.
 | wildcard-import Clippy                  | pass                                                  |
 | `cargo modules graph --acyclic`         | unavailable locally; `cargo-modules` is not installed |
 
-The baseline was re-checked after Netsuke `main` advanced to `37a0bcc`. Its
-three lint tables are byte-identical to the `871b609` baseline recorded above,
-so the comparison this plan relies on still describes the current policy.
+The baseline was re-checked again on 2026-12-11, when Netsuke `main` stood at
+`deec7977`. The Clippy and rustdoc tables are unchanged from the original
+comparison, and the Rust table adds only `cfg(netsuke_runtime)`, a
+Netsuke-specific cfg that TheoremC does not register; the omission is recorded
+beside the setting in `Cargo.toml` and in ADR-0018.
 | `make test` | see below |
 
 Three findings were fixed rather than suppressed: `clippy::doc_markdown` wanted

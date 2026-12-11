@@ -151,6 +151,8 @@ unsafe_code                         = "forbid"
 # - `cfg(theoremc_has_theorems)` is registered by the package's `build.rs`
 #   (`cargo::rustc-check-cfg`) instead, because that script is copied into each
 #   consumer crate and owns that package's discovery result.
+# - `cfg(netsuke_runtime)` is not registered, because it names Netsuke's own
+#   runtime and no TheoremC crate is ever compiled with it.
 unexpected_cfgs                     = { level = "warn", check-cfg = [
   "cfg(kani)",
   "cfg(dylint_lib, values(any()))",

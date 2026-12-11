@@ -140,10 +140,12 @@ fn clippy_table_denies_the_netsuke_baseline() {
         .get("pedantic")
         .and_then(Value::as_table)
         .expect("clippy::pedantic should be a table with a level and priority");
-    assert_eq!(
-        pedantic.get("level").and_then(Value::as_str),
-        Some("warn"),
-        "clippy::pedantic should stay at warn"
+    assert!(
+        matches!(
+            pedantic.get("level").and_then(Value::as_str),
+            Some("warn" | "deny" | "forbid")
+        ),
+        "clippy::pedantic must be at least a warning, and a stricter level is allowed"
     );
     assert_eq!(
         pedantic.get("priority").and_then(Value::as_integer),
@@ -183,10 +185,12 @@ fn unexpected_cfgs_declares_the_baseline_check_cfg_values() {
         .and_then(Value::as_table)
         .expect("unexpected_cfgs should be a table with a level and check-cfg");
 
-    assert_eq!(
-        unexpected.get("level").and_then(Value::as_str),
-        Some("warn"),
-        "unexpected_cfgs should stay at warn; the gates supply -D warnings"
+    assert!(
+        matches!(
+            unexpected.get("level").and_then(Value::as_str),
+            Some("warn" | "deny" | "forbid")
+        ),
+        "unexpected_cfgs must be at least a warning; the gates supply -D warnings"
     );
     let declared: Vec<&str> = unexpected
         .get("check-cfg")
@@ -195,9 +199,15 @@ fn unexpected_cfgs_declares_the_baseline_check_cfg_values() {
         .iter()
         .map(|value| value.as_str().expect("every check-cfg entry is a string"))
         .collect();
-    assert_eq!(
-        declared, BASELINE_CHECK_CFG,
-        "check-cfg should declare exactly the baseline cfg values"
+    // Membership, not equality: registering an additional cfg is a policy
+    // increase, while dropping a required one would hide an unexpected cfg.
+    let absent: Vec<&&str> = BASELINE_CHECK_CFG
+        .iter()
+        .filter(|cfg| !declared.contains(cfg))
+        .collect();
+    assert!(
+        absent.is_empty(),
+        "check-cfg must declare every baseline cfg value; absent: {absent:?}"
     );
 }
 

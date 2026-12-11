@@ -100,7 +100,25 @@ fn manifest_dir_from_env_reports_missing_manifest_dir() {
     let error = manifest_dir_from_reader(|_| Err(std::env::VarError::NotPresent))
         .expect_err("missing CARGO_MANIFEST_DIR should return an error");
 
-    assert!(matches!(error, MacroExpansionError::MissingManifestDir));
+    assert!(
+        matches!(error, MacroExpansionError::MissingManifestDir),
+        "a missing variable should map to MissingManifestDir, got: {error:?}"
+    );
+}
+
+#[test]
+fn manifest_dir_from_env_reports_a_non_unicode_manifest_dir() {
+    // A non-UTF-8 value is a distinct `VarError` variant, and the production
+    // seam must treat it exactly like an absent variable rather than panic or
+    // invent a path.
+    let non_unicode = std::env::VarError::NotUnicode(std::ffi::OsString::from("not utf-8"));
+    let error = manifest_dir_from_reader(|_| Err(non_unicode))
+        .expect_err("a non-UTF-8 CARGO_MANIFEST_DIR should return an error");
+
+    assert!(
+        matches!(error, MacroExpansionError::MissingManifestDir),
+        "a non-UTF-8 value should map to MissingManifestDir, got: {error:?}"
+    );
 }
 
 #[test]
@@ -115,8 +133,14 @@ fn manifest_dir_from_env_supports_expansion_from_valid_manifest_dir()
     write_fixture(&fixture_dir, path, &fixture)?;
 
     let manifest_dir = manifest_dir_from_reader(|_| Ok(fixture_dir.as_str().to_owned()))?;
+    assert_eq!(
+        manifest_dir, fixture_dir,
+        "the reader should return the injected manifest directory unchanged"
+    );
     let path_literal = syn::LitStr::new(path.as_str(), proc_macro2::Span::call_site());
 
+    // Expanding proves the returned path is usable while the fixture owner
+    // stays alive; a path compared after the `TempDir` dropped would not.
     expand_theorem_file_at(&manifest_dir, &path_literal)?;
     Ok(())
 }
