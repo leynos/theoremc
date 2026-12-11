@@ -44,6 +44,41 @@ fn declares(manifest: &str, table: &str) -> bool {
     manifest.lines().any(|line| line.trim() == header)
 }
 
+/// Returns the quoted entries of the workspace `members` array.
+///
+/// The array is matched within the `[workspace]` section, so a path that
+/// appears only in `exclude`, or in another table, is not counted as a member.
+fn workspace_members(manifest: &str) -> Vec<String> {
+    let Some(workspace) = test_helpers::toml_section(manifest, "workspace") else {
+        return Vec::new();
+    };
+    let mut members = Vec::new();
+    let mut collecting = false;
+    for line in workspace.lines() {
+        let trimmed = line.trim();
+        if !collecting {
+            if !trimmed.starts_with("members") {
+                continue;
+            }
+            collecting = true;
+        }
+        members.extend(quoted_items(trimmed));
+        if trimmed.contains(']') {
+            collecting = false;
+        }
+    }
+    members
+}
+
+/// Returns the quoted strings of a TOML fragment, in order.
+fn quoted_items(text: &str) -> Vec<String> {
+    text.split(['"', '\''])
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Fails unless a manifest opts into the workspace lints.
 ///
 /// # Errors
@@ -129,14 +164,13 @@ fn every_workspace_package_inherits_the_lint_policy() {
     if let Err(report) = verify_root_manifest(root_manifest) {
         panic!("the root manifest must hold the lint inheritance contract: {report}");
     }
-    let workspace = test_helpers::toml_section(root_manifest, "workspace")
-        .expect("the root Cargo.toml must declare [workspace]");
+    let members = workspace_members(root_manifest);
     let root = Dir::open_ambient_dir(ROOT, ambient_authority()).expect("the root must be readable");
     for name in crate_directories().unwrap_or_else(|error| panic!("{error}")) {
         let path = format!("crates/{name}");
         assert!(
-            workspace.contains(&format!("\"{path}\"")),
-            "{path} must be listed in [workspace] members, or no gate reaches it"
+            members.iter().any(|member| member == &path),
+            "{path} must be listed in [workspace] members, or no gate reaches it; found {members:?}"
         );
         let manifest = root
             .read_to_string(format!("{path}/Cargo.toml"))
@@ -178,4 +212,76 @@ fn an_inheriting_member_is_accepted() {
     if let Err(report) = verify_member_manifest("crates/member/Cargo.toml", manifest) {
         panic!("a member that inherits every table must be accepted: {report}");
     }
+}
+
+/// Verifies the root-manifest rules against synthetic manifests.
+///
+/// The committed manifest is populated, so only these cases can show that a
+/// missing opt-in, a missing table, or an empty table is rejected.
+#[test]
+fn the_root_manifest_rules_reject_incomplete_manifests() {
+    let populated = concat!(
+        "[workspace]\nmembers = [\"crates/one\"]\n",
+        "[workspace.lints.clippy]\npedantic = \"warn\"\n",
+        "[workspace.lints.rust]\nmissing_docs = \"deny\"\n",
+        "[workspace.lints.rustdoc]\nbare_urls = \"deny\"\n",
+        "[lints]\nworkspace = true\n",
+    );
+    assert!(
+        verify_root_manifest(populated).is_ok(),
+        "a populated root manifest must be accepted"
+    );
+
+    let missing_opt_in = "[workspace]\nmembers = [\"crates/one\"]\n";
+    assert!(
+        verify_root_manifest(missing_opt_in).is_err(),
+        "a root without the opt-in must be rejected"
+    );
+
+    let missing_table = concat!(
+        "[workspace]\nmembers = [\"crates/one\"]\n",
+        "[workspace.lints.rust]\nmissing_docs = \"deny\"\n",
+        "[workspace.lints.rustdoc]\nbare_urls = \"deny\"\n",
+        "[lints]\nworkspace = true\n",
+    );
+    assert!(
+        verify_root_manifest(missing_table).is_err(),
+        "a root without a Clippy table must be rejected"
+    );
+
+    let empty_table = concat!(
+        "[workspace]\nmembers = [\"crates/one\"]\n",
+        "[workspace.lints.clippy]\n# nothing yet\n",
+        "[workspace.lints.rust]\nmissing_docs = \"deny\"\n",
+        "[workspace.lints.rustdoc]\nbare_urls = \"deny\"\n",
+        "[lints]\nworkspace = true\n",
+    );
+    assert!(
+        verify_root_manifest(empty_table).is_err(),
+        "a comment-only lint table must be rejected"
+    );
+}
+
+/// Verifies that a path kept only in `exclude` is not counted as a member.
+#[test]
+fn a_path_in_exclude_is_not_a_member() {
+    let manifest = concat!(
+        "[workspace]\n",
+        "members = [\"crates/listed\"]\n",
+        "exclude = [\"crates/skipped\"]\n",
+        "[workspace.lints.clippy]\npedantic = \"warn\"\n",
+        "[workspace.lints.rust]\nmissing_docs = \"deny\"\n",
+        "[workspace.lints.rustdoc]\nbare_urls = \"deny\"\n",
+        "[lints]\nworkspace = true\n",
+    );
+    let members = workspace_members(manifest);
+    assert_eq!(
+        members,
+        vec!["crates/listed".to_owned()],
+        "only the members array may register a crate"
+    );
+    assert!(
+        !members.iter().any(|member| member == "crates/skipped"),
+        "a path in `exclude` must not register a crate"
+    );
 }
