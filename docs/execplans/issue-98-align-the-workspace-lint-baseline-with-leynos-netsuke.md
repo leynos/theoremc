@@ -208,7 +208,9 @@ Acceptance commands: the full gate list above.
   and its baseline table (177).
 - `toml = "1.1"` resolved to 1.1.8, whose tree (`toml_parser`, `toml_writer`,
   `serde_spanned`, `toml_datetime`, `indexmap`) declares Rust 1.85, inside the
-  repository's 1.89 floor.
+  repository's 1.89 floor. The dev-dependency enables `preserve_order` so the
+  contract can read manifest order for Cargo's equal-priority tie rule; it adds
+  no package because `indexmap` is already in that tree.
 
 ## Gate results
 
@@ -356,6 +358,17 @@ lints it contains. `baseline.rs` now records each denial's Clippy 1.89 category,
 membership: `pedantic` at priority -1 can override a pedantic denial at -2 but
 cannot touch `dbg_macro`, a `restriction` lint. Regression cases cover both
 sides, and every baseline denial must have a modelled group so a missing entry
-cannot silently weaken the check. The precedence tests moved to
-`lint_policy_contract_support/precedence.rs` to keep the contract test below
-400 lines.
+cannot silently weaken the check.
+
+A further round showed that ignoring stronger overlapping groups is also wrong.
+Cargo passes entries to rustc in ascending priority order, keeps manifest order
+for equal priorities, and rustc lets the last applicable flag win. The check
+therefore resolves each lint's effective level from its own entry and every
+group that contains it, rather than from weakening groups alone: `all` at -3 and
+`perf` at -2 can both contain `result_large_err`, and the `perf` denial at -2
+keeps a -4 individual denial effective. A minimal probe confirmed the rule,
+including that a later entry wins at equal priority. Reading manifest order
+requires `toml`'s `preserve_order` feature, so the dev-dependency enables it.
+
+The precedence tests moved to `lint_policy_contract_support/precedence.rs` to
+keep the contract test below 400 lines.

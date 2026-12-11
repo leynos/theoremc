@@ -87,13 +87,15 @@ pub fn rules_not_denied(group: &Table, names: LintNames<'_>) -> Vec<String> {
         .collect()
 }
 
-/// Returns every denied lint whose priority a weaker group would override.
+/// Returns every declared denial whose effective level is weaker.
 ///
-/// Cargo's table spelling carries a `priority`; the highest wins. A group such
-/// as `pedantic` at priority -1 therefore overrides an individual denial left
-/// at Cargo's default of 0 only when that denial declares a lower priority.
-/// A denial that survives on paper but loses to a `warn` group is not a
-/// denial, so the contract has to check the precedence, not just the level.
+/// Cargo passes lint entries to rustc in ascending priority order, keeping
+/// manifest order for equal priorities, and rustc lets the last applicable
+/// entry win. A lint's effective level is therefore the level of the last
+/// entry among its own entry and every group that contains it, ordered by
+/// `(priority, position in the table)`. Reading only the highest-priority
+/// weakening group both misses a stronger group that keeps the lint denied
+/// and reports denials that remain effective.
 ///
 /// `groups_for` supplies the groups that contain each lint. A group only
 /// affects the lints it contains, so `pedantic` at -1 overrides a pedantic
@@ -108,23 +110,57 @@ pub fn rules_outranked_by_a_group(
         .iter()
         .filter_map(|name| {
             let entry = group.get(*name)?;
-            // A bare level string, or a table without `priority`, carries
-            // Cargo's default of 0; treating it as absent would let a
-            // higher-priority weaker group override a baseline denial unseen.
-            let level = entry
-                .as_str()
-                .or_else(|| entry.get("level").and_then(Value::as_str))?;
-            if !matches!(level, "deny" | "forbid") {
+            let declared = entry_level(entry)?;
+            if !matches!(declared, "deny" | "forbid") {
                 return None;
             }
-            let priority = entry
-                .get("priority")
-                .and_then(Value::as_integer)
-                .unwrap_or(0);
-            let group_priority = highest_weakening_group_priority(group, name, groups_for);
-            (priority < group_priority).then(|| format!("{name} = priority {priority}"))
+            let effective = effective_level(group, name, groups_for)?;
+            (!matches!(effective, "deny" | "forbid"))
+                .then(|| format!("{name} = effective {effective}"))
         })
         .collect()
+}
+
+/// Returns an entry's declared level, accepting both Cargo spellings.
+fn entry_level(entry: &Value) -> Option<&str> {
+    entry
+        .as_str()
+        .or_else(|| entry.get("level").and_then(Value::as_str))
+}
+
+/// Returns the level Cargo and rustc resolve for `lint`.
+///
+/// Iteration follows the table's insertion order, which is why the manifest
+/// parser enables `toml`'s `preserve_order` feature. A later entry at the same
+/// priority replaces an earlier one, matching rustc's last-flag-wins rule. A
+/// bare level string, or a table without `priority`, carries Cargo's default
+/// of zero.
+fn effective_level<'a>(
+    group: &'a Table,
+    lint: &str,
+    groups_for: fn(&str) -> Vec<&'static str>,
+) -> Option<&'a str> {
+    let memberships = groups_for(lint);
+    let mut effective = None;
+    for (name, entry) in group {
+        let is_individual = name.as_str() == lint;
+        let is_applicable_group =
+            CLIPPY_GROUPS.contains(&name.as_str()) && memberships.contains(&name.as_str());
+        if !is_individual && !is_applicable_group {
+            continue;
+        }
+        let Some(level) = entry_level(entry) else {
+            continue;
+        };
+        let priority = entry
+            .get("priority")
+            .and_then(Value::as_integer)
+            .unwrap_or(0);
+        if effective.is_none_or(|(best, _)| priority >= best) {
+            effective = Some((priority, level));
+        }
+    }
+    effective.map(|(_, level)| level)
 }
 
 /// The Clippy lint groups whose setting applies to more than one lint.
@@ -144,46 +180,6 @@ const CLIPPY_GROUPS: [&str; 10] = [
     "style",
     "suspicious",
 ];
-
-/// Returns the highest priority among weakening groups that contain `lint`.
-///
-/// Cargo reads a bare level string, or a table without `priority`, as priority
-/// zero, so both spellings are accepted here. This is the highest priority
-/// among groups that do not deny, because any individual denial below it
-/// loses; when no such group exists nothing can be outranked.
-///
-/// A group that does not contain the lint cannot override it, so its priority
-/// is ignored. That is why membership is consulted per lint instead of taking
-/// one workspace-wide maximum: `pedantic` at -1 says nothing about
-/// `dbg_macro`, a `restriction` lint.
-fn highest_weakening_group_priority(
-    group: &Table,
-    lint: &str,
-    groups_for: fn(&str) -> Vec<&'static str>,
-) -> i64 {
-    let memberships = groups_for(lint);
-    group
-        .iter()
-        .filter(|(name, _)| {
-            CLIPPY_GROUPS.contains(&name.as_str()) && memberships.contains(&name.as_str())
-        })
-        .filter_map(|(_, entry)| {
-            let level = entry
-                .as_str()
-                .or_else(|| entry.get("level").and_then(Value::as_str))?;
-            if !matches!(level, "warn" | "allow") {
-                return None;
-            }
-            Some(
-                entry
-                    .get("priority")
-                    .and_then(Value::as_integer)
-                    .unwrap_or(0),
-            )
-        })
-        .max()
-        .unwrap_or(i64::MIN)
-}
 
 /// Parses the Clippy configuration.
 pub fn clippy_config() -> Result<Table, String> {

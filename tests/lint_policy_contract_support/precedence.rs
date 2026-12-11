@@ -2,9 +2,9 @@
 //!
 //! These exercise the pure predicates with small synthetic tables. They live
 //! apart from the manifest assertions so each file stays inside the 400-line
-//! limit, and they cover the two ways a declared denial can stop being one:
-//! a weaker level, and a weaker but higher-priority group that contains the
-//! lint.
+//! limit, and they cover the ways a declared denial can stop being one: a
+//! weaker level, and a higher-priority group that contains the lint and
+//! resolves to a weaker level.
 
 use toml::{Table, Value};
 
@@ -93,7 +93,7 @@ fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
 
     assert_eq!(
         outranked,
-        vec!["must_use_candidate = priority -2".to_owned()],
+        vec!["must_use_candidate = effective warn".to_owned()],
         "only the denial below the group's priority should be reported"
     );
 
@@ -114,7 +114,7 @@ fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
 
     assert_eq!(
         default_outranked,
-        vec!["needless_pass_by_value = priority 0".to_owned()],
+        vec!["needless_pass_by_value = effective warn".to_owned()],
         "an implicit default priority must be compared with the group's"
     );
 }
@@ -126,9 +126,13 @@ fn a_weaker_group_without_a_priority_still_outranks_a_lower_denial() {
     // though neither names a priority, which the contract must detect.
     let mut priority_less = Table::new();
     priority_less.insert("level".to_owned(), Value::String("warn".to_owned()));
-    for (label, entry) in [
-        ("bare string", Value::String("allow".to_owned())),
-        ("table without priority", Value::Table(priority_less)),
+    for (label, entry, expected) in [
+        ("bare string", Value::String("allow".to_owned()), "allow"),
+        (
+            "table without priority",
+            Value::Table(priority_less),
+            "warn",
+        ),
     ] {
         let mut table = Table::new();
         table.insert("all".to_owned(), entry);
@@ -145,7 +149,7 @@ fn a_weaker_group_without_a_priority_still_outranks_a_lower_denial() {
 
         assert_eq!(
             outranked,
-            vec!["result_large_err = priority -1".to_owned()],
+            vec![format!("result_large_err = effective {expected}")],
             "a weaker group declared as {label} must outrank the lower denial"
         );
     }
@@ -199,7 +203,73 @@ fn a_weaker_group_does_not_outrank_a_lint_it_does_not_contain() {
 
     assert_eq!(
         outranked,
-        vec!["must_use_candidate = priority -2".to_owned()],
+        vec!["must_use_candidate = effective warn".to_owned()],
         "only a denial of a lint in the weaker group should be reported"
+    );
+}
+
+#[test]
+fn a_stronger_group_keeps_a_denial_it_contains_effective() {
+    // `all` and `perf` both contain `result_large_err`. The higher-priority
+    // `perf` denial wins over the lower individual denial, so the lint stays
+    // denied even though a weaker group sits between them.
+    let mut table = Table::new();
+    for (name, level, priority) in [
+        ("all", "warn", -3),
+        ("perf", "deny", -2),
+        ("result_large_err", "deny", -4),
+    ] {
+        let mut entry = Table::new();
+        entry.insert("level".to_owned(), Value::String(level.to_owned()));
+        entry.insert("priority".to_owned(), Value::Integer(priority));
+        table.insert(name.to_owned(), Value::Table(entry));
+    }
+
+    let outranked =
+        rules_outranked_by_a_group(&table, LintNames::new(&["result_large_err"]), clippy_groups);
+
+    assert!(
+        outranked.is_empty(),
+        "a stronger group denial keeps the lint denied, got: {outranked:?}"
+    );
+}
+
+#[test]
+fn the_last_entry_at_the_highest_priority_decides() {
+    // Cargo keeps manifest order for equal priorities and rustc lets the last
+    // applicable flag win. This also guards `toml`'s `preserve_order` feature:
+    // without it the table would iterate alphabetically and both cases would
+    // resolve the same way.
+    let mut group_last = Table::new();
+    let mut denial = Table::new();
+    denial.insert("level".to_owned(), Value::String("deny".to_owned()));
+    group_last.insert("result_large_err".to_owned(), Value::Table(denial.clone()));
+    group_last.insert("all".to_owned(), Value::String("warn".to_owned()));
+
+    let outranked = rules_outranked_by_a_group(
+        &group_last,
+        LintNames::new(&["result_large_err"]),
+        clippy_groups,
+    );
+
+    assert_eq!(
+        outranked,
+        vec!["result_large_err = effective warn".to_owned()],
+        "the later entry at the same priority must decide the level"
+    );
+
+    let mut individual_last = Table::new();
+    individual_last.insert("all".to_owned(), Value::String("warn".to_owned()));
+    individual_last.insert("result_large_err".to_owned(), Value::Table(denial));
+
+    let upheld = rules_outranked_by_a_group(
+        &individual_last,
+        LintNames::new(&["result_large_err"]),
+        clippy_groups,
+    );
+
+    assert!(
+        upheld.is_empty(),
+        "the individual entry last at the same priority must keep the denial"
     );
 }
