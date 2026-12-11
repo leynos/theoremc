@@ -118,6 +118,23 @@ fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
         vec!["outranked = priority -2".to_owned()],
         "only the denial below the group's priority should be reported"
     );
+
+    // Raise the group above Cargo's default and the same bare denial loses,
+    // which proves the contract reads the implicit priority rather than
+    // skipping entries that never spell one out.
+    let mut raised = table.clone();
+    let mut stronger = Table::new();
+    stronger.insert("level".to_owned(), Value::String("warn".to_owned()));
+    stronger.insert("priority".to_owned(), Value::Integer(1));
+    raised.insert("group".to_owned(), Value::Table(stronger));
+
+    let outranked = rules_outranked_by_a_group(&raised, LintNames::new(&["bare"]));
+
+    assert_eq!(
+        outranked,
+        vec!["bare = priority 0".to_owned()],
+        "an implicit default priority must be compared with the group's"
+    );
 }
 
 #[test]

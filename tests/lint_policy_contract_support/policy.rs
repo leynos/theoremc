@@ -99,14 +99,20 @@ pub fn rules_outranked_by_a_group(group: &Table, names: LintNames<'_>) -> Vec<St
     names
         .iter()
         .filter_map(|name| {
-            let entry = group.get(*name).and_then(Value::as_table)?;
-            if !matches!(
-                entry.get("level").and_then(Value::as_str),
-                Some("deny" | "forbid")
-            ) {
+            let entry = group.get(*name)?;
+            // A bare level string, or a table without `priority`, carries
+            // Cargo's default of 0; treating it as absent would let a
+            // higher-priority weaker group override a baseline denial unseen.
+            let level = entry
+                .as_str()
+                .or_else(|| entry.get("level").and_then(Value::as_str))?;
+            if !matches!(level, "deny" | "forbid") {
                 return None;
             }
-            let priority = entry.get("priority").and_then(Value::as_integer)?;
+            let priority = entry
+                .get("priority")
+                .and_then(Value::as_integer)
+                .unwrap_or(0);
             (priority < group_priority).then(|| format!("{name} = priority {priority}"))
         })
         .collect()

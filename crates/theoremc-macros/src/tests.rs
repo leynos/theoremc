@@ -122,17 +122,20 @@ fn manifest_dir_from_env_reports_a_non_unicode_manifest_dir() {
 }
 
 #[test]
-fn manifest_dir_from_env_supports_expansion_from_valid_manifest_dir()
--> Result<(), Box<dyn std::error::Error>> {
+fn manifest_dir_from_env_supports_expansion_from_valid_manifest_dir() {
+    // This test asserts rather than returning `Result`, because
+    // `panic_in_result_fn` is denied and an assertion is the clearer failure
+    // here. `allow-expect-in-tests` covers the fallible setup calls.
     let path = Utf8Path::new("theorems/env.theorem");
     let fixture = make_single_theorem_fixture(&TheoremSpec {
         name: "EnvMacro",
         about: "Environment manifest directory coverage",
     });
-    let (_temp_dir, fixture_dir) = temp_fixture_dir()?;
-    write_fixture(&fixture_dir, path, &fixture)?;
+    let (_temp_dir, fixture_dir) = temp_fixture_dir().expect("a temporary fixture directory");
+    write_fixture(&fixture_dir, path, &fixture).expect("writing the expansion fixture");
 
-    let manifest_dir = manifest_dir_from_reader(|_| Ok(fixture_dir.as_str().to_owned()))?;
+    let manifest_dir = manifest_dir_from_reader(|_| Ok(fixture_dir.as_str().to_owned()))
+        .expect("the injected reader should resolve the manifest directory");
     assert_eq!(
         manifest_dir, fixture_dir,
         "the reader should return the injected manifest directory unchanged"
@@ -141,8 +144,8 @@ fn manifest_dir_from_env_supports_expansion_from_valid_manifest_dir()
 
     // Expanding proves the returned path is usable while the fixture owner
     // stays alive; a path compared after the `TempDir` dropped would not.
-    expand_theorem_file_at(&manifest_dir, &path_literal)?;
-    Ok(())
+    expand_theorem_file_at(&manifest_dir, &path_literal)
+        .expect("expanding the fixture theorem from the returned directory");
 }
 
 #[test]
