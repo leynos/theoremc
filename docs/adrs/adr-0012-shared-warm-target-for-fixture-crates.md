@@ -128,42 +128,72 @@ Trade-offs and limits:
   cache at start-up. Only the nested fixture builds are isolated. Coordinating
   the outer commands is not this change's scope.
 
-### Verification (2026-11-24)
+### Verification (2026-12-11)
 
 Measured on the shared development host, which was heavily contended throughout:
 `build-limits-status` recorded hundreds of crates queued for a compile slot,
 and unrelated repositories were building at the same time. Wall times below are
-therefore queue-inclusive and are evidence of behaviour, not a performance
-comparison.
+therefore queue-inclusive, and they are evidence of behaviour rather than a
+like-for-like performance comparison.
 
-- **Lock isolation.** With `flock -x ~/.cargo/.package-cache` held for 75 s,
-  `cargo update --workspace --offline` in the caller's home printed
-  `Blocking waiting for file lock on package cache` and was still waiting when
-  a 60 s `timeout` killed it (exit 124). The same command in the dedicated
-  fixture home exited 0 immediately with no blocking message and left the
-  fixture lock byte-identical.
-- **Empty ambient home.** The fixture suites were run with `CARGO_HOME` set to
-  a fresh empty temporary directory and `THEOREMC_FIXTURE_CARGO_HOME` unset.
-  `build_suite_bdd`'s shared-target scenario and the offline-failure scenario
-  both passed, and the ambient directory was still empty afterwards: the
-  fixture builds never read or wrote it.
-- **Fail fast without the fetch.** The new scenario
-  `an_unfetched_fixture_fails_fast_with_the_offline_diagnostic` runs the frozen
-  build against an empty temporary Cargo home. Cargo fails in well under a
-  second with `no matching package named \`camino\` found` and the `offline
-  mode (via \`--frozen\`)` note, rather than waiting.
+- **Lock isolation, at the call site.** With `flock -x ~/.cargo/.package-cache`
+  held for 75 s, `cargo update --workspace --offline` in the caller's home
+  waited on the package cache and was still waiting when a 60 s `timeout`
+  killed it (exit 124). The same command in the dedicated fixture home exited 0
+  immediately, with no blocking message, and left the fixture lock
+  byte-identical.
+- **Lock isolation, through the suites.** Each of the three test binaries was
+  run directly with `THEOREMC_FIXTURE_CARGO_HOME` pointing at the populated
+  dedicated home while another process held the caller's package-cache lock
+  exclusively for the start of the run. All three passed with no blocking
+  message at all: `build_discovery_bdd` 3/3 in 186 s, `build_suite_bdd` 5/5 in
+  983 s, and `theorem_file_macro_bdd` 26/26 in 1148 s, which is its thirteen
+  BDD scenarios plus its own unit tests. A held caller lock is therefore
+  invisible to the fixture builds.
+- **Fail fast without the fetch.** With `THEOREMC_FIXTURE_CARGO_HOME` pointing
+  at a fresh empty directory, all three binaries fail in seconds rather than
+  waiting: `build_discovery_bdd` exit 101 in 1 s, `build_suite_bdd` exit 101 in
+  under 1 s, and `theorem_file_macro_bdd` exit 101 in 2 s, each reporting
+  `no matching package named` with the `offline mode (via --frozen)` note. The
+  same path is covered in-process by
+  `an_unfetched_fixture_fails_fast_with_the_offline_diagnostic`.
+- **Empty ambient home.** The suites were also run with `CARGO_HOME` set to a
+  fresh empty temporary directory and `THEOREMC_FIXTURE_CARGO_HOME` unset; they
+  passed and the ambient directory was still empty afterwards, so the fixture
+  builds neither read nor wrote it.
 - **Suites.** All three pass with the dedicated home and committed templates:
   `build_discovery_bdd` 3/3, `build_suite_bdd` 5/5 (including the offline
   failure) and `theorem_file_macro_bdd` 13/13, the two Kani scenarios included.
 - **`make fetch`.** A cold fetch into a new home took 9 m 51 s; a warm repeat
-  took 7 m 39 s of wall time but 1.1 s of user time, the difference being the
-  compile-slot queue. The dedicated home holds about 295 MB.
+  took 2 m 57 s. The dedicated home holds about 295 MB.
 
-The 600 s allowance that made an earlier whole-gate run red on this host has
-since been raised on `main` to 7200 s for the serialized `nested-cargo-builds`
-group, with a 270-minute global bound, after the same shared-admission
-behaviour was measured there. The fixture work in this change is what made that
-group's cold build visible; it is not itself the cause of the queue.
+`make test` on the rebased candidate (head `02f34e2`) ran 1549 nextest cases
+with 1549 passed and none skipped in 6708.9 s, after a 1494 s `--no-run` warm
+build and a 711 s trybuild pass, with the workspace doctests following. The
+whole target therefore takes roughly two and a half hours on this host, almost
+all of it compile-admission queue rather than the tests themselves.
+
+A before-and-after whole-target comparison is not obtainable here: the queue
+dominates both sides, and the queue depth varies by an order of magnitude
+between runs. What is comparable is the mechanism, and it is measured above:
+with the caller's lock held, the "before" command blocks indefinitely while
+every fixture build through the dedicated home completes with no message.
+
+### Limits
+
+- **Configuration is not inherited.** The dedicated home starts empty, so it
+  does not read the caller's `~/.cargo` configuration: registry mirrors,
+  `[source]` replacement, `[net]` settings, and any credentials stored there
+  are absent. On a host that needs a mirror or authenticated registry, give
+  `CARGO_HOME=$(FIXTURE_CARGO_HOME)` the same `config.toml`, or set the
+  equivalent `CARGO_NET_*` and `CARGO_REGISTRIES_*` variables for the fetch
+  step. The fixture builds themselves only need the fetched crates.
+- **Only the nested calls are isolated.** The outer `cargo fetch`,
+  `cargo test --no-run`, `cargo nextest run` and `cargo test --doc` still use
+  the caller's home, so `make test` can wait on that lock at start-up. The
+  issue's literal "`make test` does not block" therefore holds for the nested
+  fixture builds, which is the scope the accepted plan set; coordinating the
+  outer commands remains open under DF12-109.
 
 ## Consequences
 
