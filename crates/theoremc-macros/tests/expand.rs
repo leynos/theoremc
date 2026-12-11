@@ -54,6 +54,10 @@ fn compile_errors() -> Result<(), Box<dyn std::error::Error>> {
     t.compile_fail("tests/expand/moved_referenced_type.rs");
     t.compile_fail("tests/expand/signature_drift.rs");
     t.compile_fail("tests/expand/zero_unwind.rs");
+    // trybuild runs the queued cases when `TestCases` is dropped. Drop it
+    // explicitly so the checks below observe this run's output rather than a
+    // project left behind by an earlier one.
+    drop(t);
 
     // trybuild writes its generated project beneath the target it resolved.
     // Staging creates only the fixture subtree, so the generated manifest is
