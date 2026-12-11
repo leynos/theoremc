@@ -331,6 +331,9 @@ enum EnvState {
     Untouched,
     /// The command removes the variable from the child environment.
     Removed,
+    /// The command neither sets nor removes the variable, so the child
+    /// inherits the caller's value.
+    Untouched,
     /// The variable is exported with this value.
     Exported(String),
 }

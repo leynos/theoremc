@@ -9,12 +9,13 @@ use filetime::FileTime;
 
 use super::BuildLog;
 use super::build_support_manifest::fixture_build_support_cargo_toml;
-use super::fixture_build::{self, FixtureIdentity, RunningBuild};
+use super::fixture_build::{self, FixtureIdentity};
 use super::fixture_inspection::{find_suite_in_build_root, path_is_present};
 use super::fixture_isolation::{
     Reservations, WORKSPACE_LOCK, first_unused_suffix, shared_target_dir, unique_suffix,
     with_unique_package_name,
 };
+use super::fixture_running_build::RunningBuild;
 use super::io_context::path_error;
 
 /// Source for the repository build script copied into fixture crates.

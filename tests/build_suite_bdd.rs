@@ -3,11 +3,14 @@
 //! These tests prove that the generated theorem suite compiles correctly
 //! for empty, single-file, and multi-file theorem trees.
 
+use std::time::{Duration, Instant};
+
 use camino::Utf8Path;
 use rstest_bdd_macros::{given, scenario, then};
 use test_helpers::{
-    BARRIER_READY_FILE, BARRIER_RELEASE_FILE, FixtureCrate, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
-    await_path, build_support_fixture_manifest, install_barrier, precompile_barrier,
+    BARRIER_READY_FILE, BARRIER_RELEASE_FILE, FixtureCrate, RunningBuild, SUITE_FIXTURE_LIB_RS,
+    TRIVIAL_THEOREM, await_path, build_support_fixture_manifest, install_barrier,
+    precompile_barrier,
 };
 
 fn generated_suite_contents(fixture: &FixtureCrate) -> Result<String, String> {
@@ -188,24 +191,69 @@ fn require_barrier_ready(builder: &FixtureCrate) -> Result<(), String> {
     )
 }
 
+/// The two builds are given a finite local bound even outside nextest.
+const CONCURRENT_BUILD_BOUND: Duration = Duration::from_secs(3600);
+
+/// Waits until `build` reports Cargo's shared build-directory lock wait.
+///
+/// The message proves the second invocation reached the lock the first holds;
+/// without it, the two builds might merely have run one after the other.
+fn require_lock_wait(build: &RunningBuild) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(300);
+    while Instant::now() < deadline {
+        if build.stderr_contains("Blocking waiting for file lock") {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("the second build never reported the shared build-directory lock wait, so contention was not established".to_owned())
+}
+
 /// Two nested Cargo invocations share the warm target's build-directory lock.
 ///
-/// The barrier test keeps one build open while a sibling is dropped; this one
-/// starts both builds before waiting for either, so two live Cargo processes
-/// contend on the shared lock. Each fixture must still read only its own suite.
+/// The first build is held inside its build script by the child-controlled
+/// barrier, which keeps the lock. The second is started afterwards and must
+/// report the lock wait before the first is released, so the test proves
+/// contention rather than assuming it. Both waits are bounded, and each fixture
+/// must still read only its own suite.
 #[test]
 fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Result<(), String> {
-    let first = fixture_with_theorem("concurrent_first")?;
+    let first = FixtureCrate::new(
+        &build_support_fixture_manifest("concurrent_first_fixture"),
+        SUITE_FIXTURE_LIB_RS,
+    )?;
+    install_barrier(&first)?;
+    first.write(
+        Utf8Path::new("theorems/concurrent_first.theorem"),
+        TRIVIAL_THEOREM,
+    )?;
     let second = fixture_with_theorem("concurrent_second")?;
     require_shared_target_and_lock([&first, &second])?;
 
-    // Spawn both before waiting for either: the second build then blocks on the
-    // shared build-directory lock while the first is in flight.
-    let first_build = first.spawn_cargo_build()?;
-    let second_build = second.spawn_cargo_build()?;
-    first_build.wait()?;
-    second_build.wait()?;
+    precompile_barrier(&first)?;
+    // The warm build left the crate fresh; touch a rerun-if-changed input so the
+    // measured build runs the barrier script again.
+    first.write_with_advanced_mtime(
+        Utf8Path::new("theorems/concurrent_first.theorem"),
+        TRIVIAL_THEOREM,
+    )?;
 
+    let first_build = first.spawn_cargo_build()?;
+    await_path(
+        &first,
+        Utf8Path::new(BARRIER_READY_FILE),
+        Duration::from_secs(120),
+        Duration::from_millis(50),
+    )?;
+    let second_build = second.spawn_cargo_build()?;
+    if let Err(reason) = require_lock_wait(&second_build) {
+        let first_reason = first_build.abort("released after the contention check failed");
+        return Err(second_build.abort(&format!("{reason}; {first_reason}")));
+    }
+    first.write(Utf8Path::new(BARRIER_RELEASE_FILE), "release")?;
+
+    first_build.wait_within(CONCURRENT_BUILD_BOUND)?;
+    second_build.wait_within(CONCURRENT_BUILD_BOUND)?;
     require_only_own_theorem(
         &generated_suite_contents(&first)?,
         "concurrent_first",
