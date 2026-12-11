@@ -259,7 +259,7 @@ decisions taken, and the evidence still outstanding at the time of writing.
 ## Revision note (2026-12-11): simplification after a base move
 
 The branch sat behind `main` for eighteen days. Replaying it exposed two
-independent quality systems rejecting the hand-written YAML and TOML readers:
+independent quality systems rejecting the handwritten YAML and TOML readers:
 the hosted Whitaker suite reported a 446-line module and an over-branched
 condition, and CodeScene requires every new file to score 10.00, which a
 general parser cannot reach. Sourcery also declined the diff as exceeding its
