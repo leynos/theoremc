@@ -658,11 +658,10 @@ suite.
   per fixture. Each fixture's package gets a short unique name (`fx_` and a
   run-and-sequence suffix; short because Kani derives a file name from the
   crate name), which keeps its build artefacts apart in that directory;
-  `generated_suite_contents` reads only the directories named after the
-  fixture. `CARGO_BUILD_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` are removed
-  from a fixture's environment so a caller cannot move the artefacts or share
-  a lock. A fixture that needs a private target must say so here and in its
-  helper.
+  `generated_suite_contents` reads only the directories named after the fixture.
+  `CARGO_BUILD_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` are removed from a
+  fixture's environment so a caller cannot move the artefacts or share a lock.
+  A fixture that needs a private target must say so here and in its helper.
 - Fixtures that must compile the generated suite pass `SUITE_FIXTURE_LIB_RS`
   (re-exported by `test-helpers`) as their library source. It includes
   `OUT_DIR/theorem_suite.rs`, which compiles the suite and resolves every
