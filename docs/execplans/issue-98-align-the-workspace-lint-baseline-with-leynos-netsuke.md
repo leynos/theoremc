@@ -205,15 +205,15 @@ Acceptance commands: the full gate list above.
   `theorem_file_macro_bdd/steps.rs` (367 lines) and the root keeps the scenario
   declarations and shared theorem documents (224 lines). `cargo_runner.rs`
   (303) and `cargo_runner_tests.rs` (171) are likewise inside the limit, as are
-  the contract test (239), its precedence module (275), its policy reader (284)
+  the contract test (239), its precedence module (292), its policy reader (289)
   and its baseline table (177).
 - The contract test first used `toml = "1.1"`, but the rebase onto `main` at
   `17c19a6` brought `tests/lint_manifest_contract.rs`, which parses documents
   through `toml::Value`'s `FromStr`. toml 1.x removed that document parse, so
-  the dependency stays on the upstream pin, `toml = "0.8.23"`, with the
-  `preserve_order` feature. The feature lets the contract read manifest order
-  for Cargo's equal-priority tie rule, and the toml 0.8.23 tree declares Rust
-  1.85, inside the repository's 1.89 floor.
+  the dependency stays on the upstream pin, `toml = "0.8.23"`. The contract
+  models Cargo's priority and name ordering itself, so it needs no
+  `preserve_order` feature. The toml 0.8.23 tree declares Rust 1.85, inside the
+  repository's 1.89 floor.
 
 ## Gate results
 
@@ -370,14 +370,15 @@ sides, and every baseline denial must have a modelled group so a missing entry
 cannot silently weaken the check.
 
 A further round showed that ignoring stronger overlapping groups is also wrong.
-Cargo passes entries to rustc in ascending priority order, keeps manifest order
-for equal priorities, and rustc lets the last applicable flag win. The check
-therefore resolves each lint's effective level from its own entry and every
-group that contains it, rather than from weakening groups alone: `all` at -3 and
-`perf` at -2 can both contain `result_large_err`, and the `perf` denial at -2
-keeps a -4 individual denial effective. A minimal probe confirmed the rule,
-including that a later entry wins at equal priority. Reading manifest order
-requires `toml`'s `preserve_order` feature, so the dev-dependency enables it.
+Cargo sorts entries by ascending priority and, within one priority, by reverse
+lint name, then rustc lets the last applicable flag win unless the lint is
+forbidden. The check therefore resolves each lint's effective level from its
+own entry and every group that contains it, rather than from weakening groups
+alone: `all` at -3 and `perf` at -2 can both contain `result_large_err`, and the
+`perf` denial at -2 keeps a -4 individual denial effective. Minimal probes
+confirmed the rule, including that `clippy::all` is applied last at equal
+priority and that a `forbid` entry survives a later weaker group. No parser
+feature is needed because Cargo's name sort, not manifest order, decides.
 
 The precedence tests moved to `lint_policy_contract_support/precedence.rs` to
 keep the contract test below 400 lines.

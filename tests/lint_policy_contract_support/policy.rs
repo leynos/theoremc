@@ -5,6 +5,7 @@
 //! is the only place that may panic, which keeps `clippy::panic_in_result_fn`
 //! satisfied without an expectation.
 
+use std::cmp::Reverse;
 use std::process::Command;
 
 use camino::Utf8Path;
@@ -89,13 +90,13 @@ pub fn rules_not_denied(group: &Table, names: LintNames<'_>) -> Vec<String> {
 
 /// Returns every declared denial whose effective level is weaker.
 ///
-/// Cargo passes lint entries to rustc in ascending priority order, keeping
-/// manifest order for equal priorities, and rustc lets the last applicable
-/// entry win. A lint's effective level is therefore the level of the last
-/// entry among its own entry and every group that contains it, ordered by
-/// `(priority, position in the table)`. Reading only the highest-priority
-/// weakening group both misses a stronger group that keeps the lint denied
-/// and reports denials that remain effective.
+/// Cargo sorts lint entries by ascending priority and, within one priority, by
+/// reverse lint name, so `clippy::all` is applied last. Rustc then lets the
+/// last applicable flag win, except that a `forbid` entry cannot be weakened.
+/// A lint's effective level is therefore the level of the last entry among its
+/// own entry and every group that contains it. Reading only the
+/// highest-priority weakening group both misses a stronger group that keeps
+/// the lint denied and reports denials that remain effective.
 ///
 /// `groups_for` supplies the groups that contain each lint. A group only
 /// affects the lints it contains, so `pedantic` at -1 overrides a pedantic
@@ -130,18 +131,18 @@ fn entry_level(entry: &Value) -> Option<&str> {
 
 /// Returns the level Cargo and rustc resolve for `lint`.
 ///
-/// Iteration follows the table's insertion order, which is why the manifest
-/// parser enables `toml`'s `preserve_order` feature. A later entry at the same
-/// priority replaces an earlier one, matching rustc's last-flag-wins rule. A
-/// bare level string, or a table without `priority`, carries Cargo's default
-/// of zero.
+/// Cargo sorts by `(priority, Reverse(name))`, so the last applied entry is
+/// the one with the highest priority, and the alphabetically smallest name
+/// among equals. A bare level string, or a table without `priority`, carries
+/// Cargo's default of zero. A `forbid` entry wins outright because rustc
+/// refuses to weaken a forbidden lint.
 fn effective_level<'a>(
     group: &'a Table,
     lint: &str,
     groups_for: fn(&str) -> Vec<&'static str>,
 ) -> Option<&'a str> {
     let memberships = groups_for(lint);
-    let mut effective = None;
+    let mut effective: Option<((i64, Reverse<&'a str>), &'a str)> = None;
     for (name, entry) in group {
         let is_individual = name.as_str() == lint;
         let is_applicable_group =
@@ -152,12 +153,16 @@ fn effective_level<'a>(
         let Some(level) = entry_level(entry) else {
             continue;
         };
+        if level == "forbid" {
+            return Some(level);
+        }
         let priority = entry
             .get("priority")
             .and_then(Value::as_integer)
             .unwrap_or(0);
-        if effective.is_none_or(|(best, _)| priority >= best) {
-            effective = Some((priority, level));
+        let key = (priority, Reverse(name.as_str()));
+        if effective.is_none_or(|(best, _)| key >= best) {
+            effective = Some((key, level));
         }
     }
     effective.map(|(_, level)| level)

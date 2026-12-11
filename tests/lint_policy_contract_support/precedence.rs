@@ -3,8 +3,10 @@
 //! These exercise the pure predicates with small synthetic tables. They live
 //! apart from the manifest assertions so each file stays inside the 400-line
 //! limit, and they cover the ways a declared denial can stop being one: a
-//! weaker level, and a higher-priority group that contains the lint and
-//! resolves to a weaker level.
+//! weaker level, a higher-priority group that contains the lint and resolves
+//! to a weaker level, and an equal-priority group that Cargo applies later by
+//! its reverse-name order. They also pin that a `forbid` entry cannot be
+//! weakened.
 
 use toml::{Table, Value};
 
@@ -235,41 +237,56 @@ fn a_stronger_group_keeps_a_denial_it_contains_effective() {
 }
 
 #[test]
-fn the_last_entry_at_the_highest_priority_decides() {
-    // Cargo keeps manifest order for equal priorities and rustc lets the last
-    // applicable flag win. This also guards `toml`'s `preserve_order` feature:
-    // without it the table would iterate alphabetically and both cases would
-    // resolve the same way.
-    let mut group_last = Table::new();
+fn equal_priorities_are_ordered_by_reverse_name() {
+    // Cargo sorts equal priorities by reverse lint name, so `all` is applied
+    // after `result_large_err` and its warning is effective. The table's
+    // insertion order must not change the answer.
     let mut denial = Table::new();
     denial.insert("level".to_owned(), Value::String("deny".to_owned()));
-    group_last.insert("result_large_err".to_owned(), Value::Table(denial.clone()));
-    group_last.insert("all".to_owned(), Value::String("warn".to_owned()));
+    for group_first in [true, false] {
+        let mut table = Table::new();
+        if group_first {
+            table.insert("all".to_owned(), Value::String("warn".to_owned()));
+            table.insert("result_large_err".to_owned(), Value::Table(denial.clone()));
+        } else {
+            table.insert("result_large_err".to_owned(), Value::Table(denial.clone()));
+            table.insert("all".to_owned(), Value::String("warn".to_owned()));
+        }
 
-    let outranked = rules_outranked_by_a_group(
-        &group_last,
-        LintNames::new(&["result_large_err"]),
-        clippy_groups,
-    );
+        let outranked = rules_outranked_by_a_group(
+            &table,
+            LintNames::new(&["result_large_err"]),
+            clippy_groups,
+        );
 
-    assert_eq!(
-        outranked,
-        vec!["result_large_err = effective warn".to_owned()],
-        "the later entry at the same priority must decide the level"
-    );
+        assert_eq!(
+            outranked,
+            vec!["result_large_err = effective warn".to_owned()],
+            "the alphabetically smaller name must be applied last (group_first={group_first})"
+        );
+    }
+}
 
-    let mut individual_last = Table::new();
-    individual_last.insert("all".to_owned(), Value::String("warn".to_owned()));
-    individual_last.insert("result_large_err".to_owned(), Value::Table(denial));
+#[test]
+fn forbid_is_not_weakened_by_a_later_group() {
+    // rustc keeps a forbidden lint forbidden even when a weaker flag is
+    // applied later, so the contract must not report that policy as a
+    // downgrade.
+    let mut table = Table::new();
+    let mut forbidden = Table::new();
+    forbidden.insert("level".to_owned(), Value::String("forbid".to_owned()));
+    forbidden.insert("priority".to_owned(), Value::Integer(-4));
+    table.insert("result_large_err".to_owned(), Value::Table(forbidden));
+    let mut group = Table::new();
+    group.insert("level".to_owned(), Value::String("warn".to_owned()));
+    group.insert("priority".to_owned(), Value::Integer(-3));
+    table.insert("all".to_owned(), Value::Table(group));
 
-    let upheld = rules_outranked_by_a_group(
-        &individual_last,
-        LintNames::new(&["result_large_err"]),
-        clippy_groups,
-    );
+    let outranked =
+        rules_outranked_by_a_group(&table, LintNames::new(&["result_large_err"]), clippy_groups);
 
     assert!(
-        upheld.is_empty(),
-        "the individual entry last at the same priority must keep the denial"
+        outranked.is_empty(),
+        "a forbidden lint must not be reported as weakened, got: {outranked:?}"
     );
 }
