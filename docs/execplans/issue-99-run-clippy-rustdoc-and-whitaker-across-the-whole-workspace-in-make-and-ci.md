@@ -196,7 +196,9 @@ the committed file changes in the way the rule forbids.
   was the hardening and decision record described in the coding plan.
 - Issue #98 had also landed, in PRs #233, #234, and #235. Comparing
   `[workspace.lints.*]` against Netsuke's current `main` found no missing rule;
-  TheoremC adds `cognitive_complexity` on top.
+  TheoremC gates cognitive complexity through Whitaker's experimental
+  `macro_aware_cognitive_complexity` instead of Clippy, because Clippy scores
+  code after macro expansion.
 - `clippy.toml` was missing two Netsuke `disallowed-methods` entries.
   `std::io::IsTerminal::is_terminal` was added; `shell_quote::QuoteRefExt` is
   omitted because TheoremC has no `shell-quote` dependency, and the omission is
@@ -253,3 +255,21 @@ the inheritance contract catches that.
 2026-11-23: initial record, written after the implementation because the coding
 plan was supplied with the issue. It captures the discovered state, the
 decisions taken, and the evidence still outstanding at the time of writing.
+
+## Revision note (2026-12-11): simplification after a base move
+
+The branch sat behind `main` for eighteen days. Replaying it exposed two
+independent quality systems rejecting the hand-written YAML and TOML readers:
+the hosted Whitaker suite reported a 446-line module and an over-branched
+condition, and CodeScene requires every new file to score 10.00, which a
+general parser cannot reach. Sourcery also declined the diff as exceeding its
+monthly reviewed-line budget.
+
+The lesson is proportionate scope. The contracts now do what the issue needs
+without a parser: `tests/lint_ci_contract.rs` and
+`tests/lint_workspace_inheritance_contract.rs` are line- and table-oriented
+checks over files this repository owns, each under 330 lines, with each rule
+covered by a synthetic case. The Makefile contract gains one fragment check.
+The ten review rounds and their parser findings remain in the git history and in
+`Surprises & discoveries`; they are superseded by this simpler design, not by
+suppression.

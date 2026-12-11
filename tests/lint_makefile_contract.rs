@@ -292,7 +292,7 @@ fn no_lint_stage_can_mask_a_failure() {
             for fragment in ["||", "; true", "exit 0"] {
                 assert!(
                     !line.contains(fragment),
-                    "{} must not swallow a failure behind `{fragment}`: `{line}`",
+                    "{} must not mask a failure with `{fragment}`: `{line}`",
                     target.name()
                 );
             }
