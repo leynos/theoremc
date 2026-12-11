@@ -13,6 +13,8 @@ use toml::{Table, Value};
 use super::baseline::clippy_groups;
 use super::policy::{LintNames, rules_not_denied, rules_outranked_by_a_group};
 
+/// Checks that the level floor accepts `forbid` and rejects `warn`, `allow`, and
+/// a missing entry.
 #[test]
 fn the_minimum_predicate_accepts_stricter_and_rejects_weaker_levels() {
     // The baseline is a floor. A promotion to `forbid` must satisfy it, while a
@@ -58,6 +60,8 @@ fn the_minimum_predicate_accepts_stricter_and_rejects_weaker_levels() {
     );
 }
 
+/// Checks that a higher-priority weakening group overrides a lower individual
+/// denial, including the implicit priority zero.
 #[test]
 fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
     // A group at priority -1 outranks an individual entry at a lower
@@ -121,6 +125,8 @@ fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
     );
 }
 
+/// Checks that a group spelled as a bare string, or as a table without
+/// `priority`, still outranks a lower denial.
 #[test]
 fn a_weaker_group_without_a_priority_still_outranks_a_lower_denial() {
     // Cargo reads a bare level string, and a table without `priority`, as
@@ -157,6 +163,8 @@ fn a_weaker_group_without_a_priority_still_outranks_a_lower_denial() {
     }
 }
 
+/// Checks that a warning-level individual entry cannot re-level unrelated Rust
+/// denials.
 #[test]
 fn an_individual_warning_lint_is_not_treated_as_a_group() {
     // `unexpected_cfgs` is one lint, not a group. Giving it a high priority
@@ -179,6 +187,8 @@ fn an_individual_warning_lint_is_not_treated_as_a_group() {
     );
 }
 
+/// Checks that group membership gates precedence, so `pedantic` cannot override
+/// the `restriction` lint `dbg_macro`.
 #[test]
 fn a_weaker_group_does_not_outrank_a_lint_it_does_not_contain() {
     // `dbg_macro` is a restriction lint, so `pedantic` cannot override it
@@ -210,6 +220,8 @@ fn a_weaker_group_does_not_outrank_a_lint_it_does_not_contain() {
     );
 }
 
+/// Checks that a stronger group denial outranks a lower individual denial, so
+/// the lint stays denied.
 #[test]
 fn a_stronger_group_keeps_a_denial_it_contains_effective() {
     // `all` and `perf` both contain `result_large_err`. The higher-priority
@@ -236,6 +248,7 @@ fn a_stronger_group_keeps_a_denial_it_contains_effective() {
     );
 }
 
+/// Checks Cargo's reverse-name tie order, independent of table insertion order.
 #[test]
 fn equal_priorities_are_ordered_by_reverse_name() {
     // Cargo sorts equal priorities by reverse lint name, so `all` is applied
@@ -267,6 +280,7 @@ fn equal_priorities_are_ordered_by_reverse_name() {
     }
 }
 
+/// Checks that a `forbid` entry survives a later weaker group, matching rustc.
 #[test]
 fn forbid_is_not_weakened_by_a_later_group() {
     // rustc keeps a forbidden lint forbidden even when a weaker flag is

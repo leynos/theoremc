@@ -46,6 +46,8 @@ const BASELINE_ADR: &str = include_str!(concat!(
     "/docs/adrs/adr-0018-netsuke-lint-baseline-alignment.md"
 ));
 
+/// Fails when a baseline Clippy rule is missing, downgraded, or overridden, and
+/// requires every denial to have a modelled group.
 #[test]
 fn clippy_table_denies_the_netsuke_baseline() {
     let lints = lint_tables().expect("the root manifest should declare workspace lints");
@@ -95,6 +97,8 @@ fn clippy_table_denies_the_netsuke_baseline() {
     );
 }
 
+/// Fails when a baseline Rust rule is weaker than `deny`, or when `unsafe_code`
+/// can be re-opened instead of staying forbidden.
 #[test]
 fn rust_table_denies_the_baseline_and_forbids_unsafe() {
     let lints = lint_tables().expect("the root manifest should declare workspace lints");
@@ -118,6 +122,7 @@ fn rust_table_denies_the_baseline_and_forbids_unsafe() {
     );
 }
 
+/// Fails when the manifest stops registering a cfg value the gates rely on.
 #[test]
 fn unexpected_cfgs_declares_the_baseline_check_cfg_values() {
     let lints = lint_tables().expect("the root manifest should declare workspace lints");
@@ -153,6 +158,7 @@ fn unexpected_cfgs_declares_the_baseline_check_cfg_values() {
     );
 }
 
+/// Fails when a baseline rustdoc rule is missing or weaker than `deny`.
 #[test]
 fn rustdoc_table_denies_the_complete_baseline() {
     let lints = lint_tables().expect("the root manifest should declare workspace lints");
@@ -173,6 +179,7 @@ fn rustdoc_table_denies_the_complete_baseline() {
     );
 }
 
+/// Keeps the baseline ADR pointing at the Netsuke commit the contract pins.
 #[test]
 fn the_adr_records_the_baseline_commit() {
     assert!(
@@ -181,6 +188,8 @@ fn the_adr_records_the_baseline_commit() {
     );
 }
 
+/// Fails when `clippy.toml` stops disallowing a baseline environment method or
+/// omits its reason.
 #[test]
 fn clippy_config_disallows_every_environment_method_with_a_reason() {
     let config = clippy_config().expect("clippy.toml should parse as TOML");
@@ -199,6 +208,8 @@ fn clippy_config_disallows_every_environment_method_with_a_reason() {
     );
 }
 
+/// Keeps the recorded divergences visible, because a comment cannot be asserted
+/// semantically.
 #[test]
 fn clippy_config_records_its_intentional_divergences() {
     // Comments cannot be asserted semantically, so the contract pins the two
@@ -214,6 +225,7 @@ fn clippy_config_records_its_intentional_divergences() {
     );
 }
 
+/// Fails when a workspace package stops opting into the shared lint tables.
 #[test]
 fn every_workspace_package_inherits_the_workspace_lints() {
     let manifests = workspace_manifests().expect("cargo metadata should list the workspace");

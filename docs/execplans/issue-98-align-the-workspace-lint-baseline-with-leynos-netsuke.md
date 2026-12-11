@@ -205,7 +205,7 @@ Acceptance commands: the full gate list above.
   `theorem_file_macro_bdd/steps.rs` (367 lines) and the root keeps the scenario
   declarations and shared theorem documents (224 lines). `cargo_runner.rs`
   (303) and `cargo_runner_tests.rs` (171) are likewise inside the limit, as are
-  the contract test (239), its precedence module (292), its policy reader (289)
+  the contract test (251), its precedence module (306), its policy reader (289)
   and its baseline table (177).
 - The contract test first used `toml = "1.1"`, but the rebase onto `main` at
   `17c19a6` brought `tests/lint_manifest_contract.rs`, which parses documents
