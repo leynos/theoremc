@@ -8,6 +8,10 @@
 //! The lowering layer operates outside the schema boundary (`ADR-3`): it
 //! consumes decoded argument values and type information, but does not
 //! participate in YAML deserialization or semantic validation.
+//!
+//! This is a test-only prototype. The crate root declares the module under
+//! `#[cfg(test)]` and `#[doc(hidden)]`, so it is compiled only for this crate's
+//! unit tests and never reaches the published library surface.
 
 use indexmap::IndexMap;
 use proc_macro2::TokenStream;

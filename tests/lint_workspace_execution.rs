@@ -255,8 +255,10 @@ fn a_finding_in_a_member_crate_fails_the_stage(
 ///
 /// The synthetic root denies the lint in `[workspace.lints.clippy]` and both
 /// packages opt in, so this is the end-to-end proof that the rule reaches a
-/// non-root member's ordinary library target rather than only test code or the
-/// root package.
+/// non-root member's ordinary library target rather than only the root package.
+/// The finding deliberately sits outside `#[cfg(test)]`, because Clippy returns
+/// early from this lint for a crate built as a test harness; a test-only item
+/// would not exercise the rule.
 #[test]
 fn an_undocumented_private_item_in_a_member_fails_clippy() -> Result<(), String> {
     let workspace = write_workspace(MEMBER_WITH_UNDOCUMENTED_PRIVATE_ITEM)?;

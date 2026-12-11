@@ -79,14 +79,18 @@ fn fail(
 ///    non-empty `Witness`.
 ///
 /// Validation reads the domain model, so it never re-parses YAML and never
-/// consults the filesystem: a failure names the theorem, a deterministic
-/// reason, and a typed diagnostic reason, which lets callers render a
-/// source-located diagnostic without re-deriving the cause.
+/// consults the filesystem: a failure names the theorem and carries a
+/// deterministic reason. A constraint that can identify the field it rejected
+/// also records a typed [`ValidationReasonKind`], which lets callers render a
+/// source-located diagnostic without re-deriving the cause; document-wide
+/// failures such as an empty `Prove` section have no field to locate and carry
+/// no typed reason.
 ///
 /// # Errors
 ///
-/// Returns [`ValidationFailure`] with the theorem name, deterministic reason
-/// string, and typed diagnostic reason on the first constraint violation.
+/// Returns [`ValidationFailure`] with the theorem name and deterministic reason
+/// string on the first constraint violation, plus a typed
+/// [`ValidationReasonKind`] when the failing constraint identifies a field.
 pub(crate) fn validate_theorem_doc(doc: &TheoremDoc) -> ValidationResult {
     validate_about(doc)?;
     validate_prove_non_empty(doc)?;

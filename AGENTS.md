@@ -315,9 +315,12 @@ project:
 - Document private items too. `clippy::missing_docs_in_private_items` is denied
   workspace-wide, so a private module, function, type, named field, variant,
   static, macro, or inherent method without a doc comment fails `make lint`.
-  Describe purpose, invariants, ownership, source-location behaviour, error
-  semantics, or code-generation constraints; do not paraphrase the name. Where
-  a macro-generated item cannot carry an authored comment, use an item-scoped
+  Clippy skips the rule for a crate built as a test harness and for items it
+  can attribute to a proc macro, so test-only and generated items are outside
+  its reach; document authored items by hand regardless. Describe purpose,
+  invariants, ownership, source-location behaviour, error semantics, or
+  code-generation constraints; do not paraphrase the name. Where a
+  macro-generated item cannot carry an authored comment, use an item-scoped
   `#[expect(clippy::missing_docs_in_private_items, reason = "...")]` naming the
   macro and the limitation, never `#[allow]`.
 - Prefer immutable data and avoid unnecessary `mut` bindings.
