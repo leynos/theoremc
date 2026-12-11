@@ -8,7 +8,10 @@
 
 use camino::Utf8Path;
 
+use cap_std::{ambient_authority, fs_utf8::Dir};
+
 use super::fixture_crate::FixtureCrate;
+use super::io_context::path_error;
 
 /// Build script that waits for the test to release it.
 ///
@@ -78,8 +81,23 @@ pub fn install_barrier(fixture: &FixtureCrate) -> Result<(), String> {
 pub fn precompile_barrier(fixture: &FixtureCrate) -> Result<(), String> {
     fixture.write(Utf8Path::new(BARRIER_RELEASE_FILE), "warm")?;
     fixture.cargo_build()?;
-    fixture.remove_file(Utf8Path::new(BARRIER_RELEASE_FILE))?;
-    fixture.remove_file(Utf8Path::new(BARRIER_READY_FILE))
+    remove(fixture, BARRIER_RELEASE_FILE)?;
+    remove(fixture, BARRIER_READY_FILE)
+}
+
+/// Removes `name` from the fixture root.
+///
+/// The barrier owns its own marker files, so the removal lives here rather than
+/// widening `FixtureCrate`'s surface.
+///
+/// # Errors
+///
+/// Returns the operation, path and underlying error when removal fails.
+fn remove(fixture: &FixtureCrate, name: &str) -> Result<(), String> {
+    let path = fixture.manifest_dir().join(name);
+    Dir::open_ambient_dir(fixture.manifest_dir(), ambient_authority())
+        .and_then(|dir| dir.remove_file(name))
+        .map_err(|error| path_error("removing", &path, &error))
 }
 
 /// Waits until `path` exists, polling `interval` for at most `timeout`.
@@ -96,7 +114,9 @@ pub fn await_path(
 ) -> Result<(), String> {
     let deadline = std::time::Instant::now() + timeout;
     while std::time::Instant::now() < deadline {
-        if fixture.has_file(path) {
+        // An inspection failure is not absence: fail rather than poll a broken
+        // fixture until the deadline hides the real reason.
+        if fixture.path_exists(path)? {
             return Ok(());
         }
         std::thread::sleep(interval);
