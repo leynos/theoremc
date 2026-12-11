@@ -62,7 +62,9 @@ fn workspace_members(manifest: &str) -> Vec<String> {
             }
             collecting = true;
         }
-        members.extend(quoted_items(trimmed));
+        if !trimmed.starts_with('#') {
+            members.extend(quoted_items(trimmed));
+        }
         if trimmed.contains(']') {
             collecting = false;
         }
@@ -259,6 +261,23 @@ fn the_root_manifest_rules_reject_incomplete_manifests() {
     assert!(
         verify_root_manifest(empty_table).is_err(),
         "a comment-only lint table must be rejected"
+    );
+}
+
+/// Verifies that a commented member entry is not counted.
+#[test]
+fn a_commented_member_is_ignored() {
+    let manifest = concat!(
+        "[workspace]\n",
+        "members = [\n",
+        "    \"crates/listed\",\n",
+        "    # \"crates/commented\",\n",
+        "]\n",
+    );
+    assert_eq!(
+        workspace_members(manifest),
+        vec!["crates/listed".to_owned()],
+        "a commented path must not register a crate"
     );
 }
 
