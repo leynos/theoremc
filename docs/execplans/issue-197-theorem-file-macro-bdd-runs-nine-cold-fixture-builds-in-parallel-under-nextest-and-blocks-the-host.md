@@ -298,6 +298,33 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
 - [x] (2026-11-24T09:30Z) Warm-run timings recorded in the measurements table,
       together with the process-level observation of a single `fx_*` compiler
       child on a warm build.
+- [x] (2026-12-11T02:20Z) Fourth CodeRabbit pass: two findings, both valid and
+      both fixed. Retained output is now capped inside the reader thread before
+      a chunk enters the channel; the previous cap only applied at drain time,
+      which left the channel growing with the child's output. The documentation
+      no longer claims that raising the group's `slow-timeout` lets a test's
+      commands exceed the per-test budget.
+- [x] (2026-12-11T03:10Z) Replayed the branch's 19 commits onto `main`
+      (`ac1b305`, 29 commits ahead) with Weave bypassed in favour of Git's text
+      merge, as the merge skill requires for an unattended multi-commit replay.
+      Conflicts resolved: `.config/nextest.toml` keeps main's 7200-second group
+      allowance and expanded filter; the fixture harness's 540-second deadline
+      and 1140-second budget stay below it; the Kani policy keeps main's
+      `classify_kani_run`/`run_kani_check` composition with this branch's
+      bounded probe, so a timed-out probe fails and a post-probe failure is
+      never a skip; the copied build-support crate and its helpers/tests are
+      removed as this branch intends. The ADR was renumbered to ADR-0020 under
+      the allocation main records (#260 takes 0018, #280 0019, #281 0020).
+- [x] (2026-12-11T03:15Z) Per-replay guard was reduced to
+      `cargo fmt --all -- --check` (a parse-level tripwire) because this host's
+      shared compiler admission queue made a workspace check per commit
+      prohibitive; the full typecheck, lint and tests run once on the final
+      candidate, as the merge skill permits with the reduction recorded.
+- [x] (2026-12-11T03:20Z) Merge audit: all 263 target-only paths are
+      byte-identical to `main` at the rebased head, and every deletion against
+      `main` in a branch-touched file maps to an intended branch change (the
+      removed in-process mutex, the removed build-support copy, and the moved
+      Kani steps).
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
