@@ -202,14 +202,20 @@ fn then_kani_lists_the_generated_proof_harness() -> Result<(), String> {
     })? {
         KaniOutcome::Ran(output) => output,
         KaniOutcome::Skipped(reason) => {
-            announce_kani_skip(&reason, "listing");
+            announce_kani_skip(KaniSkip {
+                reason: &reason,
+                check: "listing",
+            });
             return Ok(());
         }
     };
     let expected_mangled_harness = mangle_theorem_harness("theorems/single.theorem", "SmokeMacro");
     let expected_harness_identifier = expected_mangled_harness.identifier();
 
-    if !is_expected_single_harness_listing(&output, expected_harness_identifier) {
+    if !is_expected_single_harness_listing(ListingExpectation {
+        output: &output,
+        expected_harness_identifier,
+    }) {
         return Err(format!(
             "expected Kani list output to contain exactly the SmokeMacro harness, got:\n{output}"
         ));
@@ -241,14 +247,25 @@ where
     )
 }
 
+/// A Kani check that was skipped, and why.
+struct KaniSkip<'a> {
+    /// Why the check could not run.
+    reason: &'a str,
+    /// Which check was skipped.
+    check: &'a str,
+}
+
 /// Announces a skip for an unavailable Kani, which the classifier only permits
 /// when the probe failed and Kani is optional.
 #[expect(
     clippy::print_stderr,
     reason = "BDD skip diagnostics should remain non-fallible"
 )]
-fn announce_kani_skip(reason: &str, check: &str) {
-    eprintln!("{reason}; skipping Kani harness {check} check");
+fn announce_kani_skip(skip: KaniSkip<'_>) {
+    eprintln!(
+        "{}; skipping Kani harness {} check",
+        skip.reason, skip.check
+    );
 }
 
 #[then("cargo-kani verifies every generated proof harness")]
@@ -261,7 +278,10 @@ fn then_kani_verifies_every_generated_proof_harness() -> Result<(), String> {
     })? {
         KaniOutcome::Ran(output) => output,
         KaniOutcome::Skipped(reason) => {
-            announce_kani_skip(&reason, "verification");
+            announce_kani_skip(KaniSkip {
+                reason: &reason,
+                check: "verification",
+            });
             return Ok(());
         }
     };
@@ -289,13 +309,25 @@ fn then_kani_verifies_every_generated_proof_harness() -> Result<(), String> {
     Ok(())
 }
 
-fn is_expected_single_harness_listing(output: &str, expected_harness_identifier: &str) -> bool {
-    output.contains("Standard Harnesses (#[kani::proof]):")
-        && output.contains("No contracts or contract harnesses found.")
-        && output.contains(expected_harness_identifier)
-        && output.matches("theorem__").count() == 1
-        && output.contains("| Total |")
-        && output.contains("| 1")
+/// A Kani listing and the single harness identifier it must name.
+struct ListingExpectation<'a> {
+    /// The listing output to inspect.
+    output: &'a str,
+    /// The mangled harness identifier the listing must contain.
+    expected_harness_identifier: &'a str,
+}
+
+fn is_expected_single_harness_listing(listing: ListingExpectation<'_>) -> bool {
+    listing
+        .output
+        .contains("Standard Harnesses (#[kani::proof]):")
+        && listing
+            .output
+            .contains("No contracts or contract harnesses found.")
+        && listing.output.contains(listing.expected_harness_identifier)
+        && listing.output.matches("theorem__").count() == 1
+        && listing.output.contains("| Total |")
+        && listing.output.contains("| 1")
 }
 
 #[given("a fixture crate with one valid multi-document theorem file")]
@@ -367,23 +399,6 @@ fn then_compiling_the_fixture_crate_fails_with_a_moved_actions_type_diagnostic()
     })
 }
 
-/// Asserts that a fixture build using the given theorem file fails and that the
-/// build error contains every string in `expected_fragments`.
-fn assert_fixture_build_fails_with(
-    theorem_path: &str,
-    theorem_content: &str,
-    unexpected_success_msg: &str,
-    expected_fragments: &[&str],
-) -> Result<(), String> {
-    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
-        lib_rs: FIXTURE_LIB_RS,
-        theorem_path,
-        theorem_content,
-        unexpected_success_msg,
-        expected_fragments,
-    })
-}
-
 fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> Result<(), String> {
     let build_error = run_fixture_build(
         expected.lib_rs,
@@ -407,40 +422,43 @@ fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> R
 #[then("compiling the fixture crate fails with an actionable theorem diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_an_actionable_theorem_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with(
-        "theorems/invalid.theorem",
-        INVALID_THEOREM,
-        "invalid theorem fixture unexpectedly compiled",
-        &["theorems/invalid.theorem", "About must be non-empty"],
-    )
+    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
+        lib_rs: FIXTURE_LIB_RS,
+        theorem_path: "theorems/invalid.theorem",
+        theorem_content: INVALID_THEOREM,
+        unexpected_success_msg: "invalid theorem fixture unexpectedly compiled",
+        expected_fragments: &["theorems/invalid.theorem", "About must be non-empty"],
+    })
 }
 
 #[then("compiling the fixture crate fails with a missing Kani evidence diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_a_missing_kani_evidence_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with(
-        "theorems/missing-kani.theorem",
-        MISSING_KANI_EVIDENCE_THEOREM,
-        "theorem without Kani evidence unexpectedly compiled",
-        &[
+    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
+        lib_rs: FIXTURE_LIB_RS,
+        theorem_path: "theorems/missing-kani.theorem",
+        theorem_content: MISSING_KANI_EVIDENCE_THEOREM,
+        unexpected_success_msg: "theorem without Kani evidence unexpectedly compiled",
+        expected_fragments: &[
             "MissingKaniMacro",
             "does not declare required `Evidence.kani` configuration",
         ],
-    )
+    })
 }
 
 #[then("compiling the fixture crate fails with the partial Kani evidence diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_the_partial_kani_evidence_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with(
-        "theorems/partial-kani.theorem",
-        PARTIAL_KANI_EVIDENCE_THEOREM,
-        "multi-document theorem with partial Kani evidence unexpectedly compiled",
-        &[
+    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
+        lib_rs: FIXTURE_LIB_RS,
+        theorem_path: "theorems/partial-kani.theorem",
+        theorem_content: PARTIAL_KANI_EVIDENCE_THEOREM,
+        unexpected_success_msg: "multi-document theorem with partial Kani evidence unexpectedly compiled",
+        expected_fragments: &[
             "PartialKaniMacro",
             "does not declare required `Evidence.kani` configuration",
         ],
-    )
+    })
 }
 
 #[scenario(
