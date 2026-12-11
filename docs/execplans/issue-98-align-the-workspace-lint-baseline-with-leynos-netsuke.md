@@ -199,9 +199,12 @@ Acceptance commands: the full gate list above.
   directory expose a finding there, the fix belongs in `render.rs`, as the plan
   states, rather than at each call site.
 - `tests/theorem_file_macro_bdd.rs` was already 482 lines on `main`, above the
-  400-line ceiling. The two new scenario bindings add 39 lines. A split would
-  move existing step wiring in the same change that alters behaviour, so it is
-  recorded here as pre-existing drift rather than bundled into this fix.
+  400-line ceiling, and this branch's bindings took it further. It is now
+  split: the step bindings and their assertion types live in
+  `theorem_file_macro_bdd/steps.rs` (367 lines) and the root keeps the scenario
+  declarations and shared theorem documents (224 lines). `cargo_runner.rs`
+  (303) and `cargo_runner_tests.rs` (171) are likewise inside the limit, as are
+  the contract test (311) and its policy reader (241).
 - `toml = "1.1"` resolved to 1.1.8, whose tree (`toml_parser`, `toml_writer`,
   `serde_spanned`, `toml_datetime`, `indexmap`) declares Rust 1.85, inside the
   repository's 1.89 floor.
