@@ -146,16 +146,16 @@ fn lock_within(file: &LockFile, path: &Utf8Path, wait: Duration) -> Result<(), S
 
     let started = Instant::now();
     loop {
-        match flock(file, FlockOperation::NonBlockingLockExclusive) {
+        let outcome = flock(file, FlockOperation::NonBlockingLockExclusive);
+        match outcome {
             Ok(()) => return Ok(()),
-            Err(error) if error == rustix::io::Errno::WOULDBLOCK => {
-                if started.elapsed() >= wait {
-                    return Err(lock_timeout(path, started.elapsed()));
-                }
-                std::thread::sleep(LOCK_POLL_INTERVAL);
-            }
+            Err(error) if error == rustix::io::Errno::WOULDBLOCK => {}
             Err(error) => return Err(format!("could not lock {path}: {error}")),
         }
+        if started.elapsed() >= wait {
+            return Err(lock_timeout(path, started.elapsed()));
+        }
+        std::thread::sleep(LOCK_POLL_INTERVAL);
     }
 }
 

@@ -171,19 +171,23 @@ fn normalize_filter(filter: &str) -> String {
     filter.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-#[test]
-fn the_group_allowance_exceeds_the_fixture_deadline() -> Result<(), String> {
+/// Asserts that the group's allowance exceeds `bound`, naming the bound.
+fn require_allowance_above(bound: Duration, what: &str) -> Result<(), String> {
     let config = parse(CONFIG)?;
     let allowance = allowance_of(group_override(&config)?)?;
 
-    if allowance > DEFAULT_FIXTURE_COMMAND_TIMEOUT {
+    if allowance > bound {
         Ok(())
     } else {
         Err(format!(
-            "the group allows {allowance:?}, so the exported fixture deadline \
-             {DEFAULT_FIXTURE_COMMAND_TIMEOUT:?} must fire first"
+            "the group allows {allowance:?}, which must exceed the {what} {bound:?}"
         ))
     }
+}
+
+#[test]
+fn the_group_allowance_exceeds_the_fixture_deadline() -> Result<(), String> {
+    require_allowance_above(DEFAULT_FIXTURE_COMMAND_TIMEOUT, "exported fixture deadline")
 }
 
 /// The allowance bounds a whole test, and one test's fixture commands share
@@ -191,17 +195,7 @@ fn the_group_allowance_exceeds_the_fixture_deadline() -> Result<(), String> {
 /// or the clamp never decides anything.
 #[test]
 fn the_group_allowance_exceeds_the_per_test_budget() -> Result<(), String> {
-    let config = parse(CONFIG)?;
-    let allowance = allowance_of(group_override(&config)?)?;
-
-    if allowance > TEST_FIXTURE_BUDGET {
-        Ok(())
-    } else {
-        Err(format!(
-            "the group allows {allowance:?}, so the per-test fixture budget \
-             {TEST_FIXTURE_BUDGET:?} must be lower or the clamp never fires"
-        ))
-    }
+    require_allowance_above(TEST_FIXTURE_BUDGET, "per-test fixture budget")
 }
 
 /// The serialized fixture suites run one after another, so the whole run is at
