@@ -18,7 +18,7 @@ default, there was no Whitaker target, CI never installed Whitaker, and no test
 held any of it in place.
 
 After this work, `make lint` is the single entry point locally and in CI. It
-runs rustdoc, Clippy, and Whitaker in order over all six workspace packages,
+runs rustdoc, Clippy, and Whitaker in order over all seven workspace packages,
 with denied warnings, and a finding in any member fails it. Contract tests fail
 if the Makefile narrows a stage, if CI stops installing a pinned Whitaker or
 stops invoking the aggregate, if a lint step gains a bypass key or an
@@ -60,7 +60,7 @@ sequential under `make -j` and a failing stage stops the aggregate.
 Whitaker through `leynos/shared-actions/.github/actions/install-whitaker`
 pinned to a full commit SHA, then runs `make lint`.
 
-`tests/lint_makefile_contract.rs` reads the recipes as text.
+`tests/lint_makefile_contract.rs` reads the recipes as text, and
 `tests/lint_ci_contract.rs` reads the workflow and `dylint.toml`.
 `tests/lint_gate_execution.rs` runs the recipes against stub `cargo` and
 `whitaker` executables. `tests/lint_workspace_execution.rs` writes a
@@ -132,14 +132,19 @@ implementation is wrong, plus one recorded gate run.
    only. Verified by `the_dylint_configuration_exempts_no_whole_crate` and
    `every_committed_exclusion_is_justified`.
 5. CI installs a pinned Whitaker and invokes the aggregate. Verified by
-   `ci_runs_the_aggregate_lint_with_a_pinned_installer`, which checks every job
-   that runs `make lint`.
+   `ci_holds_the_lint_gate_contract`, which checks every job that runs
+   `make lint`. The test asserts the installer *action* pin, not the revision
+   of the suite that action installs; the suite-pin criterion stays unmet until
+   the decision recorded in ADR 0013 is taken.
 6. A contract test prevents silent Make/CI drift, including bypass keys, make
    arguments, and environment overrides. Verified by the synthetic cases in
    `tests/lint_ci_contract.rs`.
-7. The #98 baseline applies to the root package and every member. Verified by
-   `tests/lint_workspace_inheritance_contract.rs` and by a direct comparison of
-   `[workspace.lints.*]` against Netsuke, which found no missing rule.
+7. The #98 baseline applies to the root package and every member. Inheritance
+   is verified by `tests/lint_workspace_inheritance_contract.rs`, which
+   requires the opt-in and a non-empty table per area but does not compare
+   individual rules. The rule-by-rule baseline was verified once by a direct
+   comparison of `[workspace.lints.*]` against Netsuke, which found no missing
+   rule; that comparison is the baseline evidence, not a standing contract.
 
 Non-vacuity: each rule has a synthetic case that fails for the intended reason.
 The repository-level cases are also negative controls in practice: they fail if

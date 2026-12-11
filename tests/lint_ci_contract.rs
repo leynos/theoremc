@@ -261,14 +261,24 @@ impl DylintConfig<'_> {
             .filter(|(index, line)| {
                 let trimmed = line.trimmed();
                 let is_entry = trimmed.starts_with("excluded_paths") || trimmed.starts_with('"');
-                is_entry
-                    && !lines
-                        .get(index.saturating_sub(1))
-                        .is_some_and(|previous| previous.trimmed().starts_with('#'))
+                is_entry && !has_reason(&lines, *index)
             })
             .map(|(_, line)| line.0.to_owned())
             .collect()
     }
+}
+
+/// Reports whether the line above `index` is a comment carrying text.
+///
+/// A bare `#` is a comment marker, not a reason, so it does not justify the
+/// entry beneath it.
+fn has_reason(lines: &[Line<'_>], index: usize) -> bool {
+    lines.get(index.saturating_sub(1)).is_some_and(|previous| {
+        previous
+            .trimmed()
+            .strip_prefix('#')
+            .is_some_and(|text| !text.trim().is_empty())
+    })
 }
 
 /// A workflow with a protected lint job, used as the accepted control.
@@ -369,5 +379,10 @@ fn an_unjustified_exclusion_is_rejected() {
     assert!(
         DylintConfig(justified).unjustified_exclusions().is_empty(),
         "a justified exclusion must be accepted"
+    );
+    let bare = "#\nexcluded_paths = [\"crate::legacy_io\"]\n";
+    assert!(
+        !DylintConfig(bare).unjustified_exclusions().is_empty(),
+        "a bare comment marker must not justify an exclusion"
     );
 }
