@@ -128,10 +128,10 @@ fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
     stronger.insert("priority".to_owned(), Value::Integer(1));
     raised.insert("group".to_owned(), Value::Table(stronger));
 
-    let outranked = rules_outranked_by_a_group(&raised, LintNames::new(&["bare"]));
+    let default_outranked = rules_outranked_by_a_group(&raised, LintNames::new(&["bare"]));
 
     assert_eq!(
-        outranked,
+        default_outranked,
         vec!["bare = priority 0".to_owned()],
         "an implicit default priority must be compared with the group's"
     );
