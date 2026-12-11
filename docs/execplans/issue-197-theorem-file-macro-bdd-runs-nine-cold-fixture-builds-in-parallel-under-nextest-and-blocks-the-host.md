@@ -363,6 +363,24 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       regression test proves the inherited descriptor keeps the lock held after
       the owner's own descriptor closes. ADR-0020 and the guide record the
       remaining 30-second margin and the bounded lock wait.
+- [x] (2026-12-11T16:45Z) A third reassessment held four consequences of the
+      polling supervisor. Three are fixed: the supervisor now always ends by
+      killing its process group, so a background descendant cannot retain the
+      inherited lock after the command finishes; the runner reads the command's
+      own exit code from the supervisor's status file, so the one-second polling
+      lag cannot turn a fast command into a timeout; and a timer that cannot run
+      writes a marker and kills the group, which the runner reports as a
+      supervisor failure instead of an early kill. Tests cover a fast command
+      under a short deadline, a background descendant, the outcome mapping and
+      the watch-status encoding. The fourth, that an unrelated child of the
+      test process could inherit the descriptor, is rebutted with the runners'
+      serialization: nextest runs the group one test at a time and `make kani`
+      passes `--test-threads=1`, so the process starts no unrelated concurrent
+      child; a child started in the fork window would still only extend the
+      lock's lifetime until it exits. ADR-0020 records that boundary. The
+      supervisor and its tests now live in `tests/common/command_supervisor.rs`
+      and `tests/common/command_supervisor_tests.rs`, which keeps each module
+      inside the 400-line limit.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries

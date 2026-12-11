@@ -111,17 +111,26 @@ fn a_malformed_override_falls_back_to_the_default() {
     }
 }
 
+/// Runs `script` through the entry point on a scratch lock.
 #[cfg(unix)]
-#[test]
-fn a_shell_command_runs_through_the_entry_point() -> Result<(), String> {
+fn run_script(script: &str, deadline: Duration) -> Result<FixtureOutcome, String> {
     let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
     let directory = camino::Utf8Path::from_path(temp.path())
         .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?;
     let lock = FixtureLock::acquire_in(directory, Duration::from_secs(5))?;
     let mut command = Command::new("sh");
-    command.args(["-c", "echo through-the-entry-point"]);
+    command.args(["-c", script]);
 
-    let outcome = run_locked(&lock, command, super::fixture_command_timeout())?;
+    run_locked(&lock, command, deadline)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_shell_command_runs_through_the_entry_point() -> Result<(), String> {
+    let outcome = run_script(
+        "echo through-the-entry-point",
+        super::fixture_command_timeout(),
+    )?;
     let FixtureOutcome::Completed(output) = outcome else {
         return Err("a short shell command must complete".to_owned());
     };
@@ -208,36 +217,23 @@ fn a_survivor_keeps_the_fixture_lock_held() -> Result<(), String> {
     FixtureLock::acquire_in(directory, Duration::from_secs(5)).map(|_lock| ())
 }
 
-/// The supervisor enforces its bound without any runner watching it.
+/// A command that finishes well inside a short deadline completes.
 ///
-/// This is the cancelled-owner case: the shell supervisor outlives the process
-/// that started it and kills the whole process group itself. The margin is
-/// shortened so the test does not wait for the production one.
+/// The supervisor notices the status file within one second; the outer bound
+/// must not mistake that lag for an overrun.
 #[cfg(unix)]
 #[test]
-fn the_supervisor_ends_a_command_that_outlives_its_bound() -> Result<(), String> {
-    let mut command = Command::new("sh");
-    command.args(["-c", "exec sleep 30"]);
-    let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let status = camino::Utf8Path::from_path(temp.path())
-        .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?
-        .join("fixture-cargo.status");
-    let started = std::time::Instant::now();
-    let supervised = super::supervise(
-        &command,
-        Duration::from_millis(100),
-        Duration::ZERO,
-        &status,
-    );
+fn a_fast_command_under_a_short_deadline_completes() -> Result<(), String> {
+    let outcome = run_script("exit 0", Duration::from_millis(200))?;
 
-    let outcome = super::super::run_within_deadline(supervised, Duration::from_secs(10));
-
-    let output = outcome.map_err(|failure| failure.to_string())?;
-    if output.is_success() {
-        return Err("the supervisor must kill the overrunning command".to_owned());
-    }
-    if started.elapsed() >= Duration::from_secs(10) {
-        return Err("the supervisor must end the command by its own bound".to_owned());
+    let super::super::fixture_command::FixtureOutcome::Completed(output) = outcome else {
+        return Err("a fast command must complete, not time out".to_owned());
+    };
+    if !output.is_success() {
+        return Err(format!(
+            "a fast command must succeed, got {}",
+            output.status
+        ));
     }
     Ok(())
 }

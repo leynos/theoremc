@@ -6,6 +6,7 @@ mod bounded_command;
 mod build_log;
 mod build_support_fixture;
 mod command_reader;
+mod command_supervisor;
 mod fixture_command;
 mod fixture_crate;
 mod fixture_inspection;

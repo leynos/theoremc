@@ -11,66 +11,10 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use super::bounded_command::{CommandOutput, run_within_deadline};
 #[cfg(unix)]
-use camino::Utf8Path;
-
-use super::bounded_command::{CommandFailure, CommandOutput, run_within_deadline};
+use super::command_supervisor;
 use super::fixture_lock::FixtureLock;
-
-/// How long beyond the command's own deadline the supervisor waits.
-///
-/// The fixture runner enforces the deadline itself while it is alive, and its
-/// kill must win so the timeout is reported with the command and its output.
-/// The supervisor only matters when the test process dies first, so this is the
-/// extra lifetime a survivor may have before the supervisor ends it.
-#[cfg(unix)]
-const SUPERVISOR_MARGIN: Duration = Duration::from_secs(30);
-
-/// A POSIX shell supervisor that enforces the deadline if this process dies.
-///
-/// The command runs in a subshell that writes its exit status to `status`, and
-/// this shell polls for that file in one-second steps. Once the deadline passes
-/// without a status, it kills the whole process group (`kill -KILL 0`); the
-/// runner places it at the head of its own group, so the group signal reaches
-/// the command too. The steps are whole seconds, which POSIX `sleep` must
-/// support, and each one is short-lived: a command that finishes leaves no
-/// timer behind. The supervisor inherits the fixture lock descriptor, so it
-/// holds the lock until it exits, even when the test that started it was killed.
-#[cfg(unix)]
-const SUPERVISOR_SCRIPT: &str = concat!(
-    "deadline=\"$1\"; status=\"$2\"; shift 2\n",
-    "if ! : > \"$status\"; then exit 1; fi\n",
-    "( \"$@\"; printf '%s' \"$?\" > \"$status\" ) &\n",
-    "child=$!\n",
-    "elapsed=0\n",
-    "while [ ! -s \"$status\" ] && [ \"$elapsed\" -lt \"$deadline\" ]; do\n",
-    "    sleep 1\n",
-    "    elapsed=$((elapsed + 1))\n",
-    "done\n",
-    "if [ ! -s \"$status\" ]; then\n",
-    "    kill -KILL 0\n",
-    "fi\n",
-    "wait \"$child\" 2>/dev/null\n",
-    "code=$(cat \"$status\" 2>/dev/null)\n",
-    "rm -f \"$status\"\n",
-    "exit \"${code:-1}\"\n",
-);
-
-/// The name of the supervisor's status file, beside the lock file.
-#[cfg(unix)]
-const STATUS_FILE_NAME: &str = "fixture-cargo.status";
-
-/// Removes a status file the supervisor could not remove itself.
-#[cfg(unix)]
-fn clear_status(path: &Utf8Path) {
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return;
-    };
-    if let Ok(directory) = cap_std::fs::Dir::open_ambient_dir(parent, cap_std::ambient_authority())
-    {
-        let _removed = directory.remove_file(name);
-    }
-}
 
 /// The environment variable that overrides the fixture command deadline.
 pub const FIXTURE_TIMEOUT_ENV: &str = "THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS";
@@ -81,8 +25,8 @@ pub const FIXTURE_TIMEOUT_ENV: &str = "THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS";
 /// clamps it to what remains of [`TEST_FIXTURE_BUDGET`], so a test that runs
 /// several commands cannot spend more than one per-test allowance in total.
 /// It sits deliberately below the `nested-cargo-builds` allowance (120 warning
-/// periods of 60 s in `.config/nextest.toml`), so an overrun is
-/// reported by this code with the command and its output, rather than by nextest
+/// periods of 60 s in `.config/nextest.toml`), so an overrun is reported by this
+/// code with the command and its output, rather than by nextest
 /// killing the test with nothing but a timeout notice. The headroom covers the
 /// wrapper's own work: taking the lock, spawning, and draining the output.
 ///
@@ -134,48 +78,6 @@ pub enum FixtureOutcome {
 pub fn run_fixture_command(command: Command) -> Result<FixtureOutcome, FixtureCommandError> {
     let deadline = command_deadline(fixture_command_timeout(), remaining_fixture_budget());
     run_fixture_command_within(command, deadline)
-}
-
-/// Wraps `command` in the POSIX supervisor with the production margin.
-#[cfg(unix)]
-fn supervise(
-    command: &Command,
-    deadline: Duration,
-    margin: Duration,
-    status: &Utf8Path,
-) -> Command {
-    let mut wrapped = Command::new("sh");
-    wrapped
-        .arg("-c")
-        .arg(SUPERVISOR_SCRIPT)
-        .arg("sh")
-        .arg(whole_seconds(deadline.saturating_add(margin)))
-        .arg(status)
-        .arg(command.get_program())
-        .args(command.get_args());
-    for (key, variable) in command.get_envs() {
-        match variable {
-            Some(setting) => {
-                wrapped.env(key, setting);
-            }
-            None => {
-                wrapped.env_remove(key);
-            }
-        }
-    }
-    if let Some(directory) = command.get_current_dir() {
-        wrapped.current_dir(directory);
-    }
-    wrapped
-}
-
-/// Rounds `deadline` up to whole seconds, which POSIX `sleep` must support.
-#[cfg(unix)]
-fn whole_seconds(deadline: Duration) -> String {
-    let rounded = deadline
-        .as_secs()
-        .saturating_add(u64::from(deadline.subsec_nanos() > 0));
-    rounded.to_string()
 }
 
 /// The deadline one command is given, given its configured ceiling and the
@@ -291,27 +193,22 @@ pub(super) fn run_locked(
 ) -> Result<FixtureOutcome, String> {
     #[cfg(unix)]
     let outcome = {
-        let status = lock.path().with_file_name(STATUS_FILE_NAME);
-        let supervised = supervise(&command, deadline, SUPERVISOR_MARGIN, &status);
-        let result = run_within_deadline(supervised, deadline);
-        clear_status(&status);
-        result
+        let status = command_supervisor::status_path(lock.path());
+        let supervised = command_supervisor::supervise(&command, deadline, &status);
+        let started = Instant::now();
+        // The supervisor ends the command at its deadline; this outer bound only
+        // guards a supervisor that hangs.
+        let result = run_within_deadline(
+            supervised,
+            deadline.saturating_add(command_supervisor::MARGIN),
+        );
+        command_supervisor::outcome(result, &status, deadline, started.elapsed())
     };
     #[cfg(not(unix))]
-    let outcome = run_within_deadline(command, deadline);
-    Ok(match outcome {
-        Ok(output) => FixtureOutcome::Completed(output),
-        Err(CommandFailure::Timeout {
-            deadline: overran,
-            elapsed,
-            output,
-        }) => FixtureOutcome::TimedOut {
-            deadline: overran,
-            elapsed,
-            output,
-        },
-        Err(failure @ CommandFailure::Spawn(_)) => return Err(failure.to_string()),
-    })
+    let outcome = run_within_deadline(command, deadline)
+        .map(FixtureOutcome::Completed)
+        .map_err(|failure| failure.to_string());
+    outcome
 }
 
 /// Returns the deadline a fixture command is given.
