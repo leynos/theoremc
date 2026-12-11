@@ -40,7 +40,7 @@ const CLIPPY_CONFIG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/c
 /// The ADR that records the baseline and its retrieval.
 const BASELINE_ADR: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/docs/adrs/adr-0014-netsuke-lint-baseline-alignment.md"
+    "/docs/adrs/adr-0018-netsuke-lint-baseline-alignment.md"
 ));
 
 #[test]

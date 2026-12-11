@@ -160,7 +160,7 @@ decision. They are historical context only and do not name a current record.
 - [ADR-0005: Rust build standard](adr-0005-adopt-the-rust-build-standard-for-development-builds.md)
 - [ADR-0010: reusable-library MSRV for serde-saphyr
   2.0](adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md)
-- [ADR-0014: Netsuke lint baseline
-  alignment](adr-0014-netsuke-lint-baseline-alignment.md)
+- [ADR-0018: Netsuke lint baseline
+  alignment](adr-0018-netsuke-lint-baseline-alignment.md)
 - [Developer's guide](../developers-guide.md)
 - [Theoremc design](../theoremc-design.md)

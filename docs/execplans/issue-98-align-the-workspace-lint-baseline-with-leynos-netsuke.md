@@ -133,7 +133,7 @@ Acceptance:
   asserts the baseline rule set, `unsafe_code = "forbid"`, parsed `check-cfg`
   elements, workspace inheritance for every package, and the seven `std::env`
   disallowed methods with reasons.
-- `docs/adrs/adr-0014-netsuke-lint-baseline-alignment.md` records the
+- `docs/adrs/adr-0018-netsuke-lint-baseline-alignment.md` records the
   decision; ADR-0013's "remains separate work" sentence now points at it.
 - The developers' guide and design document describe the current policy.
 
@@ -161,7 +161,7 @@ Acceptance commands: the full gate list above.
 - 2026-11-23: Milestone 3 partly done. Divergence comments added to
   `Cargo.toml` and `clippy.toml`; `toml = "1.1"` dev-dependency added;
   `tests/lint_policy_contract.rs` and its baseline fixture module written;
-  ADR-0014 written; ADR-0013's superseded sentence and `docs/contents.md`
+  ADR-0018 written; ADR-0013's superseded sentence and `docs/contents.md`
   updated; developers' guide and design document corrected.
 - Lesson: `make check-fmt` runs `mdtablefix` over tracked Markdown, and
   `make fmt` regenerates `typos.toml`. Run both before committing documentation.

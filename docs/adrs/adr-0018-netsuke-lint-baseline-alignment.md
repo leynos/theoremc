@@ -1,4 +1,4 @@
-# Architectural decision record (ADR) 0014: Netsuke lint baseline alignment
+# Architectural decision record (ADR) 0018: Netsuke lint baseline alignment
 
 ## Status
 

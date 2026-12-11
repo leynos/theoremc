@@ -132,8 +132,8 @@
   - Decision record for the provider traits and descriptor capabilities,
     bookend capture, protected-input binding and request validation, the two
     Verus kernels, and the approved roadmap 4.4.2 supersessions.
-- [Architectural decision record (ADR) 0014: Netsuke lint baseline
-  alignment](adrs/adr-0014-netsuke-lint-baseline-alignment.md)
+- [Architectural decision record (ADR) 0018: Netsuke lint baseline
+  alignment](adrs/adr-0018-netsuke-lint-baseline-alignment.md)
   - Decision record for treating the `leynos/netsuke` tables as a minimum,
     recording each divergence, and scoping the generated Kani gate to an
     `allow`.
