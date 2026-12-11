@@ -21,7 +21,8 @@ use super::CommandFailure;
 pub(super) const MAX_RETAINED_BYTES: usize = 4 * 1024 * 1024;
 
 /// Marks where retained output was cut off.
-const TRUNCATION_NOTE: &str = "\n[output truncated: the stream exceeded the retained limit]\n";
+pub(super) const TRUNCATION_NOTE: &str =
+    "\n[output truncated: the stream exceeded the retained limit]\n";
 
 /// How long the output readers may take to finish after the child is gone.
 ///

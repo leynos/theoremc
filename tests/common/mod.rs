@@ -5,6 +5,7 @@ use the_newtype::Newtype;
 mod bounded_command;
 mod build_log;
 mod build_support_fixture;
+mod child_record;
 mod command_reader;
 mod fixture_command;
 mod fixture_crate;

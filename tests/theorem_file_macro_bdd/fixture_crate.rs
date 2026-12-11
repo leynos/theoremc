@@ -104,13 +104,35 @@ pub(crate) const FIXTURE_LIB_RS: &str = concat!(
 );
 
 pub(crate) fn run_valid_fixture_build(spec: &TheoremFixtureSpec<'_>) -> Result<(), String> {
-    run_fixture_build(FIXTURE_LIB_RS, spec)
+    run_fixture_build(FIXTURE_LIB_RS, spec).map_err(|error| error.to_string())
 }
 
-pub(crate) fn run_fixture_build(lib_rs: &str, spec: &TheoremFixtureSpec<'_>) -> Result<(), String> {
-    let fixture = FixtureCrate::new(lib_rs)?;
-    fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_build().map_err(|error| error.to_string())
+pub(crate) fn run_fixture_build(
+    lib_rs: &str,
+    spec: &TheoremFixtureSpec<'_>,
+) -> Result<(), CargoRunFailure> {
+    let fixture = FixtureCrate::new(lib_rs).map_err(CargoRunFailure::NotRun)?;
+    fixture
+        .write(Utf8Path::new(spec.path), spec.content)
+        .map_err(CargoRunFailure::NotRun)?;
+    fixture.cargo_build()
+}
+
+/// Returns the message of a build that finished with a non-zero status.
+///
+/// A timeout is not evidence of the diagnostic under test: the command was
+/// killed mid-flight, and its partial output can contain the expected text for
+/// an unrelated reason. A caller asserting a compile failure therefore accepts
+/// only [`CargoRunFailure::Failed`].
+///
+/// # Errors
+///
+/// Returns a message naming the actual failure for every other variant.
+pub(crate) fn completed_build_failure(failure: CargoRunFailure) -> Result<String, String> {
+    match failure {
+        CargoRunFailure::Failed(message) => Ok(message),
+        other => Err(format!("expected a completed failing build, got {other:?}")),
+    }
 }
 
 /// Builds the fixture crate and runs `cargo kani` over every generated harness.

@@ -117,9 +117,10 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
   already breaks the build. Tests do not run `cargo clean` concurrently.
 - Risk: the deadline is too short on a contended host, turning a slow build into
   a false failure. Severity: medium. Likelihood: medium. Mitigation: the
-  default is 600 s, matching the nextest group's own allowance, with a
-  documented override through `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS`; the
-  contract test asserts the group allowance exceeds the deadline.
+  default is 540 s with a documented override through
+  `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS`, a 1140 s per-test budget clamps each
+  test's commands, and the group's 7200 s allowance sits above both; the
+  contract test asserts both relations.
 - Risk: adding `rustix` with the `process` feature pulls `linux-raw-sys/prctl`
   into test-only builds. Severity: low. Likelihood: low. Mitigation: it is
   Unix-gated and dev-only in effect; the dependency policy gate (`cargo deny`)
@@ -325,6 +326,18 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       `main` in a branch-touched file maps to an intended branch change (the
       removed in-process mutex, the removed build-support copy, and the moved
       Kani steps).
+- [x] (2026-12-11T09:10Z) Both hosted assessments returned **incomplete** on
+      `8d8cde1`. Three code findings were valid and are fixed: a child left by a
+      killed owner is now recorded by process id and start time and reaped by
+      the next fixture command (with a regression test that simulates the
+      killed owner); negative-build assertions accept only a completed non-zero
+      build, never a timeout whose partial log contains the expected
+      diagnostic (unit-tested); and a truncated build log is rejected before a
+      reuse assertion reads it (unit-tested). The remaining items were evidence
+      gaps and plan reconciliation: the warm macro-suite observation and the
+      hosted runs are recorded, the plan's Milestone 1 now carries a revision
+      note for the 540-second default, budget and unlocked probe, and the
+      retrospective is written.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
@@ -471,7 +484,30 @@ lines rather than a process-count check.
 
 ### Retrospective
 
-To be completed with the final gate results.
+The failure was a serialization primitive at the wrong scope: a `static Mutex`
+inside a test binary that nextest runs once per test. Moving the guarantee to a
+lock file held for each command's lifetime fixed it for nextest and for
+`cargo test`, which the group alone would not have covered. The second lesson
+was that a per-command bound is not a per-test bound: the group's allowance is
+per test, and a test running three builds could be killed by nextest with its
+own diagnostic lost, so commands now share a thread-scoped budget clamped below
+the group allowance.
+
+Two rounds of integration mattered as much as the implementation. The branch
+was 29 commits behind `main`, whose history already held a production command
+runner, a 7200-second group allowance, a richer Kani policy and the ADR numbers
+this branch had claimed; the replay kept both sides' intent and renumbered this
+record to ADR-0020. The hosted review then found the two CodeScene issues and
+the assessment found the cancellation gap and the string-only negative-build
+assertions. Recording the child's pid and start time and reaping a survivor on
+the next command closed the cancellation gap without `unsafe`, and preserving
+the failure variant closed the assertion gap.
+
+The environment shaped the evidence: the host's shared compiler admission pool
+was saturated for most of the session, so cold builds repeatedly exceeded the
+default deadline, and the recorded local timings are upper bounds rather than
+typical figures. The hosted CI and `Proofs` runs are the strongest evidence
+that the behaviour holds on an uncontended runner.
 
 ## Conformance basis
 
@@ -536,6 +572,12 @@ the timeout test running in two separate processes.
 ## Milestones
 
 ### Milestone 1 EP-M1: cross-process lock and bounded runner
+
+> Revision note (2026-12-11): the implementation shipped with a 540-second
+> default (not 600), an unlocked bounded Kani probe (the lock made a busy
+> fixture build look like missing Kani), a 1140-second per-test budget, and a
+> 7200-second group allowance inherited from `main`. The steps below record the
+> original plan; the Decision log records each change.
 
 End state: a fixture `cargo` or `cargo kani` command cannot start until it
 holds the shared lock, and cannot outlive its deadline.

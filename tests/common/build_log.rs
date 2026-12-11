@@ -3,6 +3,7 @@
 use theoremc_core::schema::StrNewtype;
 
 use super::ExpectedFragment;
+use super::command_reader::TRUNCATION_NOTE;
 
 /// Combined stdout and stderr emitted by a fixture `cargo build` run.
 pub struct BuildLog(pub(super) String);
@@ -37,6 +38,25 @@ impl BuildLog {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Returns an error when the retained log was truncated.
+    ///
+    /// A truncated log can omit a later `Compiling` line, so a reuse assertion
+    /// over it would pass without proving that nothing else was built.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason the log cannot prove reuse when the reader cut it off.
+    pub fn require_complete(&self) -> Result<(), String> {
+        if self.0.contains(TRUNCATION_NOTE) {
+            Err(format!(
+                "the build log was truncated, so it cannot prove reuse:\n{}",
+                self.0
+            ))
+        } else {
+            Ok(())
+        }
     }
 
     /// Returns the packages Cargo reported as `Compiling` in a `-vv` log.
@@ -99,3 +119,7 @@ pub fn toml_section(document: &str, section_name: &str) -> Option<String> {
 
     in_section.then(|| format!("{}\n", body_lines.join("\n")))
 }
+
+#[cfg(test)]
+#[path = "build_log_tests.rs"]
+mod tests;

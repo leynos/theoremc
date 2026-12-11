@@ -695,7 +695,12 @@ suite.
   and the elapsed wait; a command timeout fails the test with the command and
   the output it produced. On Unix the child runs in its own process group and a
   timeout kills the group before reaping the child; on other hosts only the
-  direct child is killed.
+  direct child is killed. The child's process id and start time are recorded
+  beside the lock, so a run killed before its destructors execute leaves a
+  survivor that the next fixture command reaps before starting its own; the
+  start time is checked first, so a reused process id cannot redirect the kill.
+  A negative-build assertion accepts only a completed non-zero build, never a
+  timeout whose partial output happens to contain the expected diagnostic.
 - The fixture deadline is `DEFAULT_FIXTURE_COMMAND_TIMEOUT` (540 seconds).
   Override it for a slower host without editing code:
 

@@ -16,7 +16,8 @@ mod kani_steps;
 mod referenced_type_fixtures;
 
 use fixture_crate::{
-    FIXTURE_LIB_RS, TheoremFixtureSpec, run_fixture_build, run_valid_fixture_build,
+    FIXTURE_LIB_RS, TheoremFixtureSpec, completed_build_failure, run_fixture_build,
+    run_valid_fixture_build,
 };
 use referenced_type_fixtures::{
     EMPTY_TYPES_LIB_RS, ExpectedBuildFailure, MISSING_FORALL_TYPE_THEOREM,
@@ -166,6 +167,7 @@ fn then_the_fixture_crate_builds_referenced_type_probes_without_a_kani_dependenc
             content: REFERENCED_TYPES_THEOREM,
         },
     )
+    .map_err(|error| error.to_string())
 }
 
 #[given("a fixture crate with a missing Forall type")]
@@ -219,7 +221,7 @@ fn assert_fixture_build_fails_with(
 }
 
 fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> Result<(), String> {
-    let build_error = run_fixture_build(
+    let failure = run_fixture_build(
         expected.lib_rs,
         &TheoremFixtureSpec {
             path: expected.theorem_path,
@@ -228,6 +230,7 @@ fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> R
     )
     .err()
     .ok_or_else(|| expected.unexpected_success_msg.to_owned())?;
+    let build_error = completed_build_failure(failure)?;
     for fragment in expected.expected_fragments {
         if !build_error.contains(fragment) {
             return Err(format!(

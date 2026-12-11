@@ -163,6 +163,7 @@ fn require_only_own_package(
     own: &str,
     other: &str,
 ) -> Result<(), String> {
+    log.require_complete()?;
     let compiled = log.compiled_packages();
     if compiled.is_empty() {
         return Err(format!(

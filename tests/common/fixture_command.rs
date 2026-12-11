@@ -11,7 +11,8 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::bounded_command::{CommandFailure, CommandOutput, run_within_deadline};
+use super::bounded_command::{CommandFailure, CommandOutput, run_within_deadline_recorded};
+use super::child_record;
 use super::fixture_lock::FixtureLock;
 
 /// The environment variable that overrides the fixture command deadline.
@@ -178,23 +179,41 @@ impl std::fmt::Display for FixtureCommandError {
 /// Returns an error when the command cannot be started or when waiting for it
 /// fails. An overrun is reported as [`FixtureOutcome::TimedOut`].
 pub(super) fn run_locked(
-    _lock: &FixtureLock,
+    lock: &FixtureLock,
     command: Command,
     deadline: Duration,
 ) -> Result<FixtureOutcome, String> {
-    Ok(match run_within_deadline(command, deadline) {
-        Ok(output) => FixtureOutcome::Completed(output),
+    let record = child_record::record_path(lock.path());
+    // The lock is held, so a record left by a killed owner names a child that
+    // would otherwise run beside this one. Reap it before starting.
+    child_record::reap_stale(&record)?;
+    let outcome =
+        run_within_deadline_recorded(command, deadline, |pid| child_record::record(&record, pid));
+    let cleared = child_record::clear(&record);
+    match outcome {
+        Ok(output) => {
+            cleared?;
+            Ok(FixtureOutcome::Completed(output))
+        }
         Err(CommandFailure::Timeout {
             deadline: overran,
             elapsed,
             output,
-        }) => FixtureOutcome::TimedOut {
-            deadline: overran,
-            elapsed,
-            output,
-        },
-        Err(failure @ CommandFailure::Spawn(_)) => return Err(failure.to_string()),
-    })
+        }) => {
+            cleared?;
+            Ok(FixtureOutcome::TimedOut {
+                deadline: overran,
+                elapsed,
+                output,
+            })
+        }
+        Err(failure @ CommandFailure::Spawn(_)) => {
+            if let Err(reason) = cleared {
+                return Err(format!("{failure}; {reason}"));
+            }
+            Err(failure.to_string())
+        }
+    }
 }
 
 /// Returns the deadline a fixture command is given.

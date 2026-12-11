@@ -6,7 +6,7 @@
 
 use camino::Utf8Path;
 
-use super::fixture_cargo_toml_for;
+use super::{CargoRunFailure, completed_build_failure, fixture_cargo_toml_for};
 
 #[test]
 fn the_manifest_is_its_own_workspace_root() {
@@ -60,4 +60,38 @@ fn the_manifest_escapes_quotes_in_the_checkout_path() {
         manifest.contains("path = \"/home/user/project's/\\\"theoremc\\\"\""),
         "a quote in the checkout path must be escaped for TOML; got:\n{manifest}",
     );
+}
+
+/// A timed-out build is not evidence of a compile diagnostic.
+///
+/// The timeout carries whatever the command printed first. If that partial log
+/// happens to contain the expected fragment, a string-only assertion would
+/// accept a killed build as the failure under test.
+#[test]
+fn a_timed_out_build_is_not_a_completed_failure() {
+    let timeout = CargoRunFailure::TimedOut(
+        "cargo build did not finish; it printed:\n         error[E0412]: cannot find type `MissingAccount` in the crate root"
+            .to_owned(),
+    );
+
+    let result = completed_build_failure(timeout);
+
+    assert!(
+        result.is_err(),
+        "a timeout must not satisfy a compile-failure assertion, got {result:?}",
+    );
+}
+
+/// A completed, non-zero build carries the message the assertions search.
+#[test]
+fn a_completed_failure_carries_its_message() -> Result<(), String> {
+    let failure = CargoRunFailure::Failed("error[E0412]: cannot find type".to_owned());
+
+    let message = completed_build_failure(failure)?;
+
+    if message.contains("E0412") {
+        Ok(())
+    } else {
+        Err(format!("the message must be preserved, got: {message}"))
+    }
 }

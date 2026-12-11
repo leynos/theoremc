@@ -109,8 +109,26 @@ impl std::fmt::Display for CommandFailure {
 /// [`CommandFailure::Timeout`] when it outlives `deadline`. A timeout carries
 /// whatever the command printed before it was killed.
 pub fn run_within_deadline(
+    command: Command,
+    deadline: Duration,
+) -> Result<CommandOutput, CommandFailure> {
+    run_within_deadline_recorded(command, deadline, |_pid| Ok(()))
+}
+
+/// Runs `command`, reporting the spawned process id to `on_spawn`.
+///
+/// The fixture harness uses the id to record its child, so a later run can reap
+/// one left behind when this process is killed before its destructors run.
+///
+/// # Errors
+///
+/// Returns [`CommandFailure::Spawn`] when the process cannot be started or
+/// `on_spawn` rejects the id, and [`CommandFailure::Timeout`] when the command
+/// outlives `deadline`.
+pub fn run_within_deadline_recorded(
     mut command: Command,
     deadline: Duration,
+    on_spawn: impl FnOnce(u32) -> Result<(), String>,
 ) -> Result<CommandOutput, CommandFailure> {
     place_in_own_process_group(&mut command);
     let started = Instant::now();
@@ -119,6 +137,10 @@ pub fn run_within_deadline(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(CommandFailure::Spawn)?;
+    if let Err(reason) = on_spawn(child.id()) {
+        kill_process_group(&mut child);
+        return Err(CommandFailure::Spawn(io::Error::other(reason)));
+    }
     let readers = match Readers::start(&mut child) {
         Ok(readers) => readers,
         Err(failure) => {

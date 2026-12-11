@@ -162,3 +162,82 @@ fn a_timed_out_command_is_reported_as_a_timeout_not_an_error() -> Result<(), Str
         )),
     }
 }
+
+/// A child left behind by a killed owner is reaped before the next command.
+///
+/// A signal that kills the test skips its destructors, so its `cargo` child
+/// survives in its own process group while the lock is released. The recorded
+/// process id must let the next command, which holds the lock, remove that
+/// survivor before it starts work of its own.
+#[cfg(unix)]
+#[test]
+fn a_fixture_command_reaps_a_child_left_by_a_killed_owner() -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+
+    let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let directory = camino::Utf8Path::from_path(temp.path())
+        .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?;
+    let lock = FixtureLock::acquire_in(directory, Duration::from_secs(5))?;
+    let record = super::super::child_record::record_path(lock.path());
+
+    // Simulate a killed owner: the child leads its own process group, the
+    // record names it, and the lock is released while the child still runs.
+    let mut stale_command = Command::new("sh");
+    stale_command.args(["-c", "exec sleep 30"]).process_group(0);
+    let stale = stale_command.spawn().map_err(|error| error.to_string())?;
+    let stale_pid = stale.id();
+    super::super::child_record::record(&record, stale_pid)?;
+    drop(stale);
+    drop(lock);
+
+    let replacement_lock = FixtureLock::acquire_in(directory, Duration::from_secs(5))?;
+    let mut replacement = Command::new("sh");
+    replacement.args(["-c", "exit 0"]);
+    let outcome = run_locked(&replacement_lock, replacement, Duration::from_secs(5))?;
+    let FixtureOutcome::Completed(output) = outcome else {
+        return Err("the replacement command must complete".to_owned());
+    };
+    if !output.is_success() {
+        return Err(format!(
+            "the replacement command must succeed, got {}",
+            output.status
+        ));
+    }
+
+    if process_is_alive(stale_pid) {
+        return Err(format!(
+            "the stale fixture child {stale_pid} must have been reaped before the next command ran"
+        ));
+    }
+    Ok(())
+}
+
+/// Returns whether `pid` names a live, non-zombie process.
+///
+/// A killed orphan is reaped by whatever inherits it, which can be a PID 1 that
+/// never calls `wait`; such a process has stopped, so it counts as gone.
+#[cfg(unix)]
+fn process_is_alive(pid: u32) -> bool {
+    let started = std::time::Instant::now();
+    while started.elapsed() < Duration::from_secs(5) {
+        let exists = Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        let zombie = Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .output()
+            .is_ok_and(|output| {
+                String::from_utf8_lossy(&output.stdout)
+                    .trim()
+                    .starts_with('Z')
+            });
+        if !exists || zombie {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    true
+}

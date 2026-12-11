@@ -189,9 +189,19 @@ terminates a hang, it does not decide whether slow work is allowed to finish.
 Because a fixture command leads its own process group, a signal the test runner
 sends to the *test's* process group does not reach it. If nextest cancels a
 test — on its own timeout, or when the run is interrupted — the fixture command
-and the compiler work under it can outlive the test process until that work
-finishes on its own. The child's own deadline cannot close the gap, because the
-code that enforces it is in the dead parent.
+and the compiler work under it can outlive the test process. The child's own
+deadline cannot close that gap, because the code that enforces it died with the
+test.
+
+The harness therefore records the child's process id and start time beside the
+lock, and the next fixture command — which already holds the lock — kills a
+recorded child that is still alive before it starts its own. The kill is safe:
+a process id can be reused, but not with the same start time, and only a child
+that leads its own process group is killed, which is the group the runner
+created. The survivor's lifetime is therefore bounded by the next fixture
+command, and the one-command-at-a-time guarantee holds again from that point.
+It is not restored at the instant of cancellation; only a parent-side death
+signal could do that, and none is available without `unsafe`.
 
 The alternatives are worse within this repository's constraints. Making the
 child die with its parent on Linux needs `PR_SET_PDEATHSIG`, set from a
