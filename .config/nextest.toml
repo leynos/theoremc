@@ -45,6 +45,7 @@ max-threads = 1
 # Every test that does compiler work inside its body: the fixture-crate suites,
 # the macros crate's trybuild suite, the rustc compile-fail unit test, and the
 # two-package workspace the lint stages are proved against.
+#
 # Measured on a cold, contended local run (31 October): fixture suites took up
 # to 290 s and the trybuild suite 417 s, both against the 300 s default. On
 # 23 November, the healthy shared compiler queue delayed a nested fixture build
@@ -58,6 +59,13 @@ max-threads = 1
 # begun compiling the first fixture. Give this serial group 120 warning periods
 # (7200 s), retaining a finite bound while allowing time for shared admission
 # and the complete fixture suite.
+#
+# The fixture harness holds two bounds of its own below this allowance: the
+# exported command deadline (`test_helpers::DEFAULT_FIXTURE_COMMAND_TIMEOUT`,
+# 540 s) and the per-test fixture budget (`TEST_FIXTURE_BUDGET`, 1140 s). Both
+# must stay below it so the fixture code reports an overrun with the command
+# and its output before nextest terminates the test.
+# `tests/nextest_config_contract.rs` holds the relation.
 filter = 'binary(=build_discovery_bdd) | binary(=build_suite_bdd) | binary(=compile_fail) | binary(=feature_gate) | binary(=fixture_cache_contract) | binary(=theorem_file_macro_bdd) | binary(=lint_workspace_execution) | binary_id(=theoremc-macros::expand) | (package(=theoremc) & test(/^arg_lowering::compile_fail_tests::/))'
 test-group = "nested-cargo-builds"
 slow-timeout = { period = "60s", terminate-after = 120 }

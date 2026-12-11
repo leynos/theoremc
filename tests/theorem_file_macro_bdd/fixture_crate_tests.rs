@@ -1,0 +1,97 @@
+//! Tests for the manifest a theorem-file macro fixture uses.
+//!
+//! The manifest is what makes the fixture reuse a warm target: it has to be its
+//! own workspace root, and it has to name the checkout's build-support crate by a
+//! path that does not change between fixtures.
+
+use camino::Utf8Path;
+
+use super::{CargoRunFailure, completed_build_failure, fixture_cargo_toml_for};
+
+#[test]
+fn the_manifest_is_its_own_workspace_root() {
+    let manifest = fixture_cargo_toml_for(Utf8Path::new("/checkout"));
+
+    assert!(
+        manifest.contains("\n[workspace]\n"),
+        "a fixture inside the repository must not join the repository workspace; got:\n{manifest}",
+    );
+}
+
+#[test]
+fn the_manifest_names_the_checkout_build_support_by_path() {
+    let manifest = fixture_cargo_toml_for(Utf8Path::new("/checkout"));
+
+    assert!(
+        manifest.contains("path = \"/checkout/crates/theoremc-build-support\""),
+        "the build-support dependency must point at the checkout; got:\n{manifest}",
+    );
+}
+
+#[test]
+fn the_manifest_names_the_checkout_root_by_path() {
+    let manifest = fixture_cargo_toml_for(Utf8Path::new("/checkout"));
+
+    assert!(
+        manifest.contains("theoremc = { path = \"/checkout\", features = [\"test-support\"] }"),
+        "the theorem crate must come from the checkout; got:\n{manifest}",
+    );
+}
+
+#[test]
+fn the_manifest_normalizes_windows_path_separators() {
+    let manifest = fixture_cargo_toml_for(Utf8Path::new(r"C:\Users\user\projects\theoremc"));
+
+    assert!(
+        !manifest.contains('\\'),
+        "a manifest must not carry backslashes; got:\n{manifest}",
+    );
+    assert!(
+        manifest.contains("path = \"C:/Users/user/projects/theoremc\""),
+        "the path must be normalized to forward slashes; got:\n{manifest}",
+    );
+}
+
+#[test]
+fn the_manifest_escapes_quotes_in_the_checkout_path() {
+    let manifest = fixture_cargo_toml_for(Utf8Path::new("/home/user/project's/\"theoremc\""));
+
+    assert!(
+        manifest.contains("path = \"/home/user/project's/\\\"theoremc\\\"\""),
+        "a quote in the checkout path must be escaped for TOML; got:\n{manifest}",
+    );
+}
+
+/// A timed-out build is not evidence of a compile diagnostic.
+///
+/// The timeout carries whatever the command printed first. If that partial log
+/// happens to contain the expected fragment, a string-only assertion would
+/// accept a killed build as the failure under test.
+#[test]
+fn a_timed_out_build_is_not_a_completed_failure() {
+    let timeout = CargoRunFailure::TimedOut(
+        "cargo build did not finish; it printed:\n         error[E0412]: cannot find type `MissingAccount` in the crate root"
+            .to_owned(),
+    );
+
+    let result = completed_build_failure(timeout);
+
+    assert!(
+        result.is_err(),
+        "a timeout must not satisfy a compile-failure assertion, got {result:?}",
+    );
+}
+
+/// A completed, non-zero build carries the message the assertions search.
+#[test]
+fn a_completed_failure_carries_its_message() -> Result<(), String> {
+    let failure = CargoRunFailure::Failed("error[E0412]: cannot find type".to_owned());
+
+    let message = completed_build_failure(failure)?;
+
+    if message.contains("E0412") {
+        Ok(())
+    } else {
+        Err(format!("the message must be preserved, got: {message}"))
+    }
+}
