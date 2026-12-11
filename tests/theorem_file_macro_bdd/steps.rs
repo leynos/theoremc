@@ -7,6 +7,7 @@
 use rstest_bdd_macros::{given, then};
 use theoremc::mangle::mangle_theorem_harness;
 
+use super::cargo_runner;
 use super::cargo_runner::KaniOutcome;
 use super::fixture_crate::{
     ConsumerCfgRegistration, FIXTURE_LIB_RS, TheoremFixtureSpec,
