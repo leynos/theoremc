@@ -1,17 +1,19 @@
 //! Unit tests for the fixture Cargo runner.
 //!
-//! They cover the Kani probe-and-run policy and the child build's flag
-//! composition, both of which decide whether a scenario runs or skips.
+//! They cover the Kani probe-and-run policy, the child build's flag
+//! composition, and the build-directory policy of each subcommand, all of
+//! which decide whether a scenario runs or skips.
 
 use std::cell::Cell;
 use std::env::VarError;
 use std::ffi::{OsStr, OsString};
 
+use camino::Utf8PathBuf;
 use rstest::rstest;
 
 use super::{
-    KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from,
-    reject_unfilterable_flags, run_kani_check,
+    CargoSubcommand, KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from,
+    prepared_command, reject_unfilterable_flags, run_kani_check,
 };
 
 /// The loader failure observed when Kani's toolchain cannot start.
@@ -305,5 +307,75 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
         reject_unfilterable_flags(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
         Ok(()),
         "flags without --force-warn must be accepted"
+    );
+}
+
+/// An absolute fixture root inside the platform's temporary directory.
+///
+/// The runner rejects a target that is not absolute, and a literal `/fixture`
+/// is not absolute on Windows because it has no drive prefix. Deriving the
+/// root from the platform's temporary directory keeps these cases portable.
+fn fixture_root() -> Utf8PathBuf {
+    let root = std::env::temp_dir();
+    Utf8PathBuf::from_path_buf(root).expect("the temporary directory path is valid UTF-8")
+}
+
+/// What a prepared command records for one environment variable.
+///
+/// `std::process::Command` distinguishes three cases and the tests must too:
+/// leaving a variable untouched lets the parent's value leak into the child,
+/// which is exactly what the fixture exists to prevent.
+#[derive(Debug, PartialEq, Eq)]
+enum EnvState {
+    /// The command neither sets nor removes the variable.
+    Untouched,
+    /// The command removes the variable from the child environment.
+    Removed,
+    /// The variable is exported with this value.
+    Exported(String),
+}
+
+fn environment(command: &std::process::Command, name: &str) -> EnvState {
+    let Some((_, recorded)) = command.get_envs().find(|(key, _)| *key == OsStr::new(name)) else {
+        return EnvState::Untouched;
+    };
+    recorded.map_or(EnvState::Removed, |exported| {
+        EnvState::Exported(exported.to_string_lossy().into_owned())
+    })
+}
+
+/// The build-directory policy a subcommand must select.
+#[derive(Debug, Clone, Copy)]
+enum BuildDirExpectation {
+    /// Pin the build directory to the target the caller supplied.
+    PinnedToTarget,
+    /// Remove the variable so the subcommand owns its build directory.
+    Removed,
+}
+
+/// A plain build pins the build directory; the Kani subcommands never do.
+#[rstest]
+#[case::build(CargoSubcommand::Build, BuildDirExpectation::PinnedToTarget)]
+#[case::kani_list(CargoSubcommand::KaniList, BuildDirExpectation::Removed)]
+#[case::kani(CargoSubcommand::Kani, BuildDirExpectation::Removed)]
+fn prepared_commands_pin_the_build_directory_only_for_a_plain_build(
+    #[case] subcommand: CargoSubcommand,
+    #[case] expectation: BuildDirExpectation,
+) {
+    let manifest = fixture_root();
+    let target = manifest.join("target");
+
+    let command = prepared_command(subcommand, &manifest, &target)
+        .expect("an absolute fixture target is accepted");
+
+    let expected = match expectation {
+        BuildDirExpectation::PinnedToTarget => EnvState::Exported(target.to_string()),
+        BuildDirExpectation::Removed => EnvState::Removed,
+    };
+    assert_eq!(
+        environment(&command, "CARGO_BUILD_BUILD_DIR"),
+        expected,
+        "{} must choose the right build-directory policy",
+        subcommand.label(),
     );
 }

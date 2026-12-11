@@ -93,6 +93,38 @@ fn rejects_a_manifest_without_workspace_lints() {
     );
 }
 
+/// A non-`NotFound` inspection failure names the fixture and resolved path.
+///
+/// A relative path alone cannot say which fixture failed; a file used as a
+/// directory gives a deterministic `NotADirectory` error on every platform that
+/// the integration suite runs on.
+#[test]
+fn a_failed_inspection_names_the_fixture_and_the_resolved_path() {
+    let manifest = "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    let fixture = FixtureCrate::new(manifest, "//! fixture\n").expect("create the fixture");
+    fixture
+        .write(Utf8Path::new("blocker"), "not a directory")
+        .expect("write the blocking file");
+
+    let error = fixture
+        .path_exists(Utf8Path::new("blocker/child"))
+        .expect_err("a file used as a directory must fail inspection");
+
+    assert!(
+        error.contains("blocker/child"),
+        "the error must name the inspected path: {error}",
+    );
+    let resolved = fixture.manifest_dir().join("blocker/child");
+    assert!(
+        error.contains(resolved.as_str()),
+        "the error must name the resolved path {resolved}: {error}",
+    );
+    assert!(
+        error.contains("fixture package"),
+        "the error must name the fixture identity: {error}",
+    );
+}
+
 /// Two fixtures share a warm target and keep their source roots apart, so
 /// dropping one must not disturb the other or the target.
 ///

@@ -11,7 +11,11 @@ use camino::Utf8Path;
 
 /// Variables that would move a build's artefacts, or put its lock, somewhere
 /// the fixture does not own.
-const INHERITED_BUILD_LOCATIONS: [&str; 1] = ["CARGO_BUILD_TARGET_DIR"];
+///
+/// `CARGO_BUILD_BUILD_DIR` is removed here and re-set only by
+/// [`hermetic_cargo_build`]: a subcommand that owns its own build directory,
+/// such as `cargo kani`, must not inherit one.
+const INHERITED_BUILD_LOCATIONS: [&str; 2] = ["CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"];
 
 /// Variables that would retarget the build's platform or its build-script
 /// output directory.
@@ -21,10 +25,10 @@ const INHERITED_BUILD_LAYOUT: [&str; 1] = ["CARGO_BUILD_TARGET"];
 /// `target_dir`, whatever the caller exports.
 ///
 /// `CARGO_TARGET_DIR` is set explicitly, so an exported or configured value
-/// cannot win, and `CARGO_BUILD_BUILD_DIR` is pinned alongside it by
-/// [`hermetic_cargo_build`]. `CARGO_BUILD_TARGET_DIR` and `CARGO_BUILD_TARGET`
-/// are removed so neither an exported target directory nor an exported
-/// `build.target` can split, share or retarget the build.
+/// cannot win. `CARGO_BUILD_TARGET_DIR`, `CARGO_BUILD_BUILD_DIR` and
+/// `CARGO_BUILD_TARGET` are removed so neither an exported target directory,
+/// build directory nor `build.target` can split, share or retarget the build;
+/// [`hermetic_cargo_build`] re-pins the build directory for a plain build.
 ///
 /// That removal covers the environment, not Cargo's configuration files: a
 /// `build.target` set in an ancestor or `CARGO_HOME` `config.toml` still applies,

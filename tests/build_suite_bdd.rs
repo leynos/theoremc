@@ -188,6 +188,36 @@ fn require_barrier_ready(builder: &FixtureCrate) -> Result<(), String> {
     )
 }
 
+/// Two nested Cargo invocations share the warm target's build-directory lock.
+///
+/// The barrier test keeps one build open while a sibling is dropped; this one
+/// starts both builds before waiting for either, so two live Cargo processes
+/// contend on the shared lock. Each fixture must still read only its own suite.
+#[test]
+fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Result<(), String> {
+    let first = fixture_with_theorem("concurrent_first")?;
+    let second = fixture_with_theorem("concurrent_second")?;
+    require_shared_target_and_lock([&first, &second])?;
+
+    // Spawn both before waiting for either: the second build then blocks on the
+    // shared build-directory lock while the first is in flight.
+    let first_build = first.spawn_cargo_build()?;
+    let second_build = second.spawn_cargo_build()?;
+    first_build.wait()?;
+    second_build.wait()?;
+
+    require_only_own_theorem(
+        &generated_suite_contents(&first)?,
+        "concurrent_first",
+        "concurrent_second",
+    )?;
+    require_only_own_theorem(
+        &generated_suite_contents(&second)?,
+        "concurrent_second",
+        "concurrent_first",
+    )
+}
+
 /// A sibling build and clean-up must not disturb another fixture's suite.
 ///
 /// This is the real-Cargo shape reported in issue #143: two nested builds share

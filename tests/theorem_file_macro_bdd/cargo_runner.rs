@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use camino::Utf8Path;
-use test_helpers::hermetic_cargo;
+use test_helpers::{hermetic_cargo, hermetic_cargo_build};
 
 #[derive(Clone, Copy)]
 pub(crate) enum CargoSubcommand {
@@ -71,7 +71,7 @@ pub(crate) fn cargo_run_output(
     subcommand: CargoSubcommand,
     _guard: &CargoGuard<'_>,
 ) -> Result<String, String> {
-    let output = hermetic_cargo(manifest_dir, target_dir)?
+    let output = prepared_command(subcommand, manifest_dir, target_dir)?
         .args(subcommand.args())
         .output()
         .map_err(|error| {
@@ -108,7 +108,7 @@ pub(crate) fn cargo_run_denying_warnings(
     let inherited = inherited_rustflags()?;
     reject_unfilterable_flags(&inherited)?;
     let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
-    let output = hermetic_cargo(manifest_dir, target_dir)
+    let output = prepared_command(subcommand, manifest_dir, target_dir)?
         .args(subcommand.args())
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", encoded)
@@ -130,6 +130,25 @@ fn compose_rustflags(standard: &str, inherited: &[String]) -> Vec<String> {
     composed.push("-D".to_owned());
     composed.push("warnings".to_owned());
     composed
+}
+
+/// Builds the child command appropriate to `subcommand`.
+///
+/// A plain `cargo build` pins the build directory so build-script output lands
+/// where the fixture expects it. The Kani subcommands own their build directory
+/// and must not inherit one: an outer `CARGO_BUILD_BUILD_DIR` makes
+/// `cargo kani` fail with a bare "No such file or directory".
+fn prepared_command(
+    subcommand: CargoSubcommand,
+    manifest_dir: &Utf8Path,
+    target_dir: &Utf8Path,
+) -> Result<Command, String> {
+    match subcommand {
+        CargoSubcommand::Build => hermetic_cargo_build(manifest_dir, target_dir),
+        CargoSubcommand::KaniList | CargoSubcommand::Kani => {
+            hermetic_cargo(manifest_dir, target_dir)
+        }
+    }
 }
 
 /// Drops inherited lint overrides that would weaken the strict build.
@@ -368,7 +387,6 @@ fn command_result(
         String::from_utf8_lossy(&output.stderr),
     ))
 }
-
 #[cfg(test)]
 #[path = "cargo_runner_tests.rs"]
 mod tests;
