@@ -280,7 +280,6 @@ fn equal_priorities_are_ordered_by_reverse_name() {
     }
 }
 
-/// Checks that a `forbid` entry survives a later weaker group, matching rustc.
 /// Checks that `rustdoc::all` is modelled, so an allowance above a denial is
 /// caught, while an individual denial above a lower-priority group survives.
 #[test]
@@ -329,6 +328,7 @@ fn a_rustdoc_all_group_is_compared_by_priority() {
     );
 }
 
+/// Checks that a `forbid` entry survives a later weaker group, matching rustc.
 #[test]
 fn forbid_is_not_weakened_by_a_later_group() {
     // rustc keeps a forbidden lint forbidden even when a weaker flag is

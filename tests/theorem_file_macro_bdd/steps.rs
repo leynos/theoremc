@@ -112,7 +112,6 @@ fn then_kani_lists_the_generated_proof_harness() -> Result<(), String> {
     clippy::disallowed_methods,
     reason = "the CI proofs workflow and `make kani` export THEOREMC_REQUIRE_KANI to the test process, so the scenario reads the host's value at this boundary"
 )]
-/// Runs the Kani probe for `check` and returns its classified outcome.
 fn kani_outcome<F>(check: &str, run: F) -> Result<KaniOutcome, String>
 where
     F: FnOnce() -> Result<String, String>,
@@ -141,7 +140,6 @@ struct KaniSkip<'a> {
     clippy::print_stderr,
     reason = "BDD skip diagnostics should remain non-fallible"
 )]
-/// Reports why a Kani scenario is skipped without failing the test.
 fn announce_kani_skip(skip: KaniSkip<'_>) {
     eprintln!(
         "{}; skipping Kani harness {} check",
