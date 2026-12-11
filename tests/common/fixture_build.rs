@@ -347,9 +347,10 @@ pub(super) fn generated_suite_contents(identity: &FixtureIdentity) -> Result<Str
     match find_suite_in_build_root(&build_dir_path, &identity.package_name) {
         Ok(Some(contents)) => Ok(contents),
         Ok(None) => {
-            let attempted = suite_candidates(&build_dir_path, &identity.package_name)
-                .map(|candidates| candidates.join(", "))
-                .unwrap_or_else(|error| format!("<candidate scan failed: {error}>"));
+            let attempted = suite_candidates(&build_dir_path, &identity.package_name).map_or_else(
+                |error| format!("<candidate scan failed: {error}>"),
+                |candidates| candidates.join(", "),
+            );
             Err(format!(
                 "no generated theorem_suite.rs was found for {}; attempted under {}: [{}]",
                 identity.describe(),
