@@ -22,8 +22,10 @@ const LINT_COMMAND: &str = "run: make lint";
 
 /// Variables that would redirect a lint stage away from the workspace.
 ///
-/// CI must not set these at workflow, job, or step level, and must not pass
-/// them to `make`, because each one narrows the scope `make lint` defines.
+/// CI must not set these at any level: each one narrows the scope.
+/// Variables that change how Make resolves its goals.
+const MAKEFLAGS_VARIABLES: [&str; 2] = ["MAKEFLAGS", "GNUMAKEFLAGS"];
+
 const COVERAGE_VARIABLES: [&str; 8] = [
     "LINT_PACKAGES",
     "LINT_TARGET_FLAGS",
@@ -65,10 +67,16 @@ impl<'a> Line<'a> {
             && self.trimmed().ends_with(':')
     }
 
-    /// Reports whether the line is a `uses:` step, as opposed to a comment that
-    /// merely names an action.
-    fn is_uses_step(self) -> bool {
-        self.entry().starts_with("uses:")
+    /// Returns the value of this line's own `run:` key, without quoting.
+    ///
+    /// YAML may quote the key or the value, so both are decoded before the
+    /// command is classified.
+    fn run_value(self) -> Option<&'a str> {
+        let (key, value) = self.entry().split_once(':')?;
+        if key.trim().trim_matches(['"', '\'']) != "run" {
+            return None;
+        }
+        Some(value.trim().trim_matches(['"', '\'']))
     }
 
     /// Reports whether a `run:` line invokes the aggregate lint target.
@@ -76,9 +84,13 @@ impl<'a> Line<'a> {
     /// The word is matched as a whole token, so `make -s lint` and
     /// `make clean lint` count while `make lint-whitaker` does not.
     fn mentions_lint(self) -> bool {
-        self.entry()
-            .strip_prefix("run:")
+        self.run_value()
             .is_some_and(|command| command.split_whitespace().any(|word| word == "lint"))
+    }
+
+    /// Reports whether this line's `run:` command is the exact aggregate.
+    fn runs_exact_aggregate(self) -> bool {
+        self.run_value() == Some("make lint")
     }
 
     /// Returns the coverage variable this line assigns, if any.
@@ -89,12 +101,13 @@ impl<'a> Line<'a> {
         let code = self.0.split('#').next().unwrap_or_default();
         COVERAGE_VARIABLES
             .into_iter()
+            .chain(MAKEFLAGS_VARIABLES)
             .find(|name| code.contains(name))
     }
 
     /// Reports whether this line is a pinned Whitaker install step.
     fn is_pinned_installer(self) -> bool {
-        if !self.is_uses_step() {
+        if !self.entry().starts_with("uses:") {
             return false;
         }
         self.0
@@ -106,19 +119,17 @@ impl<'a> Line<'a> {
 
     /// Reports whether this line opens a block-scalar `run:` value.
     fn opens_block_run(self) -> bool {
-        self.entry()
-            .strip_prefix("run:")
-            .is_some_and(|value| value.trim_start().starts_with(['|', '>']))
+        self.run_value()
+            .is_some_and(|value| value.starts_with(['|', '>']))
     }
 
     /// Reports whether this line is a bypass key for its step or job.
     fn is_bypass_key(self) -> bool {
-        let trimmed = self.entry();
-        ["if:", "continue-on-error:"].iter().any(|key| {
-            trimmed
-                .strip_prefix(key)
-                .is_some_and(|rest| rest.starts_with(' '))
-        })
+        let Some((key, _)) = self.entry().split_once(':') else {
+            return false;
+        };
+        let name = key.trim().trim_matches(['"', '\'']);
+        name == "if" || name == "continue-on-error"
     }
 }
 
@@ -158,11 +169,6 @@ impl Job<'_> {
                 body.0.len() - body.0.trim_start().len() > line.0.len() - line.0.trim_start().len()
             })
             .any(|body| body.trimmed().split_whitespace().any(|word| word == "lint"))
-    }
-
-    /// Reports whether any line invokes the aggregate lint target.
-    fn runs_lint(&self) -> bool {
-        !self.lint_steps().is_empty()
     }
 }
 
@@ -219,8 +225,8 @@ impl<'a> Workflow<'a> {
 ///
 /// # Errors
 ///
-/// Returns the first drift found in the job: an installer that is missing or
-/// later than the lint step, a bypass key, or an inexact command.
+/// Returns the first drift found in the job: a missing or late installer, a
+/// bypass key, or an inexact command.
 fn verify_lint_job(job: &Job<'_>) -> Result<(), String> {
     let lint_steps = job.lint_steps();
     let first_lint = lint_steps.first().copied().unwrap_or(usize::MAX);
@@ -240,7 +246,7 @@ fn verify_lint_job(job: &Job<'_>) -> Result<(), String> {
     let inexact = lint_steps
         .iter()
         .filter_map(|index| job.lines.get(*index))
-        .find(|line| line.entry() != LINT_COMMAND);
+        .find(|line| !line.runs_exact_aggregate());
     if let Some(line) = inexact {
         return Err(format!(
             "job `{}` must run exactly `{LINT_COMMAND}`; found `{}`",
@@ -263,7 +269,10 @@ fn verify_workflow(workflow: Workflow<'_>) -> Result<(), String> {
     if all.is_empty() {
         return Err("CI must define at least one job".to_owned());
     }
-    let linting: Vec<&Job<'_>> = all.iter().filter(|job| job.runs_lint()).collect();
+    let linting: Vec<&Job<'_>> = all
+        .iter()
+        .filter(|job| !job.lint_steps().is_empty())
+        .collect();
     if linting.is_empty() {
         return Err(format!(
             "CI must run `{LINT_COMMAND}`, the same aggregate target used locally"
@@ -303,6 +312,23 @@ fn the_protected_fixture_is_accepted() {
     if let Err(report) = verify_workflow(Workflow(PROTECTED)) {
         panic!("the protected fixture must satisfy the contract: {report}");
     }
+    let quoted = PROTECTED.replace("run: make lint", "run: \"make lint\"");
+    if let Err(report) = verify_workflow(Workflow(&quoted)) {
+        panic!("a quoted aggregate must be accepted: {report}");
+    }
+}
+
+/// Verifies that a bypass key whose value starts on the next line is rejected.
+#[test]
+fn a_next_line_bypass_is_rejected() {
+    let workflow = PROTECTED.replace(
+        "      - run: make lint",
+        "      - if:\n          false\n        run: make lint",
+    );
+    assert!(
+        verify_workflow(Workflow(&workflow)).is_err(),
+        "an `if:` with a next-line value must be rejected"
+    );
 }
 
 /// Verifies that a block-scalar aggregate step is treated as a lint step.
@@ -354,12 +380,14 @@ fn an_inexact_lint_command_is_rejected() {
     );
 }
 
-/// Verifies that a scope override anywhere in the workflow is rejected.
+/// Verifies that scope and execution-control overrides are rejected.
 #[test]
 fn a_coverage_override_is_rejected() {
-    let workflow = format!("env:\n  LINT_PACKAGES: --package theoremc\n{PROTECTED}");
-    assert!(
-        verify_workflow(Workflow(&workflow)).is_err(),
-        "a workflow-level scope override must be rejected"
-    );
+    for setting in ["LINT_PACKAGES: --package theoremc", "MAKEFLAGS: -n"] {
+        let workflow = format!("env:\n  {setting}\n{PROTECTED}");
+        assert!(
+            verify_workflow(Workflow(&workflow)).is_err(),
+            "`{setting}` must be rejected, because it narrows or disables the gate"
+        );
+    }
 }

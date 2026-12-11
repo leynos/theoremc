@@ -37,22 +37,37 @@ impl DylintConfig<'_> {
         })
     }
 
-    /// Returns the active `excluded_paths` lines with no reason above them.
+    /// Returns the active `excluded_paths` entries with no reason above them.
     ///
-    /// The configuration declares no exclusions today, so this only fires when
-    /// the policy grows an entry with no recorded reason.
+    /// Entries are the assignment itself and the quoted items inside its
+    /// array, so a quoted string elsewhere in the file is not an exclusion.
+    /// The configuration declares none today, so this only fires when the
+    /// policy grows an entry with no recorded reason.
     fn unjustified_exclusions(&self) -> Vec<String> {
-        self.0
-            .lines()
-            .enumerate()
-            .filter(|(index, line)| {
-                let trimmed = line.trim();
-                let is_entry =
-                    trimmed.starts_with("excluded_paths") || trimmed.starts_with(['"', '\'']);
-                is_entry && !self.has_reason(*index)
-            })
-            .map(|(_, line)| line.trim().to_owned())
-            .collect()
+        let mut offences = Vec::new();
+        let mut inside_array = false;
+        for (index, line) in self.0.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if inside_array && trimmed.starts_with(']') {
+                inside_array = false;
+                continue;
+            }
+            let is_header = trimmed.starts_with("excluded_paths");
+            let is_item = inside_array && trimmed.starts_with(['"', '\'']);
+            if !is_header && !is_item {
+                continue;
+            }
+            if is_header && trimmed.contains('[') && !trimmed.contains(']') {
+                inside_array = true;
+            }
+            if !self.has_reason(index) {
+                offences.push(trimmed.to_owned());
+            }
+        }
+        offences
     }
 }
 
@@ -118,6 +133,18 @@ fn an_unjustified_exclusion_is_rejected() {
             .unjustified_exclusions()
             .is_empty(),
         "an unjustified single-quoted entry must be rejected"
+    );
+    let quoted_elsewhere = concat!(
+        "[whitaker]\n",
+        "excluded = [\n",
+        "    \"crate::legacy_io\",\n",
+        "]\n",
+    );
+    assert!(
+        DylintConfig(quoted_elsewhere)
+            .unjustified_exclusions()
+            .is_empty(),
+        "a quoted string outside excluded_paths is not an exclusion"
     );
     let bare = "#\nexcluded_paths = [\"crate::legacy_io\"]\n";
     assert!(
