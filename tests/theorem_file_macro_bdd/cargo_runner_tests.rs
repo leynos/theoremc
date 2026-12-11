@@ -17,10 +17,6 @@ const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
 fn flags(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
-/// Builds the argument list a caller would pass in.
-fn flags(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| (*value).to_owned()).collect()
-}
 
 /// Builds a run closure that records whether it was invoked.
 ///
