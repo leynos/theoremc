@@ -548,13 +548,13 @@ pinned to a revision concordat QG-002 approves; that pin fixes the installer,
 while the lint suite itself follows Whitaker's rolling release. The root
 `dylint.toml` carries no exclusions, because the suite is clean over every
 package, target, and feature set. If a finding ever proves irreducible, add the
-narrowest key that works — `excluded_paths` before `excluded_crates` — and
-record the reason in a comment immediately above the entry;
+narrowest key that works — `excluded_paths`, never `excluded_crates` — and
+record the reason in a comment carrying text immediately above the entry;
 `tests/lint_ci_contract.rs` rejects an active `excluded_paths` entry with no
-such comment, and rejects `excluded_crates` outright. `no_std_fs_operations`
-cannot be suppressed in source, so a `dylint.toml` key is its only escape
-hatch. Whitaker does not replace the custom `theoremc_arch_lint` architecture
-rules, which are still planned.
+such reason, and rejects `excluded_crates` outright, so a whole-crate exemption
+has no route at all. `no_std_fs_operations` cannot be suppressed in source, so a
+`dylint.toml` key is its only escape hatch. Whitaker does not replace the
+custom `theoremc_arch_lint` architecture rules, which are still planned.
 
 `make test` is intentionally nextest-backed for test binaries, followed by a
 Cargo doctest pass for Rustdoc examples. It runs

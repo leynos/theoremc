@@ -2,14 +2,11 @@
 
 ## Status
 
-Accepted. Rustdoc, Clippy, and the Whitaker Dylint suite all run over every
-workspace package, and Clippy and Whitaker also cover every target, behind one
-sequential `make lint` aggregate that CI invokes unchanged.
+Accepted. Rustdoc, Clippy, and the Whitaker Dylint suite cover every workspace
+package, target, and feature set, behind one sequential `make lint` aggregate
+that CI invokes unchanged.
 
-The three stages do not carry identical scope. `cargo doc` rejects
-`--all-targets`, so rustdoc covers the packages and the documentation targets
-only. `--all-features` enables every feature together; it does not build each
-feature combination in turn.
+Amended by [amendment 1](#amendments): the stages do not carry identical scope.
 
 ## Date
 
@@ -138,10 +135,11 @@ the stub-executable contract test possible.
   exclusions today, which the contract test holds.
 - The Netsuke lint-table alignment tracked by issue #98 landed separately, in
   pull requests 233, 234, and 235. The `[workspace.lints.*]` tables now carry
-  that baseline, and every one of the six packages inherits it. Inheritance is
-  enforced rather than assumed: `tests/lint_workspace_inheritance_contract.rs`
-  fails if a package stops opting in, if a package defines a local lint table,
-  or if a crate directory is added without a `members` entry.
+  that baseline, and every one of the seven packages inherits it. Inheritance
+  is enforced rather than assumed:
+  `tests/lint_workspace_inheritance_contract.rs` fails if a package stops
+  opting in, if a package defines a local lint table, or if a crate directory
+  is added without a `members` entry.
 - The Whitaker suite pin remains an open decision. CI pins the
   `install-whitaker` action to a full commit SHA, so the provisioning action is
   reproducible, but the suite revision that action installs is rolling. Until
@@ -160,6 +158,19 @@ serial 0013, and its serial is stable from this point.
 
 References to "ADR 012" or "ADR-012" in earlier discussions describe this
 decision. They are historical context only and do not name a current record.
+
+## Amendments
+
+### Amendment 1 (2026-12-11): per-stage scope and test surfaces
+
+The Status claim that all three stages cover "every package, target, and
+feature set" overstated two of them. `cargo doc` rejects `--all-targets`, so
+rustdoc covers the packages and their documentation targets only, and
+`--all-features` enables every feature together rather than building each
+combination in turn. Decision 5 now names the five tests that hold the wiring:
+the Dylint exclusion checks moved into `tests/lint_ci_contract.rs`, and
+`tests/lint_workspace_inheritance_contract.rs` was added. The accepted decision
+itself is unchanged.
 
 ## Related documents
 
