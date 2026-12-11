@@ -58,7 +58,7 @@ max-threads = 1
 # begun compiling the first fixture. Give this serial group 120 warning periods
 # (7200 s), retaining a finite bound while allowing time for shared admission
 # and the complete fixture suite.
-filter = 'binary(=build_discovery_bdd) | binary(=build_suite_bdd) | binary(=fixture_cache_contract) | binary(=theorem_file_macro_bdd) | binary(=lint_workspace_execution) | binary_id(=theoremc-macros::expand) | (package(=theoremc) & test(/^arg_lowering::compile_fail_tests::/))'
+filter = 'binary(=build_discovery_bdd) | binary(=build_suite_bdd) | binary(=compile_fail) | binary(=feature_gate) | binary(=fixture_cache_contract) | binary(=theorem_file_macro_bdd) | binary(=lint_workspace_execution) | binary_id(=theoremc-macros::expand) | (package(=theoremc) & test(/^arg_lowering::compile_fail_tests::/))'
 test-group = "nested-cargo-builds"
 slow-timeout = { period = "60s", terminate-after = 120 }
 

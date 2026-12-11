@@ -6,6 +6,11 @@ Accepted. Qualify the command runner's reaping guarantee with a bounded cleanup
 grace and a distinct cleanup failure. It amends the runner contract in
 [ADR-0014](adr-0014-workspace-and-package-selection.md).
 
+Amended by ADR-0017 (2026-12-02): the runner's request type, capture policy,
+and protected-input validation change; the cleanup guarantee itself is
+unchanged. ADR-0017 also records the approved timeout-as-data and
+child-environment changes that roadmap 4.4.2 implements.
+
 ## Date
 
 2026-11-29.

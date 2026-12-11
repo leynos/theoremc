@@ -393,6 +393,9 @@ ADR-0009.
   - See cargo-theorem-cli-design.md §§8.2-8.4 and ADR-0002 decision 4.
   - Success: snapshots cover success and failure for human and JSON modes, and
     subprocess output cannot leak beside a JSON document.
+  - The real-child proof of the subprocess clause is
+    `crates/cargo-theorem/tests/subprocess_output_isolation.rs`, delivered
+    with 4.2.4 (see that task and the 4.4.1 ExecPlan, `EP-H1`).
 - [x] 4.1.5. Implement `cargo theorem context --json` from OrthoConfig's
   compact agent context and add agent-native policy checks to CI.
   - Requires 4.1.2.
@@ -440,7 +443,17 @@ cargo-theorem-cli-design.md §§6.4, 8.5, 9.3, 10.3.
 - [ ] 4.2.4. Implement read-only `check` composition for schema, action
   signatures, and build integration.
   - Requires 4.2.1, 4.1.4, 3.3.2.
-  - Alias and backend-pin components join `check` in 6.1.1 and 4.4.2.
+  - Alias and backend-pin components join `check` in 6.1.1 and 4.4.3.
+  - Carry the 4.1.4 subprocess-isolation regression test,
+    `crates/cargo-theorem/tests/subprocess_output_isolation.rs`, specified in
+    the 4.4.1 ExecPlan (`EP-H1`): a real child run through the production
+    runner leaves exactly one JSON document on stdout and an empty stderr on
+    success, exactly one JSON diagnostic on stderr and an empty stdout on
+    failure, and its markers only in the runner's captures or the documented
+    `error.arguments.stderr_excerpt`. The test stays with 4.2.4 because 4.2.3
+    does not implement `check`.
+  - Before running that test, re-check `EP-H1` against `#260`'s then-current
+    head; if `#260` has not rebased, record that and keep the re-check here.
   - See cargo-theorem-cli-design.md §10.3 and theoremc-design.md §§6, 7.
   - Success: `check` never performs installation or network mutation, and
     every failing component produces a stable diagnostic code and application
@@ -497,39 +510,55 @@ outcome unblocks theorem execution in step 6.2 and the retirement of
 `rust-prover-tools`. This step may proceed in parallel with phase 5. See
 cargo-theorem-cli-design.md §12.
 
-- [ ] 4.4.1. Define a backend provider contract for discovery, release
+- [x] 4.4.1. Define a backend provider contract for discovery, release
   resolution, install planning, health checks, argument-vector execution,
   result parsing, and replay planning.
   - Requires 4.1.2.
   - Inject one command runner for timeouts, cancellation, stream capture, and
     test doubles; shell command strings are prohibited.
   - See cargo-theorem-cli-design.md §12.1.
+  - Process-tree ownership, cancellation enforcement, timeouts as data, and
+    child environment isolation in the production runner follow in 4.4.2.
   - Success: a fake provider exercises every capability without
     process-global state.
-- [ ] 4.4.2. Implement `theoremc.toml` backend intent, a deterministic
+- [ ] 4.4.2. Own backend process trees in the command runner: enforce
+  cancellation, give each child its own process group with a bounded
+  terminate-then-kill grace, observe exits without reaping until the last group
+  signal, return timeouts and cancellations as data with native status, and run
+  children in a cleared environment with absolute program paths.
+  - Requires 4.4.1.
+  - Supersedes the inherited-environment, `PATH`-lookup, and timed-out-error
+    guarantees of ADR-0014 and ADR-0015, as approved in ADR-0017, and migrates
+    the 4.2.1 `cargo metadata` adapter in the same change.
+  - See cargo-theorem-cli-design.md §§11.2, 12.1 and the 4.4.1 ExecPlan's
+    carried-forward supervision scope.
+  - Success: a cancelled or timed-out child leaves no live process in its
+    group, returns its native status and partial captures within the
+    documented run bound, and the runner never signals a reaped group.
+- [ ] 4.4.3. Implement `theoremc.toml` backend intent, a deterministic
   `theoremc.lock`, content-addressed platform cache entries, and `backend list`,
   `get`, `install`, `check`, `sync`, `update`, and `delete`.
-  - Requires 4.4.1, 4.2.4, 4.3.2.
+  - Requires 4.4.1, 4.4.2, 4.2.4, 4.3.2.
   - Extend `check` with the configured backend-pin component.
   - See cargo-theorem-cli-design.md §§12.2-12.3.
   - Success: installation mutations support `--dry-run`, pin checks never
     install, and the lock omits machine-specific paths.
-- [ ] 4.4.3. Port Kani installation, setup, semantic-version checking, command
+- [ ] 4.4.4. Port Kani installation, setup, semantic-version checking, command
   override, harness execution, and concrete playback from `rust-prover-tools`.
-  - Requires 4.4.2.
+  - Requires 4.4.3.
   - See cargo-theorem-cli-design.md §12.4 and theoremc-design.md §8.
   - Success: parity scenarios cover matching and mismatched pins, missing
     installations, setup failure, and version parsing.
-- [ ] 4.4.4. Port Verus release-target selection, bounded download, checksum
+- [ ] 4.4.5. Port Verus release-target selection, bounded download, checksum
   verification, safe extraction, binary discovery, Rust toolchain preparation,
   and raw proof-file execution from `rust-prover-tools`.
-  - Requires 4.4.2.
+  - Requires 4.4.3.
   - See cargo-theorem-cli-design.md §12.5.
   - Success: default tests use fake executables and local archives; opt-in
     jobs cover real releases.
-- [ ] 4.4.5. Implement `backend run <backend>` and one-release legacy
+- [ ] 4.4.6. Implement `backend run <backend>` and one-release legacy
   environment migration for the existing Kani and Verus variables.
-  - Requires 4.4.3, 4.4.4.
+  - Requires 4.4.2, 4.4.4, 4.4.5.
   - See cargo-theorem-cli-design.md §§6.3, 12.3.
   - Success: migration diagnostics identify the replacement setting, and
     `--passthrough-exit-code` is isolated as an advanced compatibility option.
@@ -558,7 +587,7 @@ cargo-theorem-cli-design.md §§15, 17, 18.
     installations.
 - [ ] 4.5.3. Add command-for-command migration fixtures for all four public
   `rust-prover-tools` workflows.
-  - Requires 4.4.5.
+  - Requires 4.4.6.
   - See cargo-theorem-cli-design.md §§12.4-12.5, 18.
   - Success: each legacy invocation has a documented `cargo theorem`
     equivalent and equivalent externally observable backend behaviour.
@@ -794,7 +823,7 @@ of scope. See cargo-theorem-cli-design.md §§11.1-11.2, 13.1.
     union, aliases, exclusions, and deterministic order.
 - [ ] 6.2.2. Implement top-level `run` as resolve, validate, pin-check, plan,
   execute, parse, policy, persist, and render stages.
-  - Requires 6.2.1, 5.3.3, 4.4.3, 4.3.1.
+  - Requires 6.2.1, 5.3.3, 4.4.4, 4.3.1.
   - See cargo-theorem-cli-design.md §11.2 and theoremc-design.md §§8, 9.
   - Success: `run` never installs a backend, records backend-native outcomes
     before applying evidence policy, and maps every final state to a stable
@@ -866,7 +895,7 @@ cargo-theorem-cli-design.md §11.4.
 
 - [ ] 6.4.1. Integrate Kani concrete playback execution for failed harnesses
   and capture generated replay artefacts as a child run.
-  - Requires 6.2.3, 4.4.3.
+  - Requires 6.2.3, 4.4.4.
   - See theoremc-design.md §8.5 and cargo-theorem-cli-design.md §11.4.
   - Success: a failing theorem integration test produces linked source,
     command, log, and provenance artefacts without rewriting application
@@ -999,7 +1028,7 @@ Production deployment templates are out of scope. See theoremc-design.md §§3-5
 - [ ] 7.3.2. Write and publish user-facing guidance for theorem authoring
   rules, especially explicit references, witness policy, expected status usage,
   project initialization, backend pins, and run artefacts.
-  - Requires 6.2.2, 4.3.3, 4.4.2, 5.3.3.
+  - Requires 6.2.2, 4.3.3, 4.4.3, 5.3.3.
   - See theorem-file-specification.md §5, theoremc-design.md §4, ADR-0001
     decisions 3 and 4, and cargo-theorem-cli-design.md §§9, 12.
   - Success: the guides contain copy-paste-ready examples that match
@@ -1175,7 +1204,7 @@ is stable. See cargo-theorem-cli-design.md §20.
 - [ ] 9.2.3. Evaluate MCP server generation from agent context, automatic
   shell completion installation, and signed backend lock files or provenance
   attestations.
-  - Requires 4.5.1, 4.4.2.
+  - Requires 4.5.1, 4.4.3.
   - See cargo-theorem-cli-design.md §§14, 20.
   - Success: a recorded decision states which extensions graduate to roadmap
     work.

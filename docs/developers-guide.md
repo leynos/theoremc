@@ -1005,21 +1005,50 @@ explicit command-line values equal to the built-in default, and bounds an
 `crates/cargo-theorem/src/config_migration_tests.rs` and the entry-point
 subprocess suite exercise those behaviours through the derived loader.
 
-`crates/theoremc-runner/` owns the command-execution abstraction that design
-§12.1 describes. It is the only production process-creation path in the
-workspace: every child is built from an argument vector, with one deadline,
-bounded stdout and stderr retention, and reaping. A child that cannot be
-signalled or reaped within the cleanup grace produces `CommandError::Cleanup`,
-distinct from other process-management failures;
-[ADR-0015](adrs/adr-0015-command-runner-cleanup-guarantee.md) records the
-guarantee and its qualification. Pipe readers that remain blocked after the
+`crates/theoremc-runner/` owns the command-execution abstraction and the
+backend-provider contract that design §12.1 describes. It is the only
+production process-creation path in the workspace: every child is built from an
+argument vector, with one deadline, bounded stdout and stderr retention, and
+reaping. A child that cannot be signalled or reaped within the cleanup grace
+produces `CommandError::Cleanup`, distinct from other process-management
+failures; [ADR-0015](adrs/adr-0015-command-runner-cleanup-guarantee.md) records
+the guarantee and its qualification. Pipe readers that remain blocked after the
 shared two-second grace are detached and hold at most their stream limit until
 the holder exits; that is acceptable only for the one-shot commands this slice
-runs. Roadmap 4.4.1 extends the same `CommandRunner` trait with protected
-inputs, cancellation, file-streamed sinks, and process-tree ownership, and
-updates every caller in the same change; do not add a second runner or a
-compatibility layer. Clap, OrthoConfig, and `cargo_metadata` must never appear
-in this crate.
+runs. [ADR-0017](adrs/adr-0017-backend-provider-contract-and-bookend-capture.md)
+records the provider contract, bookend capture, and protected-input binding
+that roadmap 4.4.1 adds to the same runner; do not add a second runner or a
+compatibility layer.
+
+A request is a `CommandRequest`: a `CommandSpec`, an optional
+`ProtectedInputChannel`, and an optional `CancellationSignal`.
+`CommandRequest::validate` runs before any process is created and rejects, in
+order, a raised cancellation signal, a second standard-input declaration, and a
+missing, extra, or duplicate binding. Both `SystemCommandRunner` and the
+test-support `ScriptedCommandRunner` call it. Until roadmap 4.4.2 adds stdin
+delivery, the production runner refuses a valid request that declares a
+protected input with `ProtectedDeliveryUnavailable`; `UnsupportedDelivery`
+means the request is invalid for every runner.
+
+Providers implement `BackendProvider` and its lifecycle, execution, and replay
+traits, depending only on `backend` and the runner's request and output types.
+They never touch `std::process` or `crate::system`, plan commands with absolute
+UTF-8 programs, and pass every run plan through `validate_run_plan` and every
+install plan through `InstallPlan::validate`. The composition root (roadmap
+4.4.3) builds the runner, the environment snapshot, the HTTPS-only release
+policy, and the providers once. Other crates use the `test-support` doubles
+from tests only.
+
+The `test-support` feature exports `ScriptedCommandRunner`, which records each
+validated command and the public names of its protected inputs, and
+`FakeBackend`, which exercises every capability without reading process-global
+state. The runner-contract suite in `tests/runner_contract.rs` runs the same
+cases against both runners, and `tests/no_global_state.rs` is the fitness test
+for the no-process-global-state rule. Bookend capture keeps the first and last
+bytes of an over-long stream under the 16 MiB ceiling. The capture and binding
+kernels are the repository's only Verus proofs; §3.9 records the mirror rule and
+`make verus`. Clap, OrthoConfig, and `cargo_metadata` must never appear in
+this crate.
 
 The application's `workspace` module turns the common project-command selectors
 into one ordered, bounded selection. It runs exactly one
@@ -1105,7 +1134,42 @@ locale needs a matching script arm there;
 [section 7 of the translator's guide](translators-guide.md#7-adding-or-updating-a-locale)
 lists the full steps.
 
-### 3.9 Roadmap and ExecPlan conventions
+### 3.9 Formal verification with Verus
+
+The command runner's two security- and accounting-critical kernels are proved
+with Verus:
+
+- `verus/capture_accounting.rs` proves the bookend capture accounting that
+  design §8.6 describes. Every overflow policy (`Fail`, `Truncate`, and
+  `Bookend`) runs through one kernel: a retained prefix, a lazily grown ring
+  tail, and a saturating `bytes_seen` total.
+- `verus/protected_binding.rs` proves the protected-input binding kernel that
+  design §§11.3 and 16 require: every declaration binds exactly once, every
+  supplied key is covered on success, and a missing, extra, or duplicate
+  reference is rejected before any process starts.
+
+Run `make verus` to verify the proof root `verus/runner_contract.rs`. It is
+deliberately outside `make all`, `make test`, and `make lint`, because it needs
+the pinned Verus download installed by `make install-verus`. The ordinary test
+gate instead runs `crates/theoremc-runner/tests/verus_mirror.rs`, which fails
+when a marked production body and its Verus mirror differ after comments are
+removed, whitespace is collapsed, and the mirror's `// ghost` lines are dropped.
+
+The mirror rule: put a production kernel body between `// MIRROR-BEGIN <name>`
+and `// MIRROR-END <name>`, use the same markers around the Verus `exec fn`
+body, and tag every proof-only line in the mirror with `// ghost`. A proof may
+declare submodules (`verus/capture_accounting/tail.rs`,
+`verus/protected_binding/scan.rs`) to keep each file below 400 lines; the
+tripwire names the source file that holds each marked kernel. Verus files
+contain no `assume`, `admit`, or `#[verifier::external_body]`. The pins and
+their archive digest live in [`tools/verus/`](../tools/verus/README.md), and
+`.github/workflows/verus.yml` runs the proofs in CI.
+
+Kani remains reserved for generated harnesses (`make kani`); the kernels'
+proofs need unbounded reasoning over chunk sequences and declaration lists,
+which a bounded model check cannot give.
+
+### 3.10 Roadmap and ExecPlan conventions
 
 [`docs/roadmap.md`](roadmap.md) uses the roadmap grammar that `mapsplice`
 edits. Phases are `## N.` headings, each opening with a falsifiable `Idea:`;

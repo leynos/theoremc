@@ -28,15 +28,31 @@
 //! assert_eq!(spec.deadline, Duration::from_secs(30));
 //! ```
 
+pub mod backend;
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
+mod binding_kernel;
+mod cancel;
+mod capture;
 mod error;
 mod output;
+mod protected;
+mod request;
 mod spec;
 mod stream;
 mod system;
 
+pub use binding_kernel::BindingFault;
+pub use cancel::CancellationSignal;
 pub use error::CommandError;
 pub use output::{CapturedStream, CommandOutput, ProcessExit};
-pub use spec::{CommandSpec, OverflowPolicy, StreamLimit};
+pub use protected::{
+    ChannelError, DeliveryMode, ProtectedInputChannel, ProtectedInputDeclaration,
+    ProtectedInputName, ProtectedInputRef, ProtectedValue,
+};
+pub use request::{CommandRequest, ValidatedRequest};
+pub use spec::{CommandSpec, MAX_RETAINED_BYTES, OverflowPolicy, StreamLimit};
 pub use system::SystemCommandRunner;
 
 /// The abstraction every child process goes through.
@@ -47,27 +63,37 @@ pub use system::SystemCommandRunner;
 /// # Examples
 ///
 /// ```
-/// use theoremc_runner::{CommandError, CommandOutput, CommandRunner, CommandSpec};
+/// use theoremc_runner::{
+///     CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec,
+/// };
 ///
 /// struct Never;
 /// impl CommandRunner for Never {
-///     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
-///         Err(CommandError::TimedOut { deadline: spec.deadline })
+///     fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError> {
+///         Err(CommandError::TimedOut {
+///             deadline: request.spec().deadline,
+///         })
 ///     }
 /// }
 ///
 /// let spec = CommandSpec::new("cargo", ["--version"], ".");
-/// assert!(Never.run(&spec).is_err());
+/// assert!(Never.run(&CommandRequest::new(&spec)).is_err());
 /// ```
 pub trait CommandRunner {
     /// Run one command and return its exit description and captured streams.
     ///
+    /// The request is validated before any process is created.
+    ///
     /// # Errors
     ///
-    /// Returns [`CommandError`] for a spawn failure, a deadline, a stdout
-    /// limit, a pipe held open past the grace, or an operating-system error.
-    fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError>;
+    /// Returns [`CommandError`] for an invalid request, a spawn failure, a
+    /// deadline, a stdout limit, a pipe held open past the grace, or an
+    /// operating-system error.
+    fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError>;
 }
+
+#[cfg(test)]
+mod telemetry_test_support;
 
 #[cfg(test)]
 #[path = "span_tests.rs"]

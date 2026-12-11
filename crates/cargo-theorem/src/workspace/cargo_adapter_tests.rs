@@ -15,8 +15,8 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use ortho_config::{EnvSource, MapEnv};
 use pretty_assertions::assert_eq;
 use theoremc_runner::{
-    CapturedStream, CommandError, CommandOutput, CommandRunner, CommandSpec, OverflowPolicy,
-    ProcessExit, StreamLimit,
+    CapturedStream, CommandError, CommandOutput, CommandRequest, CommandRunner, CommandSpec,
+    OverflowPolicy, ProcessExit, StreamLimit,
 };
 
 use crate::workspace::cargo_adapter::{CargoMetadataSource, CargoProgram, MetadataLoad};
@@ -90,11 +90,11 @@ struct RecordingRunner {
 }
 
 impl CommandRunner for RecordingRunner {
-    fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, CommandError> {
+    fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, CommandError> {
         self.recorded
             .lock()
             .expect("the recording lock must not be poisoned")
-            .push(spec.clone());
+            .push(request.spec().clone());
         self.script.outcome()
     }
 }

@@ -1,0 +1,61 @@
+---
+source: crates/theoremc-runner/src/test_support/fake_backend_tests.rs
+expression: plan
+---
+InstallPlan {
+    steps: [
+        Download {
+            artefact: ReleaseArtefact {
+                source: Https(
+                    HttpsUrl(
+                        "https://example.invalid/fake.zip",
+                    ),
+                ),
+                sha256: Sha256Digest(
+                    "00",
+                ),
+            },
+            limits: DownloadLimits {
+                max_bytes: 1048576,
+                connect_timeout: 15s,
+                total_timeout: 300s,
+            },
+        },
+        Extract {
+            archive: "archive.zip",
+            destination: "staging",
+        },
+        Normalize {
+            expected_root: "staging/fake",
+        },
+        Command(
+            CommandSpec {
+                program: "/opt/fake/bin/fake",
+                argv: [
+                    "install",
+                ],
+                current_dir: "/work/staging",
+                env: [
+                    (
+                        "FAKE_HOME",
+                        "/opt/fake",
+                    ),
+                    (
+                        "FAKE_MODE",
+                        "install",
+                    ),
+                ],
+                stdout: StreamLimit {
+                    bytes: 16777216,
+                    policy: Fail,
+                },
+                stderr: StreamLimit {
+                    bytes: 65536,
+                    policy: Truncate,
+                },
+                deadline: 30s,
+                protected_inputs: [],
+            },
+        ),
+    ],
+}
