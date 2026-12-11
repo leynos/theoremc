@@ -183,34 +183,58 @@ fn every_package_inherits_the_workspace_lints() -> Result<(), String> {
 ///
 /// Returns the reason when the member list is absent or unterminated.
 fn workspace_members(manifest: &str) -> Result<Vec<String>, String> {
+    member_list(manifest)?
+        .lines()
+        .map(members_in_line)
+        .collect::<Result<Vec<_>, _>>()
+        .map(|lines| lines.concat())
+}
+
+/// Returns everything between `members = [` and its closing bracket.
+///
+/// # Errors
+///
+/// Returns the reason when the member list is absent or unterminated.
+fn member_list(manifest: &str) -> Result<&str, String> {
     let (_, after_header) = manifest
         .split_once("members = [")
         .ok_or_else(|| "the root manifest declares no workspace members".to_owned())?;
     let (list, _) = after_header
         .split_once(']')
         .ok_or_else(|| "the workspace member list is unterminated".to_owned())?;
-    let mut members = Vec::new();
-    for line in list.lines() {
-        // A TOML comment ends at its own line. Anything left that is not an
-        // empty field or one quoted string is an error, so a future member
-        // cannot be silently skipped.
-        let content = line
-            .split_once('#')
-            .map_or(line, |(before, _)| before)
-            .trim();
-        for raw in content.split(',') {
-            let field = raw.trim();
-            if field.is_empty() {
-                continue;
-            }
-            let member = field
-                .strip_prefix('"')
-                .and_then(|rest| rest.strip_suffix('"'))
-                .ok_or_else(|| format!("unparsable workspace member entry {field:?}"))?;
-            members.push(member.to_owned());
-        }
-    }
-    Ok(members)
+    Ok(list)
+}
+
+/// Returns the members declared on one line of the member list.
+///
+/// A TOML comment ends at its own line. Anything left that is not an empty
+/// field or one quoted string is an error, so a future member cannot be
+/// silently skipped.
+///
+/// # Errors
+///
+/// Returns the reason when a field on the line is not one quoted string.
+fn members_in_line(line: &str) -> Result<Vec<String>, String> {
+    let content = line.split_once('#').map_or(line, |(before, _)| before);
+    content
+        .split(',')
+        .filter(|raw| !raw.trim().is_empty())
+        .map(parse_member)
+        .collect()
+}
+
+/// Reads one quoted member path.
+///
+/// # Errors
+///
+/// Returns the reason when the field is not one quoted string.
+fn parse_member(raw: &str) -> Result<String, String> {
+    let field = raw.trim();
+    field
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .map(str::to_owned)
+        .ok_or_else(|| format!("unparsable workspace member entry {field:?}"))
 }
 
 /// A trailing comment does not hide the member that follows it.
