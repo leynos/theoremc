@@ -85,7 +85,7 @@ those components receive their inputs changes.
 The ExecPlan file itself is excluded from every size count.
 
 Revised 2026-12-11: the delivered scope exceeded the file and code budgets (24
-files, about 1,329 net Rust lines). Decision D7 records the accepted exception
+files, about 1,443 net Rust lines). Decision D7 records the accepted exception
 and why it is not unplanned feature work.
 
 ## Risks
@@ -222,12 +222,13 @@ and why it is not unplanned feature work.
   `test-helpers` would re-add the macro crate dev-dependency that the ticket
   asked to remove. Date/Author: 2026-11-23, implementing agent.
 
-- D4. Decision: leave `kani_is_required` in
-  `tests/theorem_file_macro_bdd/cargo_runner.rs` as an annotated host-input
-  root. Rationale: it reads one operator-set CI switch, has no downstream
-  policy, and its caller is the generated BDD harness itself. The ADR records
-  it as an approved host boundary beside `HostEnv`. Date/Author: 2026-11-23,
-  implementing agent.
+- D4. Decision: leave the Kani operator switch read as an annotated host-input
+  root. `main` has since moved it into `kani_outcome` in
+  `tests/theorem_file_macro_bdd.rs`, and added `rustup_proxy` in
+  `crates/cargo-theorem/tests/workspace_resolution/rustup.rs`; ADR-0018 and the
+  developer's guide name both current sites. Rationale: each reads one
+  operator- or host-set value at the harness boundary, with no downstream
+  policy. Date/Author: 2026-11-23, amended 2026-12-11.
 
 - D5. Decision: number the new ADR 0018.
   Rationale: 0013 was taken at first draft; the rebase on 2026-12-11 found
@@ -242,8 +243,8 @@ and why it is not unplanned feature work.
 
 - D7. Decision: accept the scope recorded below rather than reopening the
   plan's size tolerances, under the assignment's instruction to carry this PR
-  to a merge. Rationale: the delivered diff touches 24 non-ExecPlan files and
-  adds about 1,329 net Rust lines, over the plan's 20-file and 900-line
+  to a merge. Rationale: the delivered diff touches 25 non-ExecPlan files and
+  adds about 1,443 net Rust lines, over the plan's 20-file and 900-line
   escalation thresholds. The excess is not unplanned feature work: it is the
   seam restructuring the issue requires, its tests, the reviewer-driven test
   consolidation, and the rebase repairs (ADR renumbering, threading `HostEnv`
@@ -509,11 +510,12 @@ already pass explicit paths. Add cases for lookup order, short-circuiting,
 ### `EP-M2` Test-side seams
 
 In `crates/theoremc-macros/tests/expand.rs`, add a `target_directory()` helper
-that runs `env!("CARGO") metadata --no-deps --format-version=1` in the current
-working directory with the inherited environment, checks the exit status, and
-parses `target_directory` with `serde_json`. Pass the resolved `Utf8PathBuf`
-and the fixture name into `stage_fixture`. Stage the eleven `.theorem` fixtures
-under `<target>/tests/trybuild/theoremc-macros/tests/expand/<name>` before
+that runs the runtime `CARGO` executable (falling back to `cargo`, exactly as
+trybuild does) with `metadata --no-deps --format-version=1` in the inherited
+working directory and environment, checks the exit status, and parses
+`target_directory` with `serde_json`. Pass the resolved `Utf8PathBuf` and the
+fixture name into `stage_fixture`. Stage the eleven `.theorem` fixtures under
+`<target>/tests/trybuild/theoremc-macros/tests/expand/<name>` before
 registering the trybuild cases. Add unit tests for the JSON parser: valid,
 missing key, and malformed.
 
@@ -657,3 +659,9 @@ be added outside ADR-0018's approved roots.
   approved-root list names `kani_outcome` and `rustup_proxy`; ADR-0012 records
   its note as an addendum; and D7/D8 record the scope exception and that
   correction.
+- [x] (2026-12-11) Second assessment round. Matched trybuild's inherited
+  working directory for the metadata lookup; split the build-script tests into
+  a support module and two test modules after Whitaker's `module_max_lines`
+  refused a 421-line module; derived the lint-inheritance member list from the
+  workspace manifest so future members are covered; and corrected D4, `EP-M2`
+  and D7's figures.

@@ -47,18 +47,19 @@ fn cargo_from(value: Option<OsString>) -> OsString {
 /// Resolves the target directory the trybuild child Cargo will build into.
 ///
 /// Cargo reports one `target_directory` for the workspace. Running the same
-/// `cargo metadata` invocation trybuild runs, with the same executable, from
-/// the same working directory and environment, yields the value trybuild will
-/// use, so a staged fixture and the compiler agree on one location.
+/// `cargo metadata` invocation trybuild runs, with the same executable, the
+/// same inherited working directory and the same environment, yields the value
+/// trybuild will use, so a staged fixture and the compiler agree on one
+/// location. Setting a working directory here would let the two diverge when
+/// the test process runs outside the package root.
 ///
 /// # Errors
 ///
 /// Returns a message naming the failed command, the exit status, or the JSON
 /// problem when Cargo cannot run or reports no usable target directory.
-pub fn target_directory(crate_root: &Utf8Path) -> Result<Utf8PathBuf, String> {
+pub fn target_directory() -> Result<Utf8PathBuf, String> {
     let output = Command::new(cargo_executable())
         .args(["metadata", "--no-deps", "--format-version=1"])
-        .current_dir(crate_root)
         .output()
         .map_err(|error| format!("running cargo metadata: {error}"))?;
     if !output.status.success() {

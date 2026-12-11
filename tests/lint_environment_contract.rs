@@ -133,65 +133,71 @@ fn the_workspace_forbids_unsafe_code() {
     );
 }
 
-/// No crate opts out of the workspace baseline.
+/// No package opts out of the workspace baseline.
 ///
-/// A member without `[lints] workspace = true` would keep compiling, but the
-/// disallowed methods would stop being denied there, so the policy would have
-/// a hole shaped like that crate.
+/// The member list is read from the root manifest rather than hard-coded, so a
+/// package added later is covered without editing this test. A package without
+/// `[lints] workspace = true` would keep compiling, but `disallowed_methods`
+/// would stop being denied there, leaving a policy hole shaped like it.
+///
+/// # Errors
+///
+/// Returns the reason when the root manifest cannot be read, its member list
+/// cannot be parsed, or a member manifest cannot be opened.
 #[test]
-fn every_member_inherits_the_workspace_lints() {
-    let members: [(&str, &str); 7] = [
-        (
-            "crates/test-helpers/Cargo.toml",
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/crates/test-helpers/Cargo.toml"
-            )),
-        ),
-        (
-            "crates/theoremc-build-support/Cargo.toml",
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/crates/theoremc-build-support/Cargo.toml"
-            )),
-        ),
-        (
-            "crates/cargo-theorem/Cargo.toml",
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/crates/cargo-theorem/Cargo.toml"
-            )),
-        ),
-        (
-            "crates/theoremc-core/Cargo.toml",
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/crates/theoremc-core/Cargo.toml"
-            )),
-        ),
-        (
-            "crates/theoremc-macros/Cargo.toml",
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/crates/theoremc-macros/Cargo.toml"
-            )),
-        ),
-        (
-            "crates/theoremc-runner/Cargo.toml",
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/crates/theoremc-runner/Cargo.toml"
-            )),
-        ),
-        (
-            "Cargo.toml",
-            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
-        ),
-    ];
-    for (path, manifest) in members {
+fn every_package_inherits_the_workspace_lints() -> Result<(), String> {
+    let capability = cap_std::fs::Dir::open_ambient_dir(".", cap_std::ambient_authority())
+        .map_err(|error| format!("opening the workspace root: {error}"))?;
+    let members = workspace_members(MANIFEST)?;
+    assert!(
+        !members.is_empty(),
+        "the root manifest must declare at least one workspace member"
+    );
+
+    let mut manifests = members
+        .iter()
+        .map(|member| (format!("{member}/Cargo.toml"), member.as_str()))
+        .collect::<Vec<_>>();
+    manifests.push(("Cargo.toml".to_owned(), "the root package"));
+
+    for (path, label) in manifests {
+        let manifest = capability
+            .read_to_string(&path)
+            .map_err(|error| format!("reading {path}: {error}"))?;
         assert!(
             manifest.contains("[lints]\nworkspace = true"),
-            "{path} must inherit the workspace lints, or it escapes the policy"
+            "{label} ({path}) must inherit the workspace lints, or it escapes the policy"
         );
     }
+    Ok(())
+}
+
+/// Returns the workspace members declared in the root manifest.
+///
+/// The root manifest is a hybrid: `[workspace] members` lists the member
+/// directories, and the same file declares the root package. This reads the
+/// member list from the text so the test tracks membership rather than a
+/// snapshot of it.
+///
+/// # Errors
+///
+/// Returns the reason when the member list is absent or unterminated.
+fn workspace_members(manifest: &str) -> Result<Vec<String>, String> {
+    let start = manifest
+        .find("members = [")
+        .ok_or_else(|| "the root manifest declares no workspace members".to_owned())?;
+    let list = &manifest[start + "members = [".len()..];
+    let end = list
+        .find(']')
+        .ok_or_else(|| "the workspace member list is unterminated".to_owned())?;
+    Ok(list[..end]
+        .split(',')
+        .filter_map(|entry| {
+            let entry = entry.trim();
+            entry
+                .strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'))
+                .map(str::to_owned)
+        })
+        .collect())
 }
