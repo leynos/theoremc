@@ -227,9 +227,9 @@ The ExecPlan file itself is excluded from every size count.
   it as an approved host boundary beside `HostEnv`. Date/Author: 2026-11-23,
   implementing agent.
 
-- D5. Decision: number the new ADR 0014.
-  Rationale: 0013 is taken by the workspace-complete lint gate. Date/Author:
-  2026-11-23, implementing agent.
+- D5. Decision: number the new ADR 0018.
+  Rationale: 0013 was taken at first draft; the rebase on 2026-12-11 found
+  0014-0017 also taken by `main`. Date/Author: 2026-11-23, amended 2026-12-11.
 
 - D6. Decision: use parameterized unit tests plus one live Clippy execution for
   verification; do not add model checking or formal proof. Rationale: the
@@ -628,3 +628,6 @@ be added outside ADR-0022's approved roots.
 - 2026-11-23: Initial draft after reconnaissance. Recorded that #98/#99 had
   already landed the lint baseline, so the remaining work is the seam shaping,
   enforcement tests, and documentation. Renumbered the planned ADR to 0014.
+- 2026-12-11: Rebased onto `main` at `ac1b305`. ADR-0014 through ADR-0017 are
+  now taken by merged work, so the record is renumbered to ADR-0018 and all
+  references follow it.

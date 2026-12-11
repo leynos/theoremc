@@ -65,7 +65,7 @@ The minimal build-script entrypoint calls
 `theoremc_build_support::prepare_build_script(&context)`. The context holds the
 two paths Cargo supplies; capturing them first is what keeps the rest of the
 crate free of environment reads, as
-[ADR-0014](adrs/adr-0014-environment-seam-boundaries.md) requires. Preparation
+[ADR-0018](adrs/adr-0018-environment-seam-boundaries.md) requires. Preparation
 then:
 
 1. delegates to `theoremc_build_support::discover_theorem_inputs()` with the
