@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
-use super::{CommandFailure, run_within_deadline};
+use super::super::command_reader::{MAX_RETAINED_BYTES, ReaderEvent, forward_chunks};
+use super::CommandFailure;
+use super::run_within_deadline;
 
 /// Builds a `sh` command that runs `script`.
 #[cfg(unix)]
@@ -85,15 +87,15 @@ fn output_larger_than_a_pipe_buffer_is_drained_without_deadlocking() {
 /// growing with the child's output, which is the defect this guards.
 fn forwarded_from(input: Vec<u8>) -> (usize, bool) {
     let (sender, chunks) = std::sync::mpsc::channel();
-    super::forward_chunks(std::io::Cursor::new(input), &sender);
+    forward_chunks(std::io::Cursor::new(input), &sender);
     drop(sender);
 
     let mut forwarded = 0_usize;
     let mut truncated = false;
-    for event in chunks.iter() {
+    for event in &chunks {
         match event {
-            super::ReaderEvent::Chunk(chunk) => forwarded += chunk.len(),
-            super::ReaderEvent::Truncated => truncated = true,
+            ReaderEvent::Chunk(chunk) => forwarded += chunk.len(),
+            ReaderEvent::Truncated => truncated = true,
         }
     }
     (forwarded, truncated)
@@ -103,11 +105,10 @@ fn forwarded_from(input: Vec<u8>) -> (usize, bool) {
 /// it was cut off.
 #[test]
 fn a_stream_past_the_retained_limit_is_cut_off_before_the_channel() {
-    let (forwarded, truncated) = forwarded_from(vec![b'x'; super::MAX_RETAINED_BYTES + 1]);
+    let (forwarded, truncated) = forwarded_from(vec![b'x'; MAX_RETAINED_BYTES + 1]);
 
     assert_eq!(
-        forwarded,
-        super::MAX_RETAINED_BYTES,
+        forwarded, MAX_RETAINED_BYTES,
         "exactly the retained limit may enter the channel",
     );
     assert!(
@@ -120,11 +121,10 @@ fn a_stream_past_the_retained_limit_is_cut_off_before_the_channel() {
 /// make every large-but-bounded log look partial.
 #[test]
 fn a_stream_exactly_at_the_retained_limit_is_not_marked() {
-    let (forwarded, truncated) = forwarded_from(vec![b'x'; super::MAX_RETAINED_BYTES]);
+    let (forwarded, truncated) = forwarded_from(vec![b'x'; MAX_RETAINED_BYTES]);
 
     assert_eq!(
-        forwarded,
-        super::MAX_RETAINED_BYTES,
+        forwarded, MAX_RETAINED_BYTES,
         "output at the limit must be forwarded whole",
     );
     assert!(
