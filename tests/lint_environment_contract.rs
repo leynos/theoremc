@@ -186,18 +186,20 @@ fn workspace_members(manifest: &str) -> Result<Vec<String>, String> {
     let (_, after_header) = manifest
         .split_once("members = [")
         .ok_or_else(|| "the root manifest declares no workspace members".to_owned())?;
-    let (list, _) = after_header
+    // A TOML comment ends at its own line, so strip comments before looking
+    // for the closing bracket: a `]` inside a comment must not end the list
+    // early and hide the members that follow it.
+    let uncommented = after_header
+        .lines()
+        .map(|line| line.split_once('#').map_or(line, |(before, _)| before))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (list, _) = uncommented
         .split_once(']')
         .ok_or_else(|| "the workspace member list is unterminated".to_owned())?;
-    // A TOML comment ends at its own line. Anything left that is not an empty
-    // field or one quoted string is an error, so a future member cannot be
-    // silently skipped.
-    list.lines()
-        .flat_map(|line| {
-            line.split_once('#')
-                .map_or(line, |(before, _)| before)
-                .split(',')
-        })
+    // Anything left that is not an empty field or one quoted string is an
+    // error, so a future member cannot be silently skipped.
+    list.split(',')
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
         .map(|entry| {
@@ -210,13 +212,14 @@ fn workspace_members(manifest: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 
-/// A trailing comment does not hide the member that follows it.
+/// A trailing comment does not hide the member that follows it, even when the
+/// comment itself contains a closing bracket.
 #[test]
 fn workspace_members_reads_entries_with_comments() {
     let manifest = concat!(
         "[workspace]\n",
         "members = [\n",
-        "    \"crates/a\", # the first member\n",
+        "    \"crates/a\", # the first member, described in [design]\n",
         "    \"crates/b\",\n",
         "]\n",
     );
@@ -224,7 +227,8 @@ fn workspace_members_reads_entries_with_comments() {
     assert_eq!(
         workspace_members(manifest),
         Ok(vec!["crates/a".to_owned(), "crates/b".to_owned()]),
-        "a trailing comment must not cause the following member to be skipped"
+        "a comment must not cause the following member to be skipped, whether or not the \
+         comment contains a closing bracket"
     );
 }
 
