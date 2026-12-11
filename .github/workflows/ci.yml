@@ -111,8 +111,6 @@ jobs:
         # `make fetch` covers the fixture crates' dedicated Cargo home as well
         # as the workspace, and `make test` repeats it as a prerequisite.
         run: make fetch
-||||||| parent of fdd9ac3 (Run fixture cargo builds frozen in a dedicated Cargo home)
-        run: cargo fetch --locked
       - name: Test and Measure Coverage
         env:
           # One of the two exclusions from the build standard: a coverage build is a
