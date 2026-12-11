@@ -186,6 +186,7 @@ fn read_manifest(manifest_path: &str) -> Result<String, String> {
     "missing_docs_in_private_items = { level = \"deny\", priority = 0 }",
     Some("deny")
 )]
+#[case::forbidden("missing_docs_in_private_items = \"forbid\"", Some("forbid"))]
 #[case::downgraded("missing_docs_in_private_items = \"warn\"", Some("warn"))]
 #[case::unrelated_entry("missing_docs = \"deny\"", None)]
 fn workspace_lint_level_is_read_by_semantics(
@@ -223,14 +224,40 @@ fn inherits_workspace_lints_is_read_as_a_boolean(
     Ok(())
 }
 
+/// Reports whether `level` meets the private-documentation floor.
+///
+/// `deny` and `forbid` both satisfy it. `forbid` is the stronger level, and
+/// the policy is a minimum, so promoting the rule must not fail the contract.
+fn meets_documentation_floor(level: Option<&str>) -> bool {
+    matches!(level, Some("deny" | "forbid"))
+}
+
+/// Verifies that the documentation floor accepts stronger levels only.
+#[rstest]
+#[case::deny(Some("deny"), true)]
+#[case::forbid(Some("forbid"), true)]
+#[case::warn(Some("warn"), false)]
+#[case::allow(Some("allow"), false)]
+#[case::missing(None, false)]
+fn the_documentation_floor_accepts_stronger_levels(
+    #[case] level: Option<&str>,
+    #[case] expected: bool,
+) {
+    assert_eq!(
+        meets_documentation_floor(level),
+        expected,
+        "deny and forbid must pass; warn, allow and a missing entry must not"
+    );
+}
+
 /// Verifies that the workspace baseline denies private-item documentation.
 #[test]
 fn the_workspace_baseline_denies_missing_docs_in_private_items() -> Result<(), String> {
     let manifest = parse_manifest(MANIFEST)?;
     let level = workspace_lint_level(&manifest, LINT);
-    if level.as_deref() != Some(DENIED) {
+    if !meets_documentation_floor(level.as_deref()) {
         return Err(format!(
-            "`[workspace.lints.clippy]` must set `{LINT} = \"deny\"`, so a private item without a doc comment fails the lint gate; found {level:?}"
+            "`[workspace.lints.clippy]` must set `{LINT}` to at least `{DENIED}`, so a private item without a doc comment fails the lint gate; found {level:?}"
         ));
     }
     Ok(())

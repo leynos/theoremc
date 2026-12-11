@@ -378,7 +378,9 @@ alone: `all` at -3 and `perf` at -2 can both contain `result_large_err`, and the
 `perf` denial at -2 keeps a -4 individual denial effective. Minimal probes
 confirmed the rule, including that `clippy::all` is applied last at equal
 priority and that a `forbid` entry survives a later weaker group. No parser
-feature is needed because Cargo's name sort, not manifest order, decides.
+feature is needed because Cargo's name sort, not manifest order, decides. The
+inherited `tests/lint_manifest_contract.rs` now also accepts `forbid` as a
+stronger level, so promoting `missing_docs_in_private_items` is not rejected.
 
 The precedence tests moved to `lint_policy_contract_support/precedence.rs` to
 keep the contract test below 400 lines.
