@@ -129,7 +129,7 @@ impl<'a> Line<'a> {
             return false;
         };
         let name = key.trim().trim_matches(['"', '\'']);
-        name == "if" || name == "continue-on-error"
+        ["if", "continue-on-error", "shell"].contains(&name)
     }
 }
 

@@ -105,12 +105,12 @@ the stub-executable contract test possible.
    recipes use, and shows that a clean workspace passes while a finding in the
    non-root member fails the stage, naming the lint and the member source path.
    The stubs prove the wiring; this proves Cargo acts on it.
-   `tests/lint_workspace_inheritance_contract.rs` closes the last gap between
-   "the gate visits the workspace" and "the policy binds every package": it
-   requires `[lints] workspace = true` in the root manifest and in each member,
-   rejects a member that defines its own `[lints.clippy]`, `[lints.rust]`, or
-   `[lints.rustdoc]` table, and fails for a `crates/*` directory that no
-   `members` entry names.
+   `tests/lint_manifest_contract.rs` closes the last gap between "the gate
+   visits the workspace" and "the policy binds every package": it requires
+   `[lints] workspace = true` in every package `cargo metadata` reports,
+   rejects a package that defines its own `[lints.clippy]`, `[lints.rust]`, or
+   `[lints.rustdoc]` table, and fails for a `crates/*` directory that is not a
+   workspace package.
 6. CI installs Whitaker through the shared `install-whitaker` action pinned to a
    full commit SHA and then runs `make lint`, the same target contributors run
    locally. The installer-action pin is the revision of the provisioning
@@ -136,10 +136,9 @@ the stub-executable contract test possible.
 - The Netsuke lint-table alignment tracked by issue #98 landed separately, in
   pull requests 233, 234, and 235. The `[workspace.lints.*]` tables now carry
   that baseline, and every one of the seven packages inherits it. Inheritance
-  is enforced rather than assumed:
-  `tests/lint_workspace_inheritance_contract.rs` fails if a package stops
-  opting in, if a package defines a local lint table, or if a crate directory
-  is added without a `members` entry.
+  is enforced rather than assumed: `tests/lint_manifest_contract.rs` fails if a
+  package stops opting in, if a package defines a local lint table, or if a
+  crate directory is added without a `members` entry.
 - The Whitaker suite pin remains an open decision. CI pins the
   `install-whitaker` action to a full commit SHA, so the provisioning action is
   reproducible, but the suite revision that action installs is rolling. Until

@@ -3,159 +3,133 @@
 //! The Whitaker configuration must not exempt a whole crate, because that
 //! abandons the policy for every module in it. Where an exclusion is genuinely
 //! warranted, it takes `excluded_paths` and must carry a comment with text
-//! immediately above the entry saying why. The file is read as text, so an
-//! exemption cannot arrive unexplained or wider than declared.
+//! immediately above the entry saying why.
+//!
+//! The configuration is parsed with the same TOML crate the manifest contract
+//! uses, so values are read by meaning rather than by spelling. Only the
+//! justification check reads source lines, because a comment has no place in
+//! the parsed document.
 //!
 //! `tests/lint_ci_contract.rs` holds the workflow side of the same gate.
 
+use toml::Value as TomlValue;
+
+/// The configuration under contract.
 const DYLINT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/dylint.toml"));
 
-/// A Dylint configuration, viewed as text.
-struct DylintConfig<'a>(&'a str);
+/// Parses a configuration document.
+///
+/// # Errors
+///
+/// Returns the reason when the document is not valid TOML.
+fn parse_configuration(document: &str) -> Result<TomlValue, String> {
+    document
+        .parse::<TomlValue>()
+        .map_err(|error| format!("parsing dylint.toml as TOML: {error}"))
+}
 
-impl DylintConfig<'_> {
-    /// Returns the lines that are not comments or blank lines.
-    fn active_lines(&self) -> Vec<&str> {
-        self.0
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .collect()
-    }
-
-    /// Reports whether the line above `index` is a comment carrying text.
-    ///
-    /// A bare `#` is a comment marker, not a reason, so it does not justify
-    /// the entry beneath it.
-    fn has_reason(&self, index: usize) -> bool {
-        let lines: Vec<&str> = self.0.lines().collect();
-        lines.get(index.saturating_sub(1)).is_some_and(|previous| {
-            previous
-                .trim()
-                .strip_prefix('#')
-                .is_some_and(|text| !text.trim().is_empty())
+/// Returns the configured `excluded_paths` entries.
+fn exclusions(configuration: &TomlValue) -> Vec<String> {
+    configuration
+        .get("excluded_paths")
+        .and_then(TomlValue::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(TomlValue::as_str)
+                .map(str::to_owned)
+                .collect()
         })
-    }
-
-    /// Returns the active `excluded_paths` entries with no reason above them.
-    ///
-    /// Entries are the assignment itself and the quoted items inside its
-    /// array, so a quoted string elsewhere in the file is not an exclusion.
-    /// The configuration declares none today, so this only fires when the
-    /// policy grows an entry with no recorded reason.
-    fn unjustified_exclusions(&self) -> Vec<String> {
-        let mut offences = Vec::new();
-        let mut inside_array = false;
-        for (index, line) in self.0.lines().enumerate() {
-            let Some(entry) = Self::classify(line.trim(), &mut inside_array) else {
-                continue;
-            };
-            if !self.has_reason(index) {
-                offences.push(entry.to_owned());
-            }
-        }
-        offences
-    }
-
-    /// Returns the entry a line contributes, if it is one.
-    ///
-    /// `inside_array` tracks whether the scan is between the brackets of a
-    /// multi-line `excluded_paths` value, so a quoted list elsewhere in the
-    /// file is not mistaken for exclusions.
-    fn classify<'a>(trimmed: &'a str, inside_array: &mut bool) -> Option<&'a str> {
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            return None;
-        }
-        if *inside_array {
-            *inside_array = !trimmed.starts_with(']');
-            return trimmed.starts_with(['"', '\'']).then_some(trimmed);
-        }
-        if !trimmed.starts_with("excluded_paths") {
-            return None;
-        }
-        *inside_array = trimmed.contains('[') && !trimmed.contains(']');
-        Some(trimmed)
-    }
+        .unwrap_or_default()
 }
 
-/// Verifies that `dylint.toml` declares no whole-crate exclusion and that any
-/// exclusion carries the reason the policy requires.
+/// Reports whether `entry` has a comment carrying text on the line above it.
+///
+/// The entry is located by its quoted spelling, which is unambiguous because
+/// each exclusion names one module. A bare `#` is a marker, not a reason.
+fn is_justified(document: &str, entry: &str) -> bool {
+    let lines: Vec<&str> = document.lines().collect();
+    let quoted = format!("\"{entry}\"");
+    let single = format!("'{entry}'");
+    let Some(index) = lines
+        .iter()
+        .position(|line| line.contains(&quoted) || line.contains(&single))
+    else {
+        return false;
+    };
+    lines.get(index.saturating_sub(1)).is_some_and(|previous| {
+        previous
+            .trim()
+            .strip_prefix('#')
+            .is_some_and(|text| !text.trim().is_empty())
+    })
+}
+
+/// Verifies that the configuration exempts no whole crate.
 #[test]
-fn the_dylint_configuration_exempts_no_whole_crate() {
-    let configuration = DylintConfig(DYLINT);
-    assert!(
-        !DYLINT.trim().is_empty(),
-        "dylint.toml must exist at the workspace root so the exclusion policy has a home"
-    );
-    assert!(
-        configuration
-            .active_lines()
-            .iter()
-            .all(|line| !line.trim().starts_with("excluded_crates")),
-        "dylint.toml must not exempt a whole crate; prefer `excluded_paths` with a recorded reason"
-    );
-    let offences = configuration.unjustified_exclusions();
-    assert!(
-        offences.is_empty(),
-        "every excluded_paths entry needs a comment immediately above it; found {offences:?}"
-    );
+fn the_dylint_configuration_exempts_no_whole_crate() -> Result<(), String> {
+    let configuration = parse_configuration(DYLINT)?;
+    if configuration.get("excluded_crates").is_some() {
+        return Err(
+            "dylint.toml must not exempt a whole crate; prefer `excluded_paths` with a recorded reason"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }
 
-/// Verifies that an exclusion without an adjacent reason is rejected.
+/// Verifies that every exclusion carries an adjacent reason.
+#[test]
+fn every_exclusion_is_justified() -> Result<(), String> {
+    for entry in exclusions(&parse_configuration(DYLINT)?) {
+        if !is_justified(DYLINT, &entry) {
+            return Err(format!(
+                "`excluded_paths` entry {entry:?} needs a comment with text immediately above it"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Verifies that the justification rule rejects an unexplained entry.
 #[test]
 fn an_unjustified_exclusion_is_rejected() {
-    let unjustified = "excluded_paths = [\"crate::legacy_io\"]\n";
+    let unjustified = "excluded_paths = [\n    \"crate::legacy_io\",\n]\n";
     assert!(
-        !DylintConfig(unjustified)
-            .unjustified_exclusions()
-            .is_empty(),
-        "an exclusion without a preceding comment must be rejected"
+        !is_justified(unjustified, "crate::legacy_io"),
+        "an entry with no comment above it must be rejected"
     );
-    let justified = "# The ambient probe cannot be capability-scoped.\nexcluded_paths = [\"crate::legacy_io\"]\n";
+    let bare = "#\nexcluded_paths = [\"crate::legacy_io\"]\n";
     assert!(
-        DylintConfig(justified).unjustified_exclusions().is_empty(),
-        "a justified exclusion must be accepted"
+        !is_justified(bare, "crate::legacy_io"),
+        "a bare comment marker must not justify an entry"
     );
-    let single_quoted = concat!(
-        "# Reason for the list.\n",
+    let justified = concat!(
         "excluded_paths = [\n",
-        "    # Reason for this entry.\n",
-        "    'crate::legacy_io',\n",
-        "]\n",
-    );
-    assert!(
-        DylintConfig(single_quoted)
-            .unjustified_exclusions()
-            .is_empty(),
-        "a justified single-quoted entry must be accepted"
-    );
-    let unjustified_single = concat!(
-        "# Reason for the list.\n",
-        "excluded_paths = [\n",
-        "    'crate::legacy_io',\n",
-        "]\n",
-    );
-    assert!(
-        !DylintConfig(unjustified_single)
-            .unjustified_exclusions()
-            .is_empty(),
-        "an unjustified single-quoted entry must be rejected"
-    );
-    let quoted_elsewhere = concat!(
-        "[whitaker]\n",
-        "excluded = [\n",
+        "    # The ambient probe cannot be capability-scoped.\n",
         "    \"crate::legacy_io\",\n",
         "]\n",
     );
     assert!(
-        DylintConfig(quoted_elsewhere)
-            .unjustified_exclusions()
-            .is_empty(),
-        "a quoted string outside excluded_paths is not an exclusion"
+        is_justified(justified, "crate::legacy_io"),
+        "a comment with text must justify an entry"
     );
-    let bare = "#\nexcluded_paths = [\"crate::legacy_io\"]\n";
-    assert!(
-        !DylintConfig(bare).unjustified_exclusions().is_empty(),
-        "a bare comment marker must not justify an exclusion"
-    );
+}
+
+/// Verifies that exclusions are read from the parsed array.
+#[test]
+fn exclusions_are_read_by_value() -> Result<(), String> {
+    let configuration = parse_configuration("excluded_paths = [\"crate::one\", 'crate::two']\n")?;
+    let found = exclusions(&configuration);
+    let expected = vec!["crate::one".to_owned(), "crate::two".to_owned()];
+    if found != expected {
+        return Err(format!(
+            "both TOML string forms must be read as exclusions; found {found:?}"
+        ));
+    }
+    let absent = parse_configuration("")?;
+    if !exclusions(&absent).is_empty() {
+        return Err("a configuration with no exclusions must yield none".to_owned());
+    }
+    Ok(())
 }

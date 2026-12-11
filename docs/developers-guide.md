@@ -478,8 +478,8 @@ arguments, including an undocumented private item caught by the inherited
 the root `[workspace.lints.clippy]` table and every manifest that
 `cargo metadata` reports, so a package that stops opting in, or a baseline
 entry that is downgraded, fails before the gate can silently narrow.
-`tests/lint_workspace_inheritance_contract.rs` reads the manifests and holds
-the inheritance rule below.
+`tests/lint_manifest_contract.rs` holds the inheritance rule below, alongside
+the baseline level.
 
 #### Adding a crate to the workspace
 
@@ -495,10 +495,10 @@ Two omissions are invisible to every other gate. A crate directory that no
 `members` entry names is compiled by no gate and linted by none, and a member
 that keeps its own `[lints.clippy]`, `[lints.rust]`, or `[lints.rustdoc]` table
 replaces the shared policy with whatever it happens to declare.
-`tests/lint_workspace_inheritance_contract.rs` enforces both: it requires the
-opt-in in the root manifest and in every member, rejects a local lint table,
-fails for a `crates/*` directory missing from `members`, and requires each
-`[workspace.lints.*]` table to carry at least one rule. Put all lint
+`tests/lint_manifest_contract.rs` enforces the opt-in in every package
+`cargo metadata` reports, rejects a package that defines its own
+`[lints.clippy]`, `[lints.rust]`, or `[lints.rustdoc]` table, and fails for a
+`crates/*` directory that is not a workspace package. Put all lint
 configuration in the root `Cargo.toml`; a rule that one package must not follow
 is a `#[expect(…, reason = "…")]` at the site, not a local table.
 

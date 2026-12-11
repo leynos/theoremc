@@ -43,7 +43,7 @@ The trace is
 `issue #99 criterion -> Makefile/CI line -> contract test -> gate result`. The
 issue #98 trace is
 `issue #98 baseline -> [workspace.lints.*] ->
-tests/lint_workspace_inheritance_contract.rs -> make lint`.
+tests/lint_manifest_contract.rs -> make lint`.
 
 ## Context and orientation
 
@@ -141,11 +141,11 @@ implementation is wrong, plus one recorded gate run.
    arguments, and environment overrides. Verified by the synthetic cases in
    `tests/lint_ci_contract.rs`.
 7. The #98 baseline applies to the root package and every member. Inheritance
-   is verified by `tests/lint_workspace_inheritance_contract.rs`, which
-   requires the opt-in and a non-empty table per area but does not compare
-   individual rules. The rule-by-rule baseline was verified once by a direct
-   comparison of `[workspace.lints.*]` against Netsuke, which found no missing
-   rule; that comparison is the baseline evidence, not a standing contract.
+   is verified by `tests/lint_manifest_contract.rs`, which requires the opt-in
+   and a non-empty table per area but does not compare individual rules. The
+   rule-by-rule baseline was verified once by a direct comparison of
+   `[workspace.lints.*]` against Netsuke, which found no missing rule; that
+   comparison is the baseline evidence, not a standing contract.
 
 Non-vacuity: each rule has a synthetic case that fails for the intended reason.
 The repository-level cases are also negative controls in practice: they fail if
@@ -173,7 +173,9 @@ the committed file changes in the way the rule forbids.
       bypass keys, make arguments, environment overrides, installer pin, and
       exclusion justifications, each with synthetic failing cases.
 - [x] (2026-11-23) Rejected `exit 0` in `tests/lint_makefile_contract.rs`.
-- [x] (2026-11-23) Added `tests/lint_workspace_inheritance_contract.rs`.
+- [x] (2026-11-23) Added the inheritance contract, later folded into
+      `tests/lint_manifest_contract.rs` after issue #100 landed an equivalent
+      package-discovery check.
 - [x] (2026-11-23) Asserted the lint name and member source path in
       `tests/lint_workspace_execution.rs`.
 - [x] (2026-11-23) Contract tests, Clippy, formatting, Markdown lint, Mermaid,
@@ -273,9 +275,9 @@ monthly reviewed-line budget.
 
 The lesson is proportionate scope. The contracts now do what the issue needs
 without a parser: `tests/lint_ci_contract.rs` and
-`tests/lint_workspace_inheritance_contract.rs` are line- and table-oriented
-checks over files this repository owns, each under 330 lines, with each rule
-covered by a synthetic case. The Makefile contract gains one fragment check.
-The ten review rounds and their parser findings remain in the git history and in
+`tests/lint_manifest_contract.rs` are table-oriented checks over files this
+repository owns, each under 330 lines, with each rule covered by a synthetic
+case. The Makefile contract gains one fragment check. The ten review rounds and
+their parser findings remain in the git history and in
 `Surprises & discoveries`; they are superseded by this simpler design, not by
 suppression.
