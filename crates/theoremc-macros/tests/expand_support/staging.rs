@@ -11,7 +11,7 @@
 //! trybuild itself uses, and is passed in explicitly. Staging never reads the
 //! process environment and never mutates process state.
 
-use std::process::Command;
+use std::{env, ffi::OsString, process::Command};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir as Utf8Dir};
@@ -22,22 +22,41 @@ const PACKAGE: &str = "theoremc-macros";
 /// The directory inside the generated trybuild project matching this crate.
 const PROJECT_FIXTURE_DIR: &str = "tests/expand";
 
+/// Resolves the Cargo executable trybuild itself will run.
+///
+/// trybuild selects Cargo at runtime from `CARGO`, falling back to `cargo`.
+/// Staging must use the same executable: a different one can resolve a
+/// different `target_directory`, and a relocated test binary can retain a
+/// compile-time path that no longer exists.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "trybuild selects its Cargo from the runtime CARGO variable, so staging must read the same variable at this test boundary to agree on the target directory"
+)]
+fn cargo_executable() -> OsString {
+    cargo_from(env::var_os("CARGO"))
+}
+
+/// Maps an optional `CARGO` value to the executable trybuild would run.
+///
+/// Split from the process boundary so the fallback is testable without
+/// changing the environment.
+fn cargo_from(value: Option<OsString>) -> OsString {
+    value.unwrap_or_else(|| OsString::from("cargo"))
+}
+
 /// Resolves the target directory the trybuild child Cargo will build into.
 ///
 /// Cargo reports one `target_directory` for the workspace. Running the same
-/// `cargo metadata` invocation trybuild runs, from the same working directory
-/// with the same environment, yields the value trybuild will use, so a staged
-/// fixture and the compiler agree on one location.
+/// `cargo metadata` invocation trybuild runs, with the same executable, from
+/// the same working directory and environment, yields the value trybuild will
+/// use, so a staged fixture and the compiler agree on one location.
 ///
 /// # Errors
 ///
 /// Returns a message naming the failed command, the exit status, or the JSON
 /// problem when Cargo cannot run or reports no usable target directory.
 pub fn target_directory(crate_root: &Utf8Path) -> Result<Utf8PathBuf, String> {
-    // `CARGO` is baked in at compile time; reading it there keeps this function
-    // free of a runtime process-environment read.
-    let cargo = env!("CARGO");
-    let output = Command::new(cargo)
+    let output = Command::new(cargo_executable())
         .args(["metadata", "--no-deps", "--format-version=1"])
         .current_dir(crate_root)
         .output()

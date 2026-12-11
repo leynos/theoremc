@@ -52,6 +52,10 @@ builds that serial group could not finish inside the job.
   dependencies compile once per run, and once per `cargo clean`.
   [ADR-0022](adr-0022-environment-seam-boundaries.md) names the read of
   [ADR-0021](adr-0021-environment-seam-boundaries.md) names the read of
+  [ADR-0021](adr-0021-environment-seam-boundaries.md) names the read of
+  `CARGO_TARGET_DIR` as an approved composition root: `ambient_target_base`
+  captures it once, and the pure `fixture_target_dir` selector owns the
+  directory choice, creation, and canonicalization.
 - Each fixture's package is renamed to a short unique name,
   `fx_<pid>_<sequence>_<clock>`: the process id separates concurrent processes,
   the sequence number separates fixtures within one, and the clock separates
