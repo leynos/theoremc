@@ -97,7 +97,18 @@ impl CharKind {
     }
 }
 
-/// Decides whether a separator belongs between two characters.
+/// Decides whether an underscore separates `current` from `previous`.
+///
+/// The rules preserve word and acronym boundaries while lower-casing:
+///
+/// - a lower-case letter or digit followed by an upper-case letter starts a
+///   new word;
+/// - a digit after a letter, and a lower-case letter after a digit, start a
+///   new segment;
+/// - an underscore already adjacent to either character suppresses a second;
+/// - between two upper-case letters, a separator is inserted only when `next`
+///   is lower-case, so the split sits at the end of an acronym. `HTTPServer`
+///   therefore separates as `HTTP_Server` and renders as `http_server`.
 fn should_insert_slug_separator(previous: char, current: char, next: Option<char>) -> bool {
     use CharKind::{Digit, Lower, Underscore, Upper};
 
