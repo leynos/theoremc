@@ -549,7 +549,8 @@ lazily; `mockable::Env` and the CLI's existing `MapEnv` sources for a growing
 shared group; and `Command::env_clear` plus explicit `Command::env` values for
 a child process. The approved roots are `BuildScriptContext::from_cargo_env`,
 `manifest_dir_from_env`, `HostEnv::capture`, `ambient_target_base`,
-`kani_is_required`, and the `GlobalOptions` derive. Adding a boundary is an
+`cargo_executable` in the trybuild staging support, `kani_outcome`,
+`rustup_proxy`, and the `GlobalOptions` derive. Adding a boundary is an
 ADR-level change.
 
 The build-script seam is the worked example. `BuildScriptContext` in

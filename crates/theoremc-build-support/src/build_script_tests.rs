@@ -203,6 +203,29 @@ fn lookup_reads_both_cargo_variables_into_the_context(
     Ok(())
 }
 
+/// The successful lookup asks for the manifest directory first, then the
+/// output directory, so the two values cannot be swapped by a refactor that
+/// still passes the individual value assertions.
+#[rstest]
+fn lookup_reads_the_manifest_before_the_output_directory(
+    build_script_fixture: Result<BuildScriptFixture, Box<dyn Error>>,
+) -> Result<(), Box<dyn Error>> {
+    let fixture = build_script_fixture?;
+    let mut asked = Vec::new();
+
+    BuildScriptContext::from_lookup(|variable| {
+        asked.push(variable);
+        fixture.read_cargo_variable(variable)
+    })?;
+
+    require_equal(
+        &asked,
+        &vec!["CARGO_MANIFEST_DIR", "OUT_DIR"],
+        "variables read by a successful lookup, in order",
+    )?;
+    Ok(())
+}
+
 #[rstest]
 #[case::manifest_dir("CARGO_MANIFEST_DIR")]
 #[case::output_dir("OUT_DIR")]

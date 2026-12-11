@@ -84,6 +84,10 @@ those components receive their inputs changes.
 
 The ExecPlan file itself is excluded from every size count.
 
+Revised 2026-12-11: the delivered scope exceeded the file and code budgets (24
+files, about 1,329 net Rust lines). Decision D7 records the accepted exception
+and why it is not unplanned feature work.
+
 ## Risks
 
 - Risk: `cargo metadata` resolves a different target directory than the
@@ -235,6 +239,23 @@ The ExecPlan file itself is excluded from every size count.
   no algebraic or concurrency invariant. Stronger methods would leave the
   third-party Cargo and Clippy interfaces unverified anyway. Date/Author:
   2026-11-23, implementing agent.
+
+- D7. Decision: accept the scope recorded below rather than reopening the
+  plan's size tolerances, under the assignment's instruction to carry this PR
+  to a merge. Rationale: the delivered diff touches 24 non-ExecPlan files and
+  adds about 1,329 net Rust lines, over the plan's 20-file and 900-line
+  escalation thresholds. The excess is not unplanned feature work: it is the
+  seam restructuring the issue requires, its tests, the reviewer-driven test
+  consolidation, and the rebase repairs (ADR renumbering, threading `HostEnv`
+  through a helper `main` added, and matching trybuild's runtime Cargo
+  selection). No additional product scope was taken. Date/Author: 2026-12-11,
+  implementing agent, under the user's delivery instruction.
+- D8. Decision: ADR-0012 keeps its original Decision text; the environment-root
+  note is a dated `## Addendum` after the existing addenda. Rationale: the
+  plan's "do not edit completed ADRs retroactively" rule and the documentation
+  style guide both treat accepted decisions as historical. The earlier
+  insertion inside `## Decision` was moved by commit `dc3fc6f`. Date/Author:
+  2026-12-11, implementing agent.
 
 ## Outcomes & retrospective
 
@@ -555,8 +576,11 @@ Capture long gate output with `tee` under `/tmp` and review it afterwards.
 
 - `make check-fmt` passes.
 - `make lint` passes with the six disallowed methods denied and no `allow`.
-- `make test` passes; the new unit and integration cases run in the default
-  parallel test group (no serialization).
+- `make test` passes. No environment mutex or serialized test group is
+  added. The `expand` and `lint_workspace_execution` binaries already join the
+  repository's `nested-cargo-builds` resource group because they spawn Cargo
+  and Clippy; that group protects shared build resources, not environment
+  state, and `.config/nextest.toml` is unchanged here.
 - `make markdownlint`, `make nixie`, and `make spelling` pass.
 - `tests/lint_workspace_execution.rs` proves a direct `std::env::var` fails
   under the copied `clippy.toml` and a reasoned `#[expect]` passes.
@@ -617,3 +641,19 @@ be added outside ADR-0018's approved roots.
 - 2026-12-11: Rebased onto `main` at `ac1b305`. ADR-0014 through ADR-0017 are
   now taken by merged work, so the record is renumbered to ADR-0018 and all
   references follow it.
+- [x] (2026-12-11) Rebased the full branch onto `origin/main` `ac1b305`
+  (25 commits, 276 files upstream). Resolved index conflicts, renumbered the
+  ADR to 0018 because `main` had taken 0014-0017, and fixed a replay gap in
+  `assert_explicit_selector_fails`, a helper `main` added after this branch's
+  base.
+- [x] (2026-12-11) Hosted `build-test` passed on `9d3b430` (14m 8s), running
+  `make check-fmt`, `make check-adr-rfc-names`, markdownlint, `make spelling`,
+  `make lint`, `make typecheck`, `make msrv`, `make check-agent-native` and
+  `make test`. Hosted `Kani`, `coverage`, CodeScene and Gecko also pass.
+- [x] (2026-12-11) CodeRabbit's ExecPlan assessment found six items; all were
+  addressed: trybuild's runtime Cargo selection is mirrored in staging; the
+  fixture-base tests now cover a genuinely relative base and the exact
+  fallback; the lint contract covers all six workspace members; the
+  approved-root list names `kani_outcome` and `rustup_proxy`; ADR-0012 records
+  its note as an addendum; and D7/D8 record the scope exception and that
+  correction.

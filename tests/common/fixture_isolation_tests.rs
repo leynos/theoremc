@@ -5,7 +5,7 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use proptest::prelude::*;
 
 use super::{
-    first_unused_suffix, fixture_target_dir, suffix_is_taken, unique_suffix,
+    first_unused_suffix, fixture_target_dir, repository_root, suffix_is_taken, unique_suffix,
     with_unique_package_name,
 };
 
@@ -211,18 +211,44 @@ fn a_non_canonical_base_is_canonicalized_before_it_is_returned() {
     );
 }
 
+/// A relative base resolves against the process working directory and is
+/// canonicalized. The temporary directory is created inside the working
+/// directory so the base is genuinely relative, and its guard removes it.
+#[test]
+fn a_relative_base_resolves_against_the_working_directory() {
+    let temp =
+        tempfile::tempdir_in(".").expect("a temporary directory under the working directory");
+    let base = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
+    assert!(
+        !base.is_absolute(),
+        "this case needs a relative base, got {base}"
+    );
+
+    let target = fixture_target_dir(Some(base)).expect("a relative base is usable");
+
+    let expected = base
+        .canonicalize_utf8()
+        .expect("the relative temporary directory canonicalizes")
+        .join("theoremc-fixture-builds");
+    assert_eq!(
+        target, expected,
+        "a relative base must resolve against the working directory and canonicalize"
+    );
+}
+
 /// With no injected base, the fixture target falls inside the repository's
 /// `target`, which is what keeps it warm and removable by `cargo clean`.
 #[test]
 fn an_absent_base_falls_back_to_the_repository_target() {
     let target = fixture_target_dir(None).expect("the repository target is usable");
 
-    assert!(
-        target.ends_with("theoremc-fixture-builds"),
-        "{target} must end with the shared directory name"
-    );
-    assert!(
-        target.is_absolute(),
-        "{target} must be absolute so child commands agree on one location"
+    let expected = repository_root()
+        .join("target")
+        .join("theoremc-fixture-builds")
+        .canonicalize_utf8()
+        .expect("the repository fixture target canonicalizes");
+    assert_eq!(
+        target, expected,
+        "an absent base must resolve to the canonical repository fixture target"
     );
 }

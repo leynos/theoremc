@@ -103,6 +103,23 @@ fn manifest_dir_from_env_reports_missing_manifest_dir() {
     assert!(matches!(error, MacroExpansionError::MissingManifestDir));
 }
 
+/// A non-Unicode value is still a failed lookup, and the caller cannot act on
+/// it differently from an absent variable.
+#[test]
+fn manifest_dir_from_env_reports_a_non_unicode_manifest_dir() {
+    let error = manifest_dir_from_reader(|_| {
+        Err(std::env::VarError::NotUnicode(std::ffi::OsString::from(
+            "not utf-8",
+        )))
+    })
+    .expect_err("a non-Unicode CARGO_MANIFEST_DIR should return an error");
+
+    assert!(
+        matches!(error, MacroExpansionError::MissingManifestDir),
+        "any lookup failure must map to MissingManifestDir, got {error:?}"
+    );
+}
+
 #[test]
 fn manifest_dir_from_env_supports_expansion_from_valid_manifest_dir()
 -> Result<(), Box<dyn std::error::Error>> {

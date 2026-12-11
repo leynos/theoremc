@@ -8,7 +8,9 @@ use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use rstest::rstest;
 
-use super::{stage_fixtures, target_directory_from_metadata};
+use std::ffi::OsString;
+
+use super::{cargo_from, stage_fixtures, target_directory_from_metadata};
 
 /// Reports mismatched values without panicking inside a fallible test.
 fn require_equal<T: std::fmt::Debug + PartialEq + ?Sized>(
@@ -196,4 +198,20 @@ fn staging_creates_the_project_directory_when_absent() -> Result<(), Box<dyn std
     } else {
         Err(std::io::Error::other(format!("staging should create {staged}")).into())
     }
+}
+
+/// trybuild falls back to bare `cargo` when `CARGO` is unset, and staging must
+/// follow the same rule or the two can resolve different target directories.
+#[test]
+fn cargo_selection_matches_trybuilds_fallback() {
+    assert_eq!(
+        cargo_from(None),
+        OsString::from("cargo"),
+        "an unset CARGO must fall back to bare `cargo`, as trybuild does"
+    );
+    assert_eq!(
+        cargo_from(Some(OsString::from("/opt/toolchain/bin/cargo"))),
+        OsString::from("/opt/toolchain/bin/cargo"),
+        "a set CARGO must be used unchanged"
+    );
 }

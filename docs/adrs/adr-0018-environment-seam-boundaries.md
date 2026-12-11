@@ -116,8 +116,15 @@ reasoned `#[expect]`:
   for `PATH`, `RUSTUP_HOME`, `HOME`, and `USERPROFILE`.
 - `ambient_target_base` in `tests/common/fixture_isolation.rs`, for
   `CARGO_TARGET_DIR`.
-- `kani_is_required` in `tests/theorem_file_macro_bdd/cargo_runner.rs`, for
+- `cargo_executable` in
+  `crates/theoremc-macros/tests/expand_support/staging.rs`, for `CARGO`. It
+  uses the executable trybuild itself runs, so the metadata lookup and the
+  trybuild child agree on one target directory.
+- `kani_outcome` in `tests/theorem_file_macro_bdd.rs`, for
   `THEOREMC_REQUIRE_KANI`.
+- `rustup_proxy` in
+  `crates/cargo-theorem/tests/workspace_resolution/rustup.rs`, for `CARGO_HOME`
+  and `HOME`; the value is copied into the child it spawns.
 - The OrthoConfig derive on `GlobalOptions`, whose expansion reads the process
   environment; `crates/cargo-theorem/src/config/mod.rs` declares that module
   under the expectation.

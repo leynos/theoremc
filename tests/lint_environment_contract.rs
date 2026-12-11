@@ -140,7 +140,7 @@ fn the_workspace_forbids_unsafe_code() {
 /// a hole shaped like that crate.
 #[test]
 fn every_member_inherits_the_workspace_lints() {
-    let members: [(&str, &str); 5] = [
+    let members: [(&str, &str); 7] = [
         (
             "crates/test-helpers/Cargo.toml",
             include_str!(concat!(
@@ -175,6 +175,17 @@ fn every_member_inherits_the_workspace_lints() {
                 env!("CARGO_MANIFEST_DIR"),
                 "/crates/theoremc-macros/Cargo.toml"
             )),
+        ),
+        (
+            "crates/theoremc-runner/Cargo.toml",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/crates/theoremc-runner/Cargo.toml"
+            )),
+        ),
+        (
+            "Cargo.toml",
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
         ),
     ];
     for (path, manifest) in members {
