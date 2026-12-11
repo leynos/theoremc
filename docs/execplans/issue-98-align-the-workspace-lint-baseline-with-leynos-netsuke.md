@@ -224,27 +224,60 @@ Acceptance commands: the full gate list above.
   once the targeted checks finished, because the shared compiler pool was
   saturated by other agents (hundreds of queued crates, waits over 150 s).
 
-### Final gate run on `d97e8a2`
+### Final gate run on `56eb35a`
 
-| Gate                                    | Result                                                |
-| --------------------------------------- | ----------------------------------------------------- |
-| `make check-fmt`                        | pass                                                  |
-| `make lint` (rustdoc, Clippy, Whitaker) | pass                                                  |
-| `make msrv`                             | pass                                                  |
-| `make typecheck`                        | pass                                                  |
-| `make markdownlint`                     | pass                                                  |
-| `make nixie`                            | pass                                                  |
-| `make spelling`                         | pass                                                  |
-| `make check-adr-rfc-names`              | pass                                                  |
-| wildcard-import Clippy                  | pass                                                  |
-| `cargo modules graph --acyclic`         | unavailable locally; `cargo-modules` is not installed |
+| Gate                                    | Result                               |
+| --------------------------------------- | ------------------------------------ |
+| `make check-fmt`                        | pass                                 |
+| `make lint` (rustdoc, Clippy, Whitaker) | pass                                 |
+| `make msrv`                             | pass                                 |
+| `make typecheck`                        | pass                                 |
+| `make markdownlint`                     | pass                                 |
+| `make nixie`                            | pass                                 |
+| `make spelling`                         | pass                                 |
+| `make check-adr-rfc-names`              | pass                                 |
+| wildcard-import Clippy                  | pass                                 |
+| `make test`                             | see below                            |
+| `cargo modules graph --acyclic`         | not applicable as written; see below |
+
+Hosted `build-test`, `coverage`, Kani, CodeScene and Gecko all pass at
+`56eb35a`. The wildcard-import Clippy run (`-D clippy::wildcard_imports`) and
+`make nixie` were repeated on that head.
 
 The baseline was re-checked again on 2026-12-11, when Netsuke `main` stood at
 `deec7977`. The Clippy and rustdoc tables are unchanged from the original
 comparison, and the Rust table adds only `cfg(netsuke_runtime)`, a
 Netsuke-specific cfg that TheoremC does not register; the omission is recorded
 beside the setting in `Cargo.toml` and in ADR-0018.
-| `make test` | see below |
+
+#### Acyclicity gate investigation
+
+`cargo-modules` is not part of the provisioned toolchain. It was installed with
+`cargo binstall cargo-modules` (0.28.0) to run the approved gate. Version
+0.28.0 renames the old `graph` subcommand to `dependencies`, so the literal
+command no longer exists.
+
+`cargo modules dependencies --acyclic` does not yield a usable pass/fail gate
+for this workspace:
+
+- The full item graph reports
+  `theoremc_macros::error::MacroExpansionError` and its inherent method
+  `to_compile_error(&self)` as a cycle. The method's `&self` reference creates
+  the return edge to the type that owns it. The tool's own README demonstrates
+  the same owns/self-reference pattern on its own source, and the display
+  filters (`--no-fns`, `--no-types`, `--no-owns`) do not affect the check.
+- Restricting the graph to modules leaves only `uses` edges between parents and
+  their child modules, which are mutual by construction in Rust: the parent
+  declares the child and the child refers back through `super::`. A module-only
+  cycle check reports such parent/child pairs for `theoremc-build-support`,
+  `theoremc-core` and `theoremc-runner`, so no crate with submodules can pass.
+- With `--all-features`, the tool panics inside `ra_ap_hir` 0.0.358 for
+  `theoremc-build-support`, `theoremc-core` and `theoremc-runner`. The flat
+  root package `theoremc` and `test-helpers` are trivially acyclic, and
+  `theoremc-macros` passes the module-only check.
+
+The approved gate is therefore recorded as not applicable as written rather
+than as a pass.
 
 Three findings were fixed rather than suppressed: `clippy::doc_markdown` wanted
 the project name in backticks; `format!(concat!(..))` cannot capture a variable
