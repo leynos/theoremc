@@ -79,10 +79,10 @@ stricter level, and TheoremC adds none. The rule set is pinned by
    the package's `build.rs`, because that script travels into every consumer
    crate and owns that package's discovery result. `cfg(netsuke_runtime)` is
    not registered, because it names Netsuke's own runtime and no TheoremC crate
-   is compiled with it. The two non-environment
-   disallowed methods (`shell_quote::QuoteRefExt::quoted` and
-   `std::io::IsTerminal::is_terminal`) are omitted because TheoremC has no
-   shell-quoting dependency and performs no terminal detection.
+   is compiled with it. The two non-environment disallowed methods
+   (`shell_quote::QuoteRefExt::quoted` and `std::io::IsTerminal::is_terminal`)
+   are omitted because TheoremC has no shell-quoting dependency and performs no
+   terminal detection.
 4. **Environment access is injected, not exempted.** Production code reads the
    environment through an injected reader; tests pass a stub. The seven
    `std::env` methods are disallowed in `clippy.toml` with reasons that name

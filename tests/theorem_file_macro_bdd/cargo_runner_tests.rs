@@ -133,53 +133,29 @@ fn a_failure_after_a_successful_probe_fails_the_check(#[case] check: &str, #[cas
     );
 }
 
-#[test]
-fn compose_rustflags_without_inherited_flags_keeps_the_standard() {
-    let composed = compose_rustflags("-Zthreads=8", &[]);
-
+/// Composition keeps the standard and the denial and drops any lint cap.
+///
+/// The separated `--cap-lints warn` spelling carries its value in the next
+/// argument, so that case proves the value is dropped with the flag.
+#[rstest]
+#[case::no_inherited(&[], &["-Zthreads=8", "-D", "warnings"])]
+#[case::inherited(&["-Cdebuginfo=1"], &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"])]
+#[case::joined_cap(
+    &["--cap-lints=warn", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::separated_cap(
+    &["--cap-lints", "warn", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+fn compose_rustflags_keeps_the_standard_and_drops_lint_caps(
+    #[case] inherited: &[&str],
+    #[case] expected: &[&str],
+) {
     assert_eq!(
-        composed,
-        flags(&["-Zthreads=8", "-D", "warnings"]),
-        "the standard and the denial should both be present"
-    );
-}
-
-#[test]
-fn compose_rustflags_places_inherited_flags_before_the_denial() {
-    let composed = compose_rustflags("-Zthreads=8", &flags(&["-Cdebuginfo=1"]));
-
-    assert_eq!(
-        composed,
-        flags(&["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"]),
-        "inherited flags should sit between the standard and the denial"
-    );
-}
-
-#[test]
-fn compose_rustflags_drops_a_joined_lint_cap() {
-    let composed = compose_rustflags(
-        "-Zthreads=8",
-        &flags(&["--cap-lints=warn", "-Cdebuginfo=1"]),
-    );
-
-    assert_eq!(
-        composed,
-        flags(&["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"]),
-        "an inherited cap must not survive to soften the denial"
-    );
-}
-
-#[test]
-fn compose_rustflags_drops_a_separated_lint_cap_and_its_value() {
-    let composed = compose_rustflags(
-        "-Zthreads=8",
-        &flags(&["--cap-lints", "warn", "-Cdebuginfo=1"]),
-    );
-
-    assert_eq!(
-        composed,
-        flags(&["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"]),
-        "the separated spelling should lose both its flag and its value"
+        compose_rustflags("-Zthreads=8", &flags(inherited)),
+        flags(expected),
+        "composed flags for inherited {inherited:?}"
     );
 }
 
