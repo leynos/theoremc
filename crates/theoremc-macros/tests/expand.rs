@@ -4,7 +4,10 @@
 //! `target_directory`. This harness resolves the same value once, through the
 //! same Cargo invocation, and passes it explicitly to the staging step, so the
 //! fixtures land where the trybuild child Cargo looks and no test needs to read
-//! `CARGO_TARGET_DIR` or mutate the process environment.
+//! `CARGO_TARGET_DIR` or mutate the process environment. After trybuild runs,
+//! the harness also asserts that trybuild's generated manifest exists beneath
+//! that value, which observes that trybuild's own metadata call agreed with
+//! ours.
 
 use camino::Utf8PathBuf;
 
@@ -51,5 +54,18 @@ fn compile_errors() -> Result<(), Box<dyn std::error::Error>> {
     t.compile_fail("tests/expand/moved_referenced_type.rs");
     t.compile_fail("tests/expand/signature_drift.rs");
     t.compile_fail("tests/expand/zero_unwind.rs");
+
+    // trybuild writes its generated project beneath the target it resolved.
+    // Staging creates only the fixture subtree, so the generated manifest is
+    // trybuild's own output and proves that its metadata call chose the same
+    // target the harness resolved.
+    let project = target.join("tests/trybuild/theoremc-macros");
+    if !project.join("Cargo.toml").is_file() {
+        return Err(format!(
+            "trybuild must generate its project under the target directory the harness \
+             resolved ({project}); a different target means the two metadata calls disagreed"
+        )
+        .into());
+    }
     Ok(())
 }
