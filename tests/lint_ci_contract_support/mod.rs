@@ -19,6 +19,9 @@ pub(crate) use workflow_contract_support::{
 #[path = "verifier.rs"]
 mod verifier;
 
+#[path = "installer.rs"]
+mod installer;
+
 pub(crate) use verifier::verify_lint_gate;
 
 /// A pinned Whitaker install step, as the synthetic jobs spell it.
@@ -199,11 +202,7 @@ fn segment_goals(segment: &str) -> Vec<&str> {
         if !options_done && token == "--" {
             options_done = true;
         } else if !options_done && token.starts_with('-') {
-            let next_is_value = tokens
-                .clone()
-                .next()
-                .is_some_and(|value| value.chars().all(|c| c.is_ascii_digit()));
-            if takes_argument(token) || (takes_numeric_argument(token) && next_is_value) {
+            if option_consumes_next(token, tokens.clone()) {
                 tokens.next();
             }
         } else {
@@ -219,14 +218,15 @@ fn segment_goals(segment: &str) -> Vec<&str> {
 /// `-j` and `-l` take an *optional* numeric argument, so `make -j lint` means
 /// "unlimited jobs, build lint" and must not swallow the goal. The fixed-arity
 /// options always consume the next token.
-fn takes_argument(option: &str) -> bool {
-    matches!(option, "-f" | "-C" | "-I" | "-o" | "-W")
-}
-
-/// Reports whether a Make option consumes the following token when it is
-/// numeric.
-fn takes_numeric_argument(option: &str) -> bool {
-    matches!(option, "-j" | "-l")
+fn option_consumes_next<'a>(option: &str, mut rest: impl Iterator<Item = &'a str>) -> bool {
+    if matches!(option, "-f" | "-C" | "-I" | "-o" | "-W") {
+        return true;
+    }
+    if !matches!(option, "-j" | "-l") {
+        return false;
+    }
+    rest.next()
+        .is_some_and(|value| value.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Returns the reference a step's own `uses:` key names.
