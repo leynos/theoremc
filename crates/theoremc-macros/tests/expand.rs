@@ -35,7 +35,7 @@ const STAGED_FIXTURES: [&str; 11] = [
 #[test]
 fn compile_errors() -> Result<(), Box<dyn std::error::Error>> {
     let crate_root = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let target = target_directory(&crate_root)?;
+    let target = target_directory()?;
     stage_fixtures(&crate_root, &target, &STAGED_FIXTURES)?;
 
     let t = trybuild::TestCases::new();

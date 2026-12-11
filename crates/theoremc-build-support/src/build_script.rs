@@ -331,5 +331,13 @@ fn required_cargo_path(
 }
 
 #[cfg(test)]
+#[path = "build_script_test_support.rs"]
+mod test_support;
+
+#[cfg(test)]
 #[path = "build_script_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "build_script_context_tests.rs"]
+mod context_tests;
