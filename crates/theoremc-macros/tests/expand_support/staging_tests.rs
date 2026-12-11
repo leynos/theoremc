@@ -1,8 +1,9 @@
 //! Direct tests for trybuild fixture staging.
 //!
-//! The parser is exercised against supplied JSON documents, and staging is
-//! exercised against temporary directories, so nothing here runs Cargo or reads
-//! the process environment.
+//! The parser is exercised against supplied JSON documents, staging against
+//! temporary directories, and one case runs a child `cargo metadata` against a
+//! temporary package to show the lookup follows an explicit child context
+//! rather than changing the parent process.
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
@@ -10,7 +11,7 @@ use rstest::rstest;
 
 use std::ffi::OsString;
 
-use super::{cargo_from, stage_fixtures, target_directory_from_metadata};
+use super::{cargo_from, stage_fixtures, target_directory_from_metadata, target_directory_in};
 
 /// Reports mismatched values without panicking inside a fallible test.
 fn require_equal<T: std::fmt::Debug + PartialEq + ?Sized>(
@@ -214,4 +215,33 @@ fn cargo_selection_matches_trybuilds_fallback() {
         OsString::from("/opt/toolchain/bin/cargo"),
         "a set CARGO must be used unchanged"
     );
+}
+
+/// The lookup follows the working directory and child-only environment it is
+/// given. trybuild inherits these from whoever starts it, so the test supplies
+/// them explicitly rather than changing the parent process.
+#[test]
+fn metadata_follows_the_child_context_it_is_given() -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let root = Utf8Path::from_path(temp.path())
+        .ok_or_else(|| std::io::Error::other("temp dir path is not valid UTF-8"))?
+        .to_path_buf();
+    Dir::create_ambient_dir_all(&root, ambient_authority())?;
+    let capability = Dir::open_ambient_dir(&root, ambient_authority())?;
+    capability.create_dir_all("src")?;
+    capability.write(
+        "Cargo.toml",
+        b"[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )?;
+    capability.write("src/lib.rs", b"")?;
+    let child_target = root.join("child-target");
+
+    let resolved =
+        target_directory_in(Some(&root), &[("CARGO_TARGET_DIR", child_target.as_str())])?;
+
+    require_equal(
+        &resolved,
+        &child_target,
+        "the metadata lookup must follow the child context it is given",
+    )
 }
