@@ -187,29 +187,36 @@ terminates a hang, it does not decide whether slow work is allowed to finish.
 ## Known limitations
 
 Because a fixture command leads its own process group, a signal the test runner
-sends to the *test's* process group does not reach it. If nextest cancels a
-test — on its own timeout, or when the run is interrupted — the fixture command
-and the compiler work under it can outlive the test process. The child's own
-deadline cannot close that gap, because the code that enforces it died with the
-test.
+sends to the *test's* process group does not reach it. Each command is
+therefore started under a POSIX `sh` supervisor: the command runs in the
+background, and a watcher sleeps for the command's deadline plus a margin and
+then kills the whole process group with `kill -KILL 0`. The runner places the
+supervisor at the head of the group, so the group signal reaches the command
+and the watcher together. The supervisor outlives the test process that started
+it, so a cancelled test's survivor is still ended, at most one margin after its
+deadline. While the runner is alive, its own deadline fires first, so an
+overrun is reported with the command and its output rather than as a bare
+signal death.
 
-The harness therefore records the child's process id and start time beside the
-lock, and the next fixture command — which already holds the lock — kills a
-recorded child that is still alive before it starts its own. The kill is safe:
-a process id can be reused, but not with the same start time, and only a child
-that leads its own process group is killed, which is the group the runner
-created. The survivor's lifetime is therefore bounded by the next fixture
-command, and the one-command-at-a-time guarantee holds again from that point.
-It is not restored at the instant of cancellation; only a parent-side death
-signal could do that, and none is available without `unsafe`.
+The lock cannot outlive the process, so the next fixture command also reaps a
+recorded survivor before starting. The supervisor's process id and start time
+are recorded beside the lock; the start time comes from `/proc`, so this check
+is available on Linux only. A host without `/proc`, such as macOS, records
+nothing and treats the reap as a no-op, but the supervisor still bounds the
+survivor. A survivor that cannot be removed fails the next command, which is
+why the record is kept until the kill is confirmed; the alternative would be to
+start a second fixture command beside it.
 
-The alternatives are worse within this repository's constraints. Making the
-child die with its parent on Linux needs `PR_SET_PDEATHSIG`, set from a
-`pre_exec` closure, which is `unsafe`, and the workspace forbids `unsafe`.
-Leaving the child in the test's process group would let cancellation reach it,
-but would give up the timeout cleanup the deadline exists for: killing only
-`cargo` leaves `rustc` and `kani-compiler` running. The trade-off is recorded
-here so a future change can revisit it with the cost in view.
+The remaining limit is the margin: a survivor can live for the deadline plus 30
+seconds after its owner dies, and the exclusion check on a host without `/proc`
+waits for the supervisor instead of acting at once. Closing either gap fully
+would need a supervisor under the harness's own control or a parent-death
+signal, and `PR_SET_PDEATHSIG` is set from a `pre_exec` closure, which is
+`unsafe`; the workspace forbids `unsafe`. Leaving the child in the test's
+process group would let cancellation reach it but would give up the timeout
+cleanup the deadline exists for: killing only `cargo` leaves `rustc` and
+`kani-compiler` running. The trade-off is recorded here so a future change can
+revisit it with the cost in view.
 
 ## Consequences
 

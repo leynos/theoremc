@@ -15,6 +15,35 @@ use super::bounded_command::{CommandFailure, CommandOutput, run_within_deadline_
 use super::child_record;
 use super::fixture_lock::FixtureLock;
 
+/// How long beyond the command's own deadline the supervisor waits.
+///
+/// The fixture runner enforces the deadline itself while it is alive, and its
+/// kill must win so the timeout is reported with the command and its output.
+/// The supervisor only matters when the test process dies first, so this is the
+/// extra lifetime a survivor may have before the supervisor ends it.
+#[cfg(unix)]
+const SUPERVISOR_MARGIN: Duration = Duration::from_secs(30);
+
+/// A POSIX shell supervisor that enforces the deadline if this process dies.
+///
+/// The command starts in the background and a watcher sleeps for the bound and
+/// then kills the whole process group (`kill -KILL 0`). The runner places the
+/// supervisor at the head of its own group, so the group signal reaches the
+/// command and the watcher together. A command that exits first cancels the
+/// watcher and reports its own status.
+#[cfg(unix)]
+const SUPERVISOR_SCRIPT: &str = concat!(
+    "deadline=\"$1\"; shift\n",
+    "\"$@\" &\n",
+    "child=$!\n",
+    "( sleep \"$deadline\"; kill -KILL 0 ) >/dev/null 2>&1 &\n",
+    "watcher=$!\n",
+    "wait \"$child\"\n",
+    "status=$?\n",
+    "kill \"$watcher\" 2>/dev/null\n",
+    "exit \"$status\"\n",
+);
+
 /// The environment variable that overrides the fixture command deadline.
 pub const FIXTURE_TIMEOUT_ENV: &str = "THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS";
 
@@ -77,6 +106,41 @@ pub enum FixtureOutcome {
 pub fn run_fixture_command(command: Command) -> Result<FixtureOutcome, FixtureCommandError> {
     let deadline = command_deadline(fixture_command_timeout(), remaining_fixture_budget());
     run_fixture_command_within(command, deadline)
+}
+
+/// Wraps `command` in the POSIX supervisor with the production margin.
+#[cfg(unix)]
+fn supervise(command: &Command, deadline: Duration, margin: Duration) -> Command {
+    let mut wrapped = Command::new("sh");
+    wrapped
+        .arg("-c")
+        .arg(SUPERVISOR_SCRIPT)
+        .arg("sh")
+        .arg(sleep_duration(deadline.saturating_add(margin)))
+        .arg(command.get_program())
+        .args(command.get_args());
+    for (key, variable) in command.get_envs() {
+        match variable {
+            Some(setting) => {
+                wrapped.env(key, setting);
+            }
+            None => {
+                wrapped.env_remove(key);
+            }
+        }
+    }
+    if let Some(directory) = command.get_current_dir() {
+        wrapped.current_dir(directory);
+    }
+    wrapped
+}
+
+/// Formats `deadline` for `sleep`, keeping millisecond precision.
+#[cfg(unix)]
+fn sleep_duration(deadline: Duration) -> String {
+    let seconds = deadline.as_secs();
+    let millis = deadline.subsec_millis();
+    format!("{seconds}.{millis:03}")
 }
 
 /// The deadline one command is given, given its configured ceiling and the
@@ -178,6 +242,13 @@ impl std::fmt::Display for FixtureCommandError {
 ///
 /// Returns an error when the command cannot be started or when waiting for it
 /// fails. An overrun is reported as [`FixtureOutcome::TimedOut`].
+#[cfg_attr(
+    unix,
+    expect(
+        clippy::needless_pass_by_value,
+        reason = "Unix rebuilds the command under the supervisor while other hosts forward it to the runner; both take ownership so a caller cannot reuse a consumed command"
+    )
+)]
 pub(super) fn run_locked(
     lock: &FixtureLock,
     command: Command,
@@ -185,10 +256,16 @@ pub(super) fn run_locked(
 ) -> Result<FixtureOutcome, String> {
     let record = child_record::record_path(lock.path());
     // The lock is held, so a record left by a killed owner names a child that
-    // would otherwise run beside this one. Reap it before starting.
+    // would otherwise run beside this one. Reap it before starting; a survivor
+    // that cannot be removed fails the command rather than racing it.
     child_record::reap_stale(&record)?;
-    let outcome =
-        run_within_deadline_recorded(command, deadline, |pid| child_record::record(&record, pid));
+    #[cfg(unix)]
+    let supervised = supervise(&command, deadline, SUPERVISOR_MARGIN);
+    #[cfg(not(unix))]
+    let supervised = command;
+    let outcome = run_within_deadline_recorded(supervised, deadline, |pid| {
+        child_record::record(&record, pid);
+    });
     let cleared = child_record::clear(&record);
     match outcome {
         Ok(output) => {

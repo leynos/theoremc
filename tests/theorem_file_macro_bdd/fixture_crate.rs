@@ -111,11 +111,23 @@ pub(crate) fn run_fixture_build(
     lib_rs: &str,
     spec: &TheoremFixtureSpec<'_>,
 ) -> Result<(), CargoRunFailure> {
+    fixture_with(lib_rs, spec)?.cargo_build()
+}
+
+/// Creates a fixture crate with `lib_rs` and writes the theorem document.
+///
+/// Every fixture command needs the same two steps before it runs; keeping them
+/// in one place is what makes the three entry points below differ only in the
+/// Cargo subcommand they invoke.
+fn fixture_with(
+    lib_rs: &str,
+    spec: &TheoremFixtureSpec<'_>,
+) -> Result<FixtureCrate, CargoRunFailure> {
     let fixture = FixtureCrate::new(lib_rs).map_err(CargoRunFailure::NotRun)?;
     fixture
         .write(Utf8Path::new(spec.path), spec.content)
         .map_err(CargoRunFailure::NotRun)?;
-    fixture.cargo_build()
+    Ok(fixture)
 }
 
 /// Returns the message of a build that finished with a non-zero status.
@@ -139,21 +151,13 @@ pub(crate) fn completed_build_failure(failure: CargoRunFailure) -> Result<String
 pub(crate) fn build_fixture_and_verify_kani_harnesses(
     spec: &TheoremFixtureSpec<'_>,
 ) -> Result<String, CargoRunFailure> {
-    let fixture = FixtureCrate::new(FIXTURE_LIB_RS).map_err(CargoRunFailure::NotRun)?;
-    fixture
-        .write(Utf8Path::new(spec.path), spec.content)
-        .map_err(CargoRunFailure::NotRun)?;
-    fixture.cargo_kani_verify()
+    fixture_with(FIXTURE_LIB_RS, spec)?.cargo_kani_verify()
 }
 
 pub(crate) fn build_fixture_and_list_kani_harnesses(
     spec: &TheoremFixtureSpec<'_>,
 ) -> Result<String, CargoRunFailure> {
-    let fixture = FixtureCrate::new(FIXTURE_LIB_RS).map_err(CargoRunFailure::NotRun)?;
-    fixture
-        .write(Utf8Path::new(spec.path), spec.content)
-        .map_err(CargoRunFailure::NotRun)?;
-    fixture.cargo_kani_list()
+    fixture_with(FIXTURE_LIB_RS, spec)?.cargo_kani_list()
 }
 
 #[cfg(test)]

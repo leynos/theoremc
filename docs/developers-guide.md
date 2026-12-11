@@ -695,12 +695,17 @@ suite.
   and the elapsed wait; a command timeout fails the test with the command and
   the output it produced. On Unix the child runs in its own process group and a
   timeout kills the group before reaping the child; on other hosts only the
-  direct child is killed. The child's process id and start time are recorded
-  beside the lock, so a run killed before its destructors execute leaves a
-  survivor that the next fixture command reaps before starting its own; the
-  start time is checked first, so a reused process id cannot redirect the kill.
-  A negative-build assertion accepts only a completed non-zero build, never a
-  timeout whose partial output happens to contain the expected diagnostic.
+  direct child is killed. Each command also runs under a POSIX `sh` supervisor
+  that kills its process group once the deadline plus a 30-second margin has
+  passed, so a survivor is ended even when the test process that started it has
+  been cancelled. The supervisor's process id and start time are recorded
+  beside the lock, so the next fixture command reaps a survivor before starting
+  its own; the start time is checked first, so a reused process id cannot
+  redirect the kill, and an unremovable survivor fails the command rather than
+  racing it. Recording needs `/proc`, so that check is Linux-only; elsewhere
+  the supervisor still bounds the survivor. A negative-build assertion accepts
+  only a completed non-zero build, never a timeout whose partial output happens
+  to contain the expected diagnostic.
 - The fixture deadline is `DEFAULT_FIXTURE_COMMAND_TIMEOUT` (540 seconds).
   Override it for a slower host without editing code:
 

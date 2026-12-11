@@ -34,14 +34,15 @@ pub(super) fn record_path(lock_path: &Utf8Path) -> Utf8PathBuf {
 
 /// Records the child `pid` as the fixture command now running.
 ///
-/// # Errors
-///
-/// Returns an error when the child's start time cannot be read or the record
-/// cannot be written.
-pub(super) fn record(record: &Utf8Path, pid: u32) -> Result<(), String> {
-    let start_time = start_time_of(pid)
-        .ok_or_else(|| format!("could not read the start time of fixture child {pid}"))?;
-    write(record, &format!("{pid} {start_time}\n"))
+/// Recording is best-effort: a host without `/proc` cannot verify a process's
+/// identity, so it keeps no record rather than risking a kill by process id
+/// alone. The supervisor still bounds a survivor's lifetime there; only the
+/// earlier exclusion check is unavailable.
+pub(super) fn record(record: &Utf8Path, pid: u32) {
+    let Some(start_time) = start_time_of(pid) else {
+        return;
+    };
+    let _write_result = write(record, &format!("{pid} {start_time}\n"));
 }
 
 /// Kills a recorded child that is still alive, then removes the record.
@@ -54,8 +55,13 @@ pub(super) fn reap_stale(record: &Utf8Path) -> Result<(), String> {
         return Ok(());
     };
     if let Some(pid) = live_recorded_child(&contents) {
-        kill_group(pid);
-        wait_gone(pid);
+        kill_group(pid)?;
+        if !wait_gone(pid) {
+            return Err(format!(
+                "the recorded fixture child {pid} did not exit after the group kill; \
+                 refusing to start another command beside it"
+            ));
+        }
     }
     clear(record)
 }
@@ -126,7 +132,7 @@ fn process_stat(pid: u32) -> Option<ProcessStat> {
     let proc_dir =
         cap_std::fs::Dir::open_ambient_dir("/proc", cap_std::ambient_authority()).ok()?;
     let text = proc_dir.read_to_string(format!("{pid}/stat")).ok()?;
-    // The command name is parenthesised and may itself contain spaces or
+    // The command name is parenthesized and may itself contain spaces or
     // parentheses, so the fields start after the last ')'.
     let (_, rest) = text.rsplit_once(')')?;
     let fields: Vec<&str> = rest.split_whitespace().collect();
@@ -158,37 +164,52 @@ fn live_recorded_child(_contents: &str) -> Option<u32> {
     None
 }
 
-/// Kills the process group led by `pid`, ignoring an already-gone group.
+/// Kills the process group led by `pid`, treating an absent group as success.
+///
+/// # Errors
+///
+/// Returns an error when the operating system refuses the signal for any reason
+/// other than the group already being gone.
 #[cfg(unix)]
-fn kill_group(pid: u32) {
+fn kill_group(pid: u32) -> Result<(), String> {
     let Some(raw) = i32::try_from(pid)
         .ok()
         .and_then(rustix::process::Pid::from_raw)
     else {
-        return;
+        return Ok(());
     };
-    let _signal_result = rustix::process::kill_process_group(raw, rustix::process::Signal::KILL);
+    match rustix::process::kill_process_group(raw, rustix::process::Signal::KILL) {
+        Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+        Err(error) => Err(format!(
+            "could not kill the fixture child group {pid}: {error}"
+        )),
+    }
 }
 
 /// Reports no process groups on hosts without them.
 #[cfg(not(unix))]
-fn kill_group(_pid: u32) {}
+fn kill_group(_pid: u32) -> Result<(), String> {
+    Ok(())
+}
 
 /// Waits, bounded, for the killed group to disappear.
 #[cfg(unix)]
-fn wait_gone(pid: u32) {
+fn wait_gone(pid: u32) -> bool {
     let started = std::time::Instant::now();
     while started.elapsed() < REAP_GRACE {
         if process_stat(pid).is_none_or(|stat| stat.is_zombie()) {
-            return;
+            return true;
         }
         std::thread::sleep(REAP_POLL);
     }
+    false
 }
 
 /// Nothing to wait for on hosts without process groups.
 #[cfg(not(unix))]
-fn wait_gone(_pid: u32) {}
+fn wait_gone(_pid: u32) -> bool {
+    true
+}
 
 /// Writes `contents` to `path`.
 fn write(path: &Utf8Path, contents: &str) -> Result<(), String> {

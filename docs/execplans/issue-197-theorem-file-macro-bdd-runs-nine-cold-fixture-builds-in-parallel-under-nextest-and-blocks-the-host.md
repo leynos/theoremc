@@ -338,6 +338,19 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       hosted runs are recorded, the plan's Milestone 1 now carries a revision
       note for the 540-second default, budget and unlocked probe, and the
       retrospective is written.
+- [x] (2026-12-11T10:20Z) The reassessment accepted the timeout and
+      truncated-log
+      fixes and asked for a deadline that survives cancellation and for a
+      non-Linux fallback. Each fixture command now runs under a POSIX `sh`
+      supervisor: the command runs in the background and a watcher kills the
+      whole process group once the deadline plus a 30-second margin passes, so a
+      survivor is ended even with no later command and no runner alive. The
+      runner's own deadline still fires first while the test lives, preserving
+      the timeout diagnostic. Recording the child for the next command's reap is
+      now best-effort: a host without `/proc` records nothing and the reap is a
+      no-op, while an unremovable survivor fails the next command instead of
+      racing it. A supervisor regression test runs without any runner watching
+      it.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries

@@ -186,7 +186,7 @@ fn a_fixture_command_reaps_a_child_left_by_a_killed_owner() -> Result<(), String
     stale_command.args(["-c", "exec sleep 30"]).process_group(0);
     let stale = stale_command.spawn().map_err(|error| error.to_string())?;
     let stale_pid = stale.id();
-    super::super::child_record::record(&record, stale_pid)?;
+    super::super::child_record::record(&record, stale_pid);
     drop(stale);
     drop(lock);
 
@@ -240,4 +240,33 @@ fn process_is_alive(pid: u32) -> bool {
         std::thread::sleep(Duration::from_millis(25));
     }
     true
+}
+
+/// The supervisor enforces its bound without any runner watching it.
+///
+/// This is the cancelled-owner case: the shell supervisor outlives the process
+/// that started it and kills the whole process group itself. The margin is
+/// shortened so the test does not wait for the production one.
+#[cfg(unix)]
+#[test]
+fn the_supervisor_ends_a_command_that_outlives_its_bound() -> Result<(), String> {
+    let mut command = Command::new("sh");
+    command.args(["-c", "exec sleep 30"]);
+    let started = std::time::Instant::now();
+    let supervised = super::supervise(
+        &command,
+        Duration::from_millis(200),
+        Duration::from_millis(200),
+    );
+
+    let outcome = super::super::run_within_deadline(supervised, Duration::from_secs(10));
+
+    let output = outcome.map_err(|failure| failure.to_string())?;
+    if output.is_success() {
+        return Err("the supervisor must kill the overrunning command".to_owned());
+    }
+    if started.elapsed() >= Duration::from_secs(10) {
+        return Err("the supervisor must end the command by its own bound".to_owned());
+    }
+    Ok(())
 }

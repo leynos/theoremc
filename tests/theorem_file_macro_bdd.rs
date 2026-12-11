@@ -173,51 +173,40 @@ fn then_the_fixture_crate_builds_referenced_type_probes_without_a_kani_dependenc
 #[given("a fixture crate with a missing Forall type")]
 fn given_a_fixture_crate_with_a_missing_forall_type() {}
 
+/// The expected failure of the missing-Forall-type fixture.
+const MISSING_FORALL_TYPE_FAILURE: ExpectedBuildFailure<'static> = ExpectedBuildFailure {
+    lib_rs: EMPTY_TYPES_LIB_RS,
+    theorem_path: "theorems/missing-forall-type.theorem",
+    theorem_content: MISSING_FORALL_TYPE_THEOREM,
+    unexpected_success_msg: "theorem with missing Forall type unexpectedly compiled",
+    expected_fragments: &[
+        "cannot find type `MissingAccount` in the crate root",
+        "MissingAccount",
+    ],
+};
+
 #[then("compiling the fixture crate fails with a missing Forall type diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_a_missing_forall_type_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
-        lib_rs: EMPTY_TYPES_LIB_RS,
-        theorem_path: "theorems/missing-forall-type.theorem",
-        theorem_content: MISSING_FORALL_TYPE_THEOREM,
-        unexpected_success_msg: "theorem with missing Forall type unexpectedly compiled",
-        expected_fragments: &[
-            "cannot find type `MissingAccount` in the crate root",
-            "MissingAccount",
-        ],
-    })
+    assert_fixture_build_fails_with_lib(&MISSING_FORALL_TYPE_FAILURE)
 }
 
 #[given("a fixture crate with a moved Actions type")]
 fn given_a_fixture_crate_with_a_moved_actions_type() {}
 
+/// The expected failure of the moved-Actions-type fixture.
+const MOVED_ACTION_TYPE_FAILURE: ExpectedBuildFailure<'static> = ExpectedBuildFailure {
+    lib_rs: MOVED_ACTION_TYPE_LIB_RS,
+    theorem_path: "theorems/moved-action-type.theorem",
+    theorem_content: MOVED_ACTION_TYPE_THEOREM,
+    unexpected_success_msg: "theorem with moved Actions type unexpectedly compiled",
+    expected_fragments: &["could not find `old` in the crate root", "old"],
+};
+
 #[then("compiling the fixture crate fails with a moved Actions type diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_a_moved_actions_type_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
-        lib_rs: MOVED_ACTION_TYPE_LIB_RS,
-        theorem_path: "theorems/moved-action-type.theorem",
-        theorem_content: MOVED_ACTION_TYPE_THEOREM,
-        unexpected_success_msg: "theorem with moved Actions type unexpectedly compiled",
-        expected_fragments: &["could not find `old` in the crate root", "old"],
-    })
-}
-
-/// Asserts that a fixture build using the given theorem file fails and that the
-/// build error contains every string in `expected_fragments`.
-fn assert_fixture_build_fails_with(
-    theorem_path: &str,
-    theorem_content: &str,
-    unexpected_success_msg: &str,
-    expected_fragments: &[&str],
-) -> Result<(), String> {
-    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
-        lib_rs: FIXTURE_LIB_RS,
-        theorem_path,
-        theorem_content,
-        unexpected_success_msg,
-        expected_fragments,
-    })
+    assert_fixture_build_fails_with_lib(&MOVED_ACTION_TYPE_FAILURE)
 }
 
 fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> Result<(), String> {
@@ -241,43 +230,55 @@ fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> R
     Ok(())
 }
 
+/// The expected failure of the actionable-theorem fixture.
+const INVALID_THEOREM_FAILURE: ExpectedBuildFailure<'static> = ExpectedBuildFailure {
+    lib_rs: FIXTURE_LIB_RS,
+    theorem_path: "theorems/invalid.theorem",
+    theorem_content: INVALID_THEOREM,
+    unexpected_success_msg: "invalid theorem fixture unexpectedly compiled",
+    expected_fragments: &["theorems/invalid.theorem", "About must be non-empty"],
+};
+
 #[then("compiling the fixture crate fails with an actionable theorem diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_an_actionable_theorem_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with(
-        "theorems/invalid.theorem",
-        INVALID_THEOREM,
-        "invalid theorem fixture unexpectedly compiled",
-        &["theorems/invalid.theorem", "About must be non-empty"],
-    )
+    assert_fixture_build_fails_with_lib(&INVALID_THEOREM_FAILURE)
 }
+
+/// The expected failure of the missing-Kani-evidence fixture.
+const MISSING_KANI_EVIDENCE_FAILURE: ExpectedBuildFailure<'static> = ExpectedBuildFailure {
+    lib_rs: FIXTURE_LIB_RS,
+    theorem_path: "theorems/missing-kani.theorem",
+    theorem_content: MISSING_KANI_EVIDENCE_THEOREM,
+    unexpected_success_msg: "theorem without Kani evidence unexpectedly compiled",
+    expected_fragments: &[
+        "MissingKaniMacro",
+        "does not declare required `Evidence.kani` configuration",
+    ],
+};
 
 #[then("compiling the fixture crate fails with a missing Kani evidence diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_a_missing_kani_evidence_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with(
-        "theorems/missing-kani.theorem",
-        MISSING_KANI_EVIDENCE_THEOREM,
-        "theorem without Kani evidence unexpectedly compiled",
-        &[
-            "MissingKaniMacro",
-            "does not declare required `Evidence.kani` configuration",
-        ],
-    )
+    assert_fixture_build_fails_with_lib(&MISSING_KANI_EVIDENCE_FAILURE)
 }
+
+/// The expected failure of the partial-Kani-evidence fixture.
+const PARTIAL_KANI_EVIDENCE_FAILURE: ExpectedBuildFailure<'static> = ExpectedBuildFailure {
+    lib_rs: FIXTURE_LIB_RS,
+    theorem_path: "theorems/partial-kani.theorem",
+    theorem_content: PARTIAL_KANI_EVIDENCE_THEOREM,
+    unexpected_success_msg: "multi-document theorem with partial Kani evidence unexpectedly compiled",
+    expected_fragments: &[
+        "PartialKaniMacro",
+        "does not declare required `Evidence.kani` configuration",
+    ],
+};
 
 #[then("compiling the fixture crate fails with the partial Kani evidence diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_the_partial_kani_evidence_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with(
-        "theorems/partial-kani.theorem",
-        PARTIAL_KANI_EVIDENCE_THEOREM,
-        "multi-document theorem with partial Kani evidence unexpectedly compiled",
-        &[
-            "PartialKaniMacro",
-            "does not declare required `Evidence.kani` configuration",
-        ],
-    )
+    assert_fixture_build_fails_with_lib(&PARTIAL_KANI_EVIDENCE_FAILURE)
 }
 
 #[scenario(
