@@ -698,14 +698,13 @@ suite.
   direct child is killed. Each command also runs under a POSIX `sh` supervisor
   that kills its process group once the deadline plus a 30-second margin has
   passed, so a survivor is ended even when the test process that started it has
-  been cancelled. The supervisor's process id and start time are recorded
-  beside the lock, so the next fixture command reaps a survivor before starting
-  its own; the start time is checked first, so a reused process id cannot
-  redirect the kill, and an unremovable survivor fails the command rather than
-  racing it. Recording needs `/proc`, so that check is Linux-only; elsewhere
-  the supervisor still bounds the survivor. A negative-build assertion accepts
-  only a completed non-zero build, never a timeout whose partial output happens
-  to contain the expected diagnostic.
+  been cancelled; the supervisor polls a status file in one-second steps, so it
+  needs no non-POSIX timer. The lock descriptor is opened without `O_CLOEXEC`,
+  so the supervisor inherits it and keeps the lock held until it and the
+  command it watched have exited: a later run blocks on the lock rather than
+  starting beside a survivor. A negative-build assertion accepts only a
+  completed non-zero build, never a timeout whose partial output happens to
+  contain the expected diagnostic.
 - The fixture deadline is `DEFAULT_FIXTURE_COMMAND_TIMEOUT` (540 seconds).
   Override it for a slower host without editing code:
 

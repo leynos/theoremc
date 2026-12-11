@@ -351,6 +351,18 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       no-op, while an unremovable survivor fails the next command instead of
       racing it. A supervisor regression test runs without any runner watching
       it.
+- [x] (2026-12-11T14:30Z) A second reassessment accepted the supervisor's bound
+      but held the exclusion and portability gaps. The record-and-reap design
+      was replaced: the fixture lock's descriptor is opened without `O_CLOEXEC`,
+      so the supervisor inherits it and keeps the lock held until the watched
+      command and the supervisor have exited. A later run blocks on the lock
+      instead of starting beside a survivor, on every Unix host, with no
+      `/proc` inspection and no process-id guard. The supervisor now polls a
+      status file in one-second steps rather than one long `sleep`, so no timer
+      outlives a completed command and POSIX `sleep` support suffices. The
+      regression test proves the inherited descriptor keeps the lock held after
+      the owner's own descriptor closes. ADR-0020 and the guide record the
+      remaining 30-second margin and the bounded lock wait.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries

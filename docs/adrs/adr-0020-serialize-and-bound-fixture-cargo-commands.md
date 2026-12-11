@@ -187,36 +187,40 @@ terminates a hang, it does not decide whether slow work is allowed to finish.
 ## Known limitations
 
 Because a fixture command leads its own process group, a signal the test runner
-sends to the *test's* process group does not reach it. Each command is
-therefore started under a POSIX `sh` supervisor: the command runs in the
-background, and a watcher sleeps for the command's deadline plus a margin and
-then kills the whole process group with `kill -KILL 0`. The runner places the
-supervisor at the head of the group, so the group signal reaches the command
-and the watcher together. The supervisor outlives the test process that started
-it, so a cancelled test's survivor is still ended, at most one margin after its
-deadline. While the runner is alive, its own deadline fires first, so an
-overrun is reported with the command and its output rather than as a bare
+sends to the *test's* process group does not reach it. Two mechanisms close
+that gap without `unsafe` code.
+
+Every command runs under a POSIX `sh` supervisor. The command runs in a
+subshell that writes its exit status to a file beside the lock, and the
+supervisor polls for that file in one-second steps; once the deadline plus a
+30-second margin passes without a status, it kills the whole process group with
+`kill -KILL 0`. The runner places the supervisor at the head of the group, so
+the signal reaches the command too. The supervisor outlives the test that
+started it, so a survivor is ended even when no runner is alive and no later
+command runs. While the runner is alive its own deadline fires first, so an
+overrun is still reported with the command and its output rather than as a bare
 signal death.
 
-The lock cannot outlive the process, so the next fixture command also reaps a
-recorded survivor before starting. The supervisor's process id and start time
-are recorded beside the lock; the start time comes from `/proc`, so this check
-is available on Linux only. A host without `/proc`, such as macOS, records
-nothing and treats the reap as a no-op, but the supervisor still bounds the
-survivor. A survivor that cannot be removed fails the next command, which is
-why the record is kept until the kill is confirmed; the alternative would be to
-start a second fixture command beside it.
+The lock descriptor is opened without `O_CLOEXEC`, so every child inherits it.
+The supervisor therefore keeps the lock held until it and the command it
+watched have exited, even when the test process was killed the moment after the
+spawn. A later run blocks on the lock instead of starting beside the survivor,
+and the operating system releases the lock when the last holder is gone. On a
+host where the supervisor is unavailable, the harness runs the command
+directly; the descriptor is still inherited, so the lock keeps covering a
+survivor for as long as any child holds it, but there is no deadline for that
+survivor. The repository's gates run on Unix.
 
-The remaining limit is the margin: a survivor can live for the deadline plus 30
-seconds after its owner dies, and the exclusion check on a host without `/proc`
-waits for the supervisor instead of acting at once. Closing either gap fully
-would need a supervisor under the harness's own control or a parent-death
-signal, and `PR_SET_PDEATHSIG` is set from a `pre_exec` closure, which is
-`unsafe`; the workspace forbids `unsafe`. Leaving the child in the test's
-process group would let cancellation reach it but would give up the timeout
-cleanup the deadline exists for: killing only `cargo` leaves `rustc` and
-`kani-compiler` running. The trade-off is recorded here so a future change can
-revisit it with the cost in view.
+The remaining limits are the margin and the lock wait. A survivor can live for
+its deadline plus 30 seconds after its owner dies, and a later command whose
+own deadline is shorter reports a lock timeout naming the path and the elapsed
+wait rather than waiting indefinitely. A parent-death signal would close the
+gap at the instant of cancellation; `PR_SET_PDEATHSIG` is set from a `pre_exec`
+closure, which is `unsafe`, and the workspace forbids `unsafe`. Leaving the
+child in the test's process group would let cancellation reach it but would
+give up the timeout cleanup the deadline exists for: killing only `cargo` leaves
+`rustc` and `kani-compiler` running. The trade-off is recorded here so a
+future change can revisit it with the cost in view.
 
 ## Consequences
 

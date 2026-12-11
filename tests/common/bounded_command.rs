@@ -109,27 +109,8 @@ impl std::fmt::Display for CommandFailure {
 /// [`CommandFailure::Timeout`] when it outlives `deadline`. A timeout carries
 /// whatever the command printed before it was killed.
 pub fn run_within_deadline(
-    command: Command,
-    deadline: Duration,
-) -> Result<CommandOutput, CommandFailure> {
-    run_within_deadline_recorded(command, deadline, |_pid| {})
-}
-
-/// Runs `command`, reporting the spawned process id to `on_spawn`.
-///
-/// The fixture harness uses the id to record its child, so a later run can reap
-/// one left behind when this process is killed before its destructors run. A
-/// recording failure is not a command failure: the supervisor the fixture
-/// harness starts still bounds a survivor's lifetime.
-///
-/// # Errors
-///
-/// Returns [`CommandFailure::Spawn`] when the process cannot be started, and
-/// [`CommandFailure::Timeout`] when the command outlives `deadline`.
-pub fn run_within_deadline_recorded(
     mut command: Command,
     deadline: Duration,
-    on_spawn: impl FnOnce(u32),
 ) -> Result<CommandOutput, CommandFailure> {
     place_in_own_process_group(&mut command);
     let started = Instant::now();
@@ -138,7 +119,6 @@ pub fn run_within_deadline_recorded(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(CommandFailure::Spawn)?;
-    on_spawn(child.id());
     let readers = match Readers::start(&mut child) {
         Ok(readers) => readers,
         Err(failure) => {

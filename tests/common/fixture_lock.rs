@@ -13,9 +13,9 @@
 use std::time::{Duration, Instant};
 
 use camino::{Utf8Path, Utf8PathBuf};
-#[cfg(unix)]
-use cap_std::fs::OpenOptions;
 use cap_std::{ambient_authority, fs_utf8::Dir};
+#[cfg(unix)]
+use rustix::fd::{AsFd, OwnedFd};
 
 use super::fixture_isolation::shared_target_dir;
 
@@ -36,9 +36,15 @@ pub const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(300);
 /// Proof that the current process holds the fixture `cargo` lock.
 ///
 /// The lock is released when the guard is dropped, because dropping it closes
-/// the file descriptor that carries the advisory lock. The operating system
-/// releases the lock when the process exits for any reason, including a signal
-/// that skips destructors, so a killed test cannot wedge every later run.
+/// the last descriptor that refers to the open file description carrying the
+/// advisory lock.
+///
+/// On Unix the descriptor is deliberately opened without `O_CLOEXEC`, so every
+/// child the test starts inherits it. A fixture command runs under a supervisor
+/// that outlives a cancelled test, and that supervisor keeps the lock held until
+/// it and the command it watched have exited; a later run therefore cannot start
+/// beside a survivor. The operating system drops the lock once the last holder
+/// is gone, including when the holder is killed by a signal.
 ///
 /// Two handles opened separately, even inside one process, conflict with each
 /// other: the lock belongs to the open file description, not to the process.
@@ -59,7 +65,7 @@ pub struct FixtureLock {
 /// handle is a standard file; the repository's filesystem policy is enforced on
 /// the Unix builds, where the capability path is the one compiled.
 #[cfg(unix)]
-type LockFile = cap_std::fs_utf8::File;
+type LockFile = OwnedFd;
 
 /// The platform's lock file handle.
 #[cfg(not(unix))]
@@ -116,11 +122,18 @@ impl FixtureLock {
 }
 
 /// Opens the lock file through the capability, creating it if absent.
+///
+/// The flags deliberately omit `O_CLOEXEC`: every child inherits the descriptor,
+/// which is what keeps the lock held by a supervisor that outlives a cancelled
+/// test. Cargo's own children inherit it too, so the lock lasts until the whole
+/// process tree is gone.
 #[cfg(unix)]
 fn open_lock_file(dir: &Dir, path: &Utf8Path) -> Result<LockFile, String> {
-    let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true);
-    dir.open_with(LOCK_FILE_NAME, &options)
+    use rustix::fs::{Mode, OFlags};
+
+    let flags = OFlags::RDWR | OFlags::CREATE;
+    let mode = Mode::RUSR | Mode::WUSR;
+    rustix::fs::openat(dir.as_fd(), LOCK_FILE_NAME, flags, mode)
         .map_err(|error| format!("could not open the fixture lock {path}: {error}"))
 }
 

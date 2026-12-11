@@ -163,83 +163,49 @@ fn a_timed_out_command_is_reported_as_a_timeout_not_an_error() -> Result<(), Str
     }
 }
 
-/// A child left behind by a killed owner is reaped before the next command.
+/// A survivor keeps the fixture lock held after its owner is killed.
 ///
-/// A signal that kills the test skips its destructors, so its `cargo` child
-/// survives in its own process group while the lock is released. The recorded
-/// process id must let the next command, which holds the lock, remove that
-/// survivor before it starts work of its own.
+/// The lock descriptor is inherited by every child, so a fixture command's
+/// supervisor keeps holding it when the test that started it dies. A later run
+/// therefore cannot start beside the survivor: its lock acquisition fails while
+/// the survivor lives, and succeeds once it is gone. The child here stands in
+/// for the supervisor; it inherits the descriptor from this process and starts
+/// in its own group, as the supervised command does.
 #[cfg(unix)]
 #[test]
-fn a_fixture_command_reaps_a_child_left_by_a_killed_owner() -> Result<(), String> {
+fn a_survivor_keeps_the_fixture_lock_held() -> Result<(), String> {
     use std::os::unix::process::CommandExt;
 
     let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
     let directory = camino::Utf8Path::from_path(temp.path())
         .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?;
     let lock = FixtureLock::acquire_in(directory, Duration::from_secs(5))?;
-    let record = super::super::child_record::record_path(lock.path());
+    let mut survivor_command = Command::new("sh");
+    survivor_command
+        .args(["-c", "exec sleep 30"])
+        .process_group(0);
+    let mut survivor = survivor_command
+        .spawn()
+        .map_err(|error| error.to_string())?;
 
-    // Simulate a killed owner: the child leads its own process group, the
-    // record names it, and the lock is released while the child still runs.
-    let mut stale_command = Command::new("sh");
-    stale_command.args(["-c", "exec sleep 30"]).process_group(0);
-    let stale = stale_command.spawn().map_err(|error| error.to_string())?;
-    let stale_pid = stale.id();
-    super::super::child_record::record(&record, stale_pid);
-    drop(stale);
+    // The owner dies: its own descriptor closes, but the survivor's keeps the
+    // open file description, and with it the lock, alive.
     drop(lock);
 
-    let replacement_lock = FixtureLock::acquire_in(directory, Duration::from_secs(5))?;
-    let mut replacement = Command::new("sh");
-    replacement.args(["-c", "exit 0"]);
-    let outcome = run_locked(&replacement_lock, replacement, Duration::from_secs(5))?;
-    let FixtureOutcome::Completed(output) = outcome else {
-        return Err("the replacement command must complete".to_owned());
-    };
-    if !output.is_success() {
-        return Err(format!(
-            "the replacement command must succeed, got {}",
-            output.status
-        ));
+    let second = FixtureLock::acquire_in(directory, Duration::from_millis(300));
+    let held = second.is_err();
+    drop(second);
+
+    let _kill = survivor.kill();
+    let _reap = survivor.wait();
+    if !held {
+        return Err(
+            "a later run must not take the lock while the survivor still holds it".to_owned(),
+        );
     }
 
-    if process_is_alive(stale_pid) {
-        return Err(format!(
-            "the stale fixture child {stale_pid} must have been reaped before the next command ran"
-        ));
-    }
-    Ok(())
-}
-
-/// Returns whether `pid` names a live, non-zombie process.
-///
-/// A killed orphan is reaped by whatever inherits it, which can be a PID 1 that
-/// never calls `wait`; such a process has stopped, so it counts as gone.
-#[cfg(unix)]
-fn process_is_alive(pid: u32) -> bool {
-    let started = std::time::Instant::now();
-    while started.elapsed() < Duration::from_secs(5) {
-        let exists = Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success());
-        let zombie = Command::new("ps")
-            .args(["-o", "stat=", "-p", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .output()
-            .is_ok_and(|output| {
-                String::from_utf8_lossy(&output.stdout)
-                    .trim()
-                    .starts_with('Z')
-            });
-        if !exists || zombie {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    true
+    // Once the survivor is gone the lock is free again.
+    FixtureLock::acquire_in(directory, Duration::from_secs(5)).map(|_lock| ())
 }
 
 /// The supervisor enforces its bound without any runner watching it.
@@ -252,11 +218,16 @@ fn process_is_alive(pid: u32) -> bool {
 fn the_supervisor_ends_a_command_that_outlives_its_bound() -> Result<(), String> {
     let mut command = Command::new("sh");
     command.args(["-c", "exec sleep 30"]);
+    let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let status = camino::Utf8Path::from_path(temp.path())
+        .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?
+        .join("fixture-cargo.status");
     let started = std::time::Instant::now();
     let supervised = super::supervise(
         &command,
-        Duration::from_millis(200),
-        Duration::from_millis(200),
+        Duration::from_millis(100),
+        Duration::ZERO,
+        &status,
     );
 
     let outcome = super::super::run_within_deadline(supervised, Duration::from_secs(10));
