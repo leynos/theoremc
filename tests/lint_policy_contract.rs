@@ -17,7 +17,7 @@
 //! `clippy::panic_in_result_fn` satisfied without an expectation.
 
 use camino::Utf8Path;
-use toml::{Table, Value};
+use toml::Value;
 
 #[path = "lint_policy_contract_support/baseline.rs"]
 mod baseline;
@@ -25,9 +25,12 @@ mod baseline;
 #[path = "lint_policy_contract_support/policy.rs"]
 mod policy;
 
+#[path = "lint_policy_contract_support/precedence.rs"]
+mod precedence;
+
 use baseline::{
     BASELINE_CHECK_CFG, BASELINE_CLIPPY_DENIALS, BASELINE_DISALLOWED_METHODS,
-    BASELINE_RUST_DENIALS, BASELINE_RUSTDOC_DENIALS, WORKSPACE_PACKAGES,
+    BASELINE_RUST_DENIALS, BASELINE_RUSTDOC_DENIALS, WORKSPACE_PACKAGES, clippy_groups,
 };
 use policy::{
     LintNames, clippy_config, disallowed_method_paths, inherits_workspace_lints, lint_group,
@@ -44,149 +47,6 @@ const BASELINE_ADR: &str = include_str!(concat!(
 ));
 
 #[test]
-fn the_minimum_predicate_accepts_stricter_and_rejects_weaker_levels() {
-    // The baseline is a floor. A promotion to `forbid` must satisfy it, while a
-    // downgrade to `warn` or `allow`, or a deleted entry, must not, or the
-    // contract would block a policy increase or hide a decrease.
-    let mut table = Table::new();
-    for (name, level) in [
-        ("denied", "deny"),
-        ("forbidden", "forbid"),
-        ("warned", "warn"),
-        ("allowed", "allow"),
-    ] {
-        table.insert(name.to_owned(), Value::String(level.to_owned()));
-    }
-    // Cargo's table spelling must read the same as the bare string, or a rule
-    // rewritten the long way would look deleted.
-    for (name, level) in [("table_denied", "deny"), ("table_forbidden", "forbid")] {
-        let mut entry = Table::new();
-        entry.insert("level".to_owned(), Value::String(level.to_owned()));
-        entry.insert("priority".to_owned(), Value::Integer(0));
-        table.insert(name.to_owned(), Value::Table(entry));
-    }
-    let names = [
-        "denied",
-        "forbidden",
-        "table_denied",
-        "table_forbidden",
-        "warned",
-        "allowed",
-        "absent",
-    ];
-
-    let offending = rules_not_denied(&table, LintNames::new(&names));
-
-    assert_eq!(
-        offending,
-        vec![
-            "warned = warn".to_owned(),
-            "allowed = allow".to_owned(),
-            "absent = <missing>".to_owned(),
-        ],
-        "only weaker or missing levels should be reported"
-    );
-}
-
-#[test]
-fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
-    // A group at priority -1 outranks an individual entry at a lower
-    // priority, whatever that entry's level says, so `deny` at -2 is not a
-    // denial in effect. The same entry at 0 wins, which is Cargo's default.
-    let mut table = Table::new();
-    let mut pedantic = Table::new();
-    pedantic.insert("level".to_owned(), Value::String("warn".to_owned()));
-    pedantic.insert("priority".to_owned(), Value::Integer(-1));
-    table.insert("pedantic".to_owned(), Value::Table(pedantic));
-    for (name, priority) in [("outranked", -2), ("default_priority", 0)] {
-        let mut entry = Table::new();
-        entry.insert("level".to_owned(), Value::String("deny".to_owned()));
-        entry.insert("priority".to_owned(), Value::Integer(priority));
-        table.insert(name.to_owned(), Value::Table(entry));
-    }
-    // A bare string entry has no priority key, so it is Cargo's default 0 and
-    // outranks the -1 group.
-    table.insert("bare".to_owned(), Value::String("deny".to_owned()));
-
-    let outranked = rules_outranked_by_a_group(
-        &table,
-        LintNames::new(&["outranked", "default_priority", "bare", "absent"]),
-    );
-
-    assert_eq!(
-        outranked,
-        vec!["outranked = priority -2".to_owned()],
-        "only the denial below the group's priority should be reported"
-    );
-
-    // Raise the group above Cargo's default and the same bare denial loses,
-    // which proves the contract reads the implicit priority rather than
-    // skipping entries that never spell one out.
-    let mut raised = table.clone();
-    let mut stronger = Table::new();
-    stronger.insert("level".to_owned(), Value::String("warn".to_owned()));
-    stronger.insert("priority".to_owned(), Value::Integer(1));
-    raised.insert("pedantic".to_owned(), Value::Table(stronger));
-
-    let default_outranked = rules_outranked_by_a_group(&raised, LintNames::new(&["bare"]));
-
-    assert_eq!(
-        default_outranked,
-        vec!["bare = priority 0".to_owned()],
-        "an implicit default priority must be compared with the group's"
-    );
-}
-
-#[test]
-fn a_weaker_group_without_a_priority_still_outranks_a_lower_denial() {
-    // Cargo reads a bare level string, and a table without `priority`, as
-    // priority zero. A denial at -1 therefore loses to either spelling even
-    // though neither names a priority, which the contract must detect.
-    let mut priority_less = Table::new();
-    priority_less.insert("level".to_owned(), Value::String("warn".to_owned()));
-    for (label, entry) in [
-        ("bare string", Value::String("allow".to_owned())),
-        ("table without priority", Value::Table(priority_less)),
-    ] {
-        let mut table = Table::new();
-        table.insert("all".to_owned(), entry);
-        let mut denial = Table::new();
-        denial.insert("level".to_owned(), Value::String("deny".to_owned()));
-        denial.insert("priority".to_owned(), Value::Integer(-1));
-        table.insert("result_large_err".to_owned(), Value::Table(denial));
-
-        let outranked = rules_outranked_by_a_group(&table, LintNames::new(&["result_large_err"]));
-
-        assert_eq!(
-            outranked,
-            vec!["result_large_err = priority -1".to_owned()],
-            "a weaker group declared as {label} must outrank the lower denial"
-        );
-    }
-}
-
-#[test]
-fn an_individual_warning_lint_is_not_treated_as_a_group() {
-    // `unexpected_cfgs` is one lint, not a group. Giving it a high priority
-    // must not make unrelated Rust denials look outranked.
-    let mut table = Table::new();
-    let mut unexpected = Table::new();
-    unexpected.insert("level".to_owned(), Value::String("warn".to_owned()));
-    unexpected.insert("priority".to_owned(), Value::Integer(9));
-    table.insert("unexpected_cfgs".to_owned(), Value::Table(unexpected));
-    let mut denial = Table::new();
-    denial.insert("level".to_owned(), Value::String("deny".to_owned()));
-    table.insert("missing_docs".to_owned(), Value::Table(denial));
-
-    let outranked = rules_outranked_by_a_group(&table, LintNames::new(&["missing_docs"]));
-
-    assert!(
-        outranked.is_empty(),
-        "an individual lint must not act as a group, got: {outranked:?}"
-    );
-}
-
-#[test]
 fn clippy_table_denies_the_netsuke_baseline() {
     let lints = lint_tables().expect("the root manifest should declare workspace lints");
     let clippy = lint_group(&lints, "clippy").expect("the Clippy lint table should exist");
@@ -196,7 +56,22 @@ fn clippy_table_denies_the_netsuke_baseline() {
         downgraded.is_empty(),
         "every baseline Clippy rule must be denied; these are not: {downgraded:?}"
     );
-    let outranked = rules_outranked_by_a_group(clippy, LintNames::new(&BASELINE_CLIPPY_DENIALS));
+    // A lint missing from the membership table would silently escape the
+    // precedence check, so require every denial to be modelled.
+    let unmodelled: Vec<&str> = BASELINE_CLIPPY_DENIALS
+        .iter()
+        .filter(|lint| clippy_groups(lint).is_empty())
+        .copied()
+        .collect();
+    assert!(
+        unmodelled.is_empty(),
+        "every baseline denial must have a modelled Clippy group; unmodelled: {unmodelled:?}"
+    );
+    let outranked = rules_outranked_by_a_group(
+        clippy,
+        LintNames::new(&BASELINE_CLIPPY_DENIALS),
+        clippy_groups,
+    );
     assert!(
         outranked.is_empty(),
         "these denials are outranked by a weaker group: {outranked:?}"
@@ -230,7 +105,8 @@ fn rust_table_denies_the_baseline_and_forbids_unsafe() {
         downgraded.is_empty(),
         "every baseline Rust rule must be denied; these are not: {downgraded:?}"
     );
-    let outranked = rules_outranked_by_a_group(rust, LintNames::new(&BASELINE_RUST_DENIALS));
+    let outranked =
+        rules_outranked_by_a_group(rust, LintNames::new(&BASELINE_RUST_DENIALS), |_| Vec::new());
     assert!(
         outranked.is_empty(),
         "these denials are outranked by a weaker group: {outranked:?}"
@@ -287,7 +163,10 @@ fn rustdoc_table_denies_the_complete_baseline() {
         downgraded.is_empty(),
         "every baseline rustdoc rule must be denied; these are not: {downgraded:?}"
     );
-    let outranked = rules_outranked_by_a_group(rustdoc, LintNames::new(&BASELINE_RUSTDOC_DENIALS));
+    let outranked =
+        rules_outranked_by_a_group(rustdoc, LintNames::new(&BASELINE_RUSTDOC_DENIALS), |_| {
+            Vec::new()
+        });
     assert!(
         outranked.is_empty(),
         "these denials are outranked by a weaker group: {outranked:?}"

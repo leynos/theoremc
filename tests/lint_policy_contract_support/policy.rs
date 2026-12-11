@@ -94,8 +94,16 @@ pub fn rules_not_denied(group: &Table, names: LintNames<'_>) -> Vec<String> {
 /// at Cargo's default of 0 only when that denial declares a lower priority.
 /// A denial that survives on paper but loses to a `warn` group is not a
 /// denial, so the contract has to check the precedence, not just the level.
-pub fn rules_outranked_by_a_group(group: &Table, names: LintNames<'_>) -> Vec<String> {
-    let group_priority = highest_weakening_group_priority(group);
+///
+/// `groups_for` supplies the groups that contain each lint. A group only
+/// affects the lints it contains, so `pedantic` at -1 overrides a pedantic
+/// denial at -2 but cannot touch the `restriction` lint `dbg_macro`, whatever
+/// the priorities say.
+pub fn rules_outranked_by_a_group(
+    group: &Table,
+    names: LintNames<'_>,
+    groups_for: fn(&str) -> Vec<&'static str>,
+) -> Vec<String> {
     names
         .iter()
         .filter_map(|name| {
@@ -113,6 +121,7 @@ pub fn rules_outranked_by_a_group(group: &Table, names: LintNames<'_>) -> Vec<St
                 .get("priority")
                 .and_then(Value::as_integer)
                 .unwrap_or(0);
+            let group_priority = highest_weakening_group_priority(group, name, groups_for);
             (priority < group_priority).then(|| format!("{name} = priority {priority}"))
         })
         .collect()
@@ -136,20 +145,28 @@ const CLIPPY_GROUPS: [&str; 10] = [
     "suspicious",
 ];
 
-/// Returns the priority of the weakest non-denying Clippy group.
+/// Returns the highest priority among weakening groups that contain `lint`.
 ///
 /// Cargo reads a bare level string, or a table without `priority`, as priority
 /// zero, so both spellings are accepted here. This is the highest priority
 /// among groups that do not deny, because any individual denial below it
 /// loses; when no such group exists nothing can be outranked.
 ///
-/// Group membership is not modelled, so a weaker group is treated as
-/// outranking every denial below it. That errs toward failing closed instead
-/// of missing a real downgrade.
-pub fn highest_weakening_group_priority(group: &Table) -> i64 {
+/// A group that does not contain the lint cannot override it, so its priority
+/// is ignored. That is why membership is consulted per lint instead of taking
+/// one workspace-wide maximum: `pedantic` at -1 says nothing about
+/// `dbg_macro`, a `restriction` lint.
+fn highest_weakening_group_priority(
+    group: &Table,
+    lint: &str,
+    groups_for: fn(&str) -> Vec<&'static str>,
+) -> i64 {
+    let memberships = groups_for(lint);
     group
         .iter()
-        .filter(|(name, _)| CLIPPY_GROUPS.contains(&name.as_str()))
+        .filter(|(name, _)| {
+            CLIPPY_GROUPS.contains(&name.as_str()) && memberships.contains(&name.as_str())
+        })
         .filter_map(|(_, entry)| {
             let level = entry
                 .as_str()

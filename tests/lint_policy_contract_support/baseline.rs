@@ -64,6 +64,79 @@ pub const BASELINE_CLIPPY_DENIALS: [&str; 45] = [
     "result_large_err",
 ];
 
+/// The Clippy category each baseline denial is declared with.
+///
+/// The categories are taken from the `declare_clippy_lint!` declarations in
+/// Clippy 1.89 (`rust-1.89.0`, `clippy_lints/src`). Cargo's `clippy::all`
+/// contains the `correctness`, `suspicious`, `style`, `complexity` and `perf`
+/// categories, and every other group contains the category of the same name.
+/// A group only applies to the lints it contains, so the contract must not let
+/// `pedantic` outrank a `restriction` denial such as `dbg_macro`.
+pub const BASELINE_CLIPPY_CATEGORIES: [(&str, &str); 45] = [
+    ("allow_attributes", "restriction"),
+    ("allow_attributes_without_reason", "restriction"),
+    ("blanket_clippy_restriction_lints", "suspicious"),
+    ("disallowed_methods", "style"),
+    ("needless_pass_by_value", "pedantic"),
+    ("implicit_hasher", "pedantic"),
+    ("missing_assert_message", "restriction"),
+    ("dbg_macro", "restriction"),
+    ("print_stdout", "restriction"),
+    ("print_stderr", "restriction"),
+    ("unwrap_used", "restriction"),
+    ("expect_used", "restriction"),
+    ("indexing_slicing", "restriction"),
+    ("string_slice", "restriction"),
+    ("integer_division", "restriction"),
+    ("integer_division_remainder_used", "restriction"),
+    ("panic_in_result_fn", "restriction"),
+    ("unreachable", "restriction"),
+    ("host_endian_bytes", "restriction"),
+    ("little_endian_bytes", "restriction"),
+    ("big_endian_bytes", "restriction"),
+    ("let_underscore_must_use", "restriction"),
+    ("or_fun_call", "nursery"),
+    ("option_if_let_else", "nursery"),
+    ("self_named_module_files", "restriction"),
+    ("shadow_reuse", "restriction"),
+    ("shadow_same", "restriction"),
+    ("shadow_unrelated", "restriction"),
+    ("str_to_string", "restriction"),
+    ("string_lit_as_bytes", "nursery"),
+    ("try_err", "restriction"),
+    ("unneeded_field_pattern", "restriction"),
+    ("use_self", "nursery"),
+    ("float_arithmetic", "restriction"),
+    ("cast_possible_truncation", "pedantic"),
+    ("cast_possible_wrap", "pedantic"),
+    ("cast_precision_loss", "pedantic"),
+    ("lossy_float_literal", "restriction"),
+    ("missing_const_for_fn", "nursery"),
+    ("must_use_candidate", "pedantic"),
+    ("unused_async", "pedantic"),
+    ("missing_docs_in_private_items", "restriction"),
+    ("missing_panics_doc", "pedantic"),
+    ("error_impl_error", "restriction"),
+    ("result_large_err", "perf"),
+];
+
+/// Returns the Clippy groups that contain `lint`.
+///
+/// A lint outside the baseline has no modelled membership, so the result is
+/// empty and no group is treated as containing it. That errs toward missing an
+/// override for an unmodelled lint rather than inventing one.
+pub fn clippy_groups(lint: &str) -> Vec<&'static str> {
+    BASELINE_CLIPPY_CATEGORIES
+        .iter()
+        .find(|(name, _)| *name == lint)
+        .map_or_else(Vec::new, |(_, category)| match *category {
+            group @ ("correctness" | "suspicious" | "style" | "complexity" | "perf") => {
+                vec![group, "all"]
+            }
+            group => vec![group],
+        })
+}
+
 /// Every Rust rule the Netsuke baseline denies.
 pub const BASELINE_RUST_DENIALS: [&str; 3] =
     ["unknown_lints", "renamed_and_removed_lints", "missing_docs"];

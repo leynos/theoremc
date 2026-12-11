@@ -204,7 +204,8 @@ Acceptance commands: the full gate list above.
   `theorem_file_macro_bdd/steps.rs` (367 lines) and the root keeps the scenario
   declarations and shared theorem documents (224 lines). `cargo_runner.rs`
   (303) and `cargo_runner_tests.rs` (171) are likewise inside the limit, as are
-  the contract test (311) and its policy reader (241).
+  the contract test (239), its precedence module (205), its policy reader (288)
+  and its baseline table (177).
 - `toml = "1.1"` resolved to 1.1.8, whose tree (`toml_parser`, `toml_writer`,
   `serde_spanned`, `toml_datetime`, `indexmap`) declares Rust 1.85, inside the
   repository's 1.89 floor.
@@ -279,12 +280,24 @@ for this workspace:
 The approved gate is therefore recorded as not applicable as written rather
 than as a pass.
 
+Two equivalent checks were run instead, and both are acyclic. The workspace
+crate dependency graph from `cargo metadata` has no cycle, whether only normal
+and build dependencies are followed or dev-dependencies are included too. The
+module-reference graph from `cargo modules dependencies`, with functions,
+types, traits and externs filtered out, has no cycle in any crate once a
+parent/child pair is set aside. The crates with submodules
+(`theoremc-build-support`, `theoremc-core`, `theoremc-macros` and
+`theoremc-runner`) reported only such pairs, and the flat crates are trivially
+acyclic.
+
 Three findings were fixed rather than suppressed: `clippy::doc_markdown` wanted
 the project name in backticks; `format!(concat!(..))` cannot capture a variable
 implicitly, so the fixture builder passes `lint_table` by name; and the
 spelling gate rejects the hyphenated form of "handwritten".
 
-`make test` is the one gate without a green whole-suite run. It aborts on
+`make test` is the one gate without a green **local** whole-suite run. The
+hosted `build-test` job runs the same suite and passes at `56eb35a` and
+`f76f986`. The local run aborts on
 `theoremc::build_discovery_bdd::existing_theorem_files_are_discovered_recursively`
 exceeding nextest's 600 s allowance, in three separate attempts, with no
 assertion failure and 997 tests passing before the abort. Run directly through
@@ -335,3 +348,14 @@ rather than suppressed:
 The module's code health rose to 10.00 with no outstanding finding. Because
 those repairs took `cargo_runner.rs` past the 400-line limit, its test module
 moved to `cargo_runner_tests.rs` behind a `#[path]` attribute.
+
+A later review round found that the precedence contract compared every denial
+with every weaker Clippy group, although Cargo applies a group only to the
+lints it contains. `baseline.rs` now records each denial's Clippy 1.89 category,
+`clippy_groups` derives the groups that contain it, and the check consults
+membership: `pedantic` at priority -1 can override a pedantic denial at -2 but
+cannot touch `dbg_macro`, a `restriction` lint. Regression cases cover both
+sides, and every baseline denial must have a modelled group so a missing entry
+cannot silently weaken the check. The precedence tests moved to
+`lint_policy_contract_support/precedence.rs` to keep the contract test below
+400 lines.
