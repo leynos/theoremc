@@ -17,13 +17,16 @@ const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
 enum EnvState {
     /// The variable is removed from the child environment.
     Removed,
+    /// The command neither sets nor removes the variable, so the child
+    /// inherits the caller's value.
+    Untouched,
     /// The variable is exported with this value.
     Exported(String),
 }
 
 fn environment(command: &std::process::Command, name: &str) -> EnvState {
     let Some((_, recorded)) = command.get_envs().find(|(key, _)| *key == OsStr::new(name)) else {
-        return EnvState::Removed;
+        return EnvState::Untouched;
     };
     recorded.map_or(EnvState::Removed, |exported| {
         EnvState::Exported(exported.to_string_lossy().into_owned())
