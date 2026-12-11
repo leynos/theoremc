@@ -77,13 +77,14 @@ fn context_ignores_malformed_automatic_project_configuration() -> Result<()> {
 
 /// Assert that an unusable explicit selector fails despite a valid project file.
 fn assert_explicit_selector_fails(
+    host: &HostEnv,
     directory: &tempfile::TempDir,
     configure: impl FnOnce(&mut std::process::Command),
 ) -> Result<()> {
     let capability = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
     capability.write("theoremc.toml", b"color = \"never\"\n")?;
-    let path = isolated_path(directory.path())?;
-    let mut command = isolated_command(OsStr::new(BINARY), directory.path(), &path);
+    let path = isolated_path(host, directory.path())?;
+    let mut command = isolated_command(host, OsStr::new(BINARY), directory.path(), &path);
     command.arg("theorem");
     configure(&mut command);
     command.args(["context", "--json"]);
@@ -107,12 +108,13 @@ fn assert_explicit_selector_fails(
 
 #[test]
 fn unusable_explicit_selectors_fail_despite_a_valid_project_file() -> Result<()> {
+    let host = HostEnv::capture();
     let environment_directory = tempfile::tempdir()?;
-    assert_explicit_selector_fails(&environment_directory, |command| {
+    assert_explicit_selector_fails(&host, &environment_directory, |command| {
         command.env("THEOREMC_CONFIG_PATH", "missing.toml");
     })?;
     let option_directory = tempfile::tempdir()?;
-    assert_explicit_selector_fails(&option_directory, |command| {
+    assert_explicit_selector_fails(&host, &option_directory, |command| {
         command.args(["--config", "missing.toml"]);
     })
 }
