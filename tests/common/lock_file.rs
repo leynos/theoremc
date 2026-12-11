@@ -7,6 +7,37 @@
 
 use std::fmt::Write;
 
+/// The text of a Cargo lock file.
+///
+/// A distinct type rather than `&str` so a caller cannot pass a package name
+/// where the whole document belongs, and so the reader and rewriter share one
+/// argument shape.
+#[derive(Clone, Copy)]
+pub struct LockText<'a>(pub &'a str);
+
+impl<'a> LockText<'a> {
+    /// Returns the wrapped text.
+    #[must_use]
+    pub const fn as_str(self) -> &'a str {
+        self.0
+    }
+}
+
+/// The name of one package in a Cargo lock file.
+///
+/// The rename pairs two of these, which keeps a template's root name and the
+/// fixture's generated name from being transposed at a call site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PackageName<'a>(pub &'a str);
+
+impl<'a> PackageName<'a> {
+    /// Returns the wrapped name.
+    #[must_use]
+    pub const fn as_str(self) -> &'a str {
+        self.0
+    }
+}
+
 /// One `[[package]]` entry of a Cargo lock file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockPackage<'a> {
@@ -28,10 +59,10 @@ pub struct LockPackage<'a> {
 ///
 /// Returns an error when an entry omits its name or version, which a lock Cargo
 /// wrote cannot do; an unreadable lock must not read as an empty one.
-pub fn lock_packages(lock: &str) -> Result<Vec<LockPackage<'_>>, String> {
+pub fn lock_packages(lock: LockText<'_>) -> Result<Vec<LockPackage<'_>>, String> {
     let mut packages = Vec::new();
     let mut entry: Option<Entry<'_>> = None;
-    for raw in lock.lines() {
+    for raw in lock.as_str().lines() {
         let trimmed = raw.trim();
         if trimmed == "[[package]]" {
             if let Some(complete) = entry.take() {
@@ -120,18 +151,28 @@ impl<'a> Entry<'a> {
 ///
 /// Returns an error when no entry names `from`, when more than one does, or
 /// when the only candidate records a source.
-pub(super) fn with_renamed_root(lock: &str, from: &str, to: &str) -> Result<String, String> {
+pub(super) fn with_renamed_root(
+    lock: LockText<'_>,
+    from: PackageName<'_>,
+    to: PackageName<'_>,
+) -> Result<String, String> {
     let packages = lock_packages(lock)?;
     let roots = packages
         .iter()
-        .filter(|package| package.source.is_none() && package.name == from)
+        .filter(|package| package.source.is_none() && package.name == from.as_str())
         .count();
     match roots {
         1 => {}
-        0 => return Err(format!("fixture lock names no root package {from:?}")),
+        0 => {
+            return Err(format!(
+                "fixture lock names no root package {:?}",
+                from.as_str()
+            ));
+        }
         _ => {
             return Err(format!(
-                "fixture lock names {from:?} as a root package more than once"
+                "fixture lock names {:?} as a root package more than once",
+                from.as_str()
             ));
         }
     }
@@ -147,9 +188,9 @@ pub(super) fn with_renamed_root(lock: &str, from: &str, to: &str) -> Result<Stri
 /// # Errors
 ///
 /// Returns an error when no source-less entry names `from`.
-fn root_line(lock: &str, from: &str) -> Result<usize, String> {
-    let marker = format!("name = \"{from}\"");
-    let lines: Vec<&str> = lock.lines().collect();
+fn root_line(lock: LockText<'_>, from: PackageName<'_>) -> Result<usize, String> {
+    let marker = format!("name = \"{}\"", from.as_str());
+    let lines: Vec<&str> = lock.as_str().lines().collect();
     let found = package_blocks(&lines).into_iter().find_map(|(start, end)| {
         let block = lines.get(start..end)?;
         let is_registry = block
@@ -158,7 +199,7 @@ fn root_line(lock: &str, from: &str) -> Result<usize, String> {
         let offset = block.iter().position(|line| line.trim() == marker)?;
         (!is_registry).then_some(start + offset)
     });
-    found.ok_or_else(|| format!("fixture lock names no root package {from:?}"))
+    found.ok_or_else(|| format!("fixture lock names no root package {:?}", from.as_str()))
 }
 
 /// Returns `lock` with line `target` replaced by a `name` assignment for `to`.
@@ -166,11 +207,15 @@ fn root_line(lock: &str, from: &str) -> Result<usize, String> {
 /// # Errors
 ///
 /// Returns an error when the replacement cannot be rendered.
-fn render_renamed(lock: &str, target: usize, to: &str) -> Result<String, String> {
-    let mut rendered = String::with_capacity(lock.len());
-    for (index, line) in lock.lines().enumerate() {
+fn render_renamed(
+    lock: LockText<'_>,
+    target: usize,
+    to: PackageName<'_>,
+) -> Result<String, String> {
+    let mut rendered = String::with_capacity(lock.as_str().len());
+    for (index, line) in lock.as_str().lines().enumerate() {
         if index == target {
-            write!(rendered, "name = \"{to}\"")
+            write!(rendered, "name = \"{}\"", to.as_str())
                 .map_err(|error| format!("rendering the renamed root: {error}"))?;
         } else {
             rendered.push_str(line);

@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
-use super::lock_file::with_renamed_root;
+use super::lock_file::{LockText, PackageName, with_renamed_root};
 
 /// Counts fixtures in this process, so package names stay unique within it.
 static FIXTURE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -98,9 +98,13 @@ const THEOREM_FILE_MACRO_TEMPLATE: FixtureTemplate = FixtureTemplate {
 ///
 /// Returns an error when the template names no root entry, or names one that
 /// records a source, which a registry package would.
-pub fn seeded_lock(lock: FixtureLock, package_name: &str) -> Result<String, String> {
+pub fn seeded_lock(lock: FixtureLock, package_name: PackageName<'_>) -> Result<String, String> {
     let template = lock.template();
-    with_renamed_root(template.lock, template.root, package_name)
+    with_renamed_root(
+        LockText(template.lock),
+        PackageName(template.root),
+        package_name,
+    )
 }
 
 /// Returns a short suffix that is unlikely to clash with any other fixture's.

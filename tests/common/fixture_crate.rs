@@ -13,6 +13,7 @@ use super::fixture_isolation::{
     suffix_is_taken, unique_suffix, with_unique_package_name,
 };
 use super::hermetic_cargo::hermetic_cargo;
+use super::lock_file::PackageName;
 
 /// Source for the repository build script copied into fixture crates.
 pub const BUILD_SCRIPT_SOURCE: &str = include_str!("../../build.rs");
@@ -93,7 +94,7 @@ impl FixtureCrate {
         let suffix =
             first_unused_suffix(unique_suffix, |taken| suffix_is_taken(&target_dir, taken))?;
         let (manifest, package_name) = with_unique_package_name(cargo_toml, &suffix)?;
-        let seed = seeded_lock(lock, &package_name)?;
+        let seed = seeded_lock(lock, PackageName(&package_name))?;
         let temp_dir = tempfile::tempdir().map_err(|error| error.to_string())?;
         let manifest_dir = Utf8Path::from_path(temp_dir.path())
             .ok_or_else(|| "temp dir path is not valid UTF-8".to_owned())?

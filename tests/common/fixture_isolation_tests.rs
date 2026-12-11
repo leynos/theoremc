@@ -5,8 +5,8 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use proptest::prelude::*;
 
 use super::{
-    FixtureLock, first_unused_suffix, resolved_cargo_home, seeded_lock, suffix_is_taken,
-    unique_suffix, with_unique_package_name,
+    FixtureLock, LockText, PackageName, first_unused_suffix, resolved_cargo_home, seeded_lock,
+    suffix_is_taken, unique_suffix, with_unique_package_name,
 };
 
 #[test]
@@ -175,7 +175,7 @@ proptest! {
 
 #[test]
 fn a_seeded_lock_renames_only_the_template_root() {
-    let seeded = seeded_lock(FixtureLock::BuildSupport, "fx_ab_1_0001")
+    let seeded = seeded_lock(FixtureLock::BuildSupport, PackageName("fx_ab_1_0001"))
         .expect("the build-support template names its root");
 
     assert!(
@@ -199,7 +199,7 @@ fn a_seeded_lock_renames_only_the_template_root() {
 
 #[test]
 fn the_dependency_free_seed_names_only_the_fixture() {
-    let seeded = seeded_lock(FixtureLock::DependencyFree, "fx_ab_1_0001")
+    let seeded = seeded_lock(FixtureLock::DependencyFree, PackageName("fx_ab_1_0001"))
         .expect("the dependency-free template names its root");
 
     assert_eq!(
@@ -212,8 +212,10 @@ fn the_dependency_free_seed_names_only_the_fixture() {
 
 #[test]
 fn each_template_seeds_a_distinct_graph() {
-    let support = seeded_lock(FixtureLock::BuildSupport, "fx_a").expect("build-support seed");
-    let macros = seeded_lock(FixtureLock::TheoremFileMacro, "fx_a").expect("macro seed");
+    let support =
+        seeded_lock(FixtureLock::BuildSupport, PackageName("fx_a")).expect("build-support seed");
+    let macros =
+        seeded_lock(FixtureLock::TheoremFileMacro, PackageName("fx_a")).expect("macro seed");
 
     assert_ne!(
         support, macros,
@@ -224,9 +226,9 @@ fn each_template_seeds_a_distinct_graph() {
 #[test]
 fn a_template_whose_root_is_missing_is_rejected() {
     let result = super::with_renamed_root(
-        "[[package]]\nname = \"other\"\nversion = \"0.1.0\"\n",
-        "fixture_template",
-        "fx_a",
+        LockText("[[package]]\nname = \"other\"\nversion = \"0.1.0\"\n"),
+        PackageName("fixture_template"),
+        PackageName("fx_a"),
     );
 
     assert_eq!(
@@ -244,7 +246,11 @@ fn a_template_naming_its_root_twice_is_rejected() {
         "[[package]]\nname = \"fixture_template\"\nversion = \"0.2.0\"\n",
     );
 
-    let result = super::with_renamed_root(lock, "fixture_template", "fx_a");
+    let result = super::with_renamed_root(
+        LockText(lock),
+        PackageName("fixture_template"),
+        PackageName("fx_a"),
+    );
 
     assert!(
         matches!(&result, Err(reason) if reason.contains("more than once")),
@@ -261,8 +267,12 @@ fn a_registry_package_sharing_the_root_name_is_not_renamed() {
         "[[package]]\nname = \"fixture_template\"\nversion = \"0.2.0\"\n",
     );
 
-    let seeded = super::with_renamed_root(lock, "fixture_template", "fx_a")
-        .expect("the source-less entry is the root");
+    let seeded = super::with_renamed_root(
+        LockText(lock),
+        PackageName("fixture_template"),
+        PackageName("fx_a"),
+    )
+    .expect("the source-less entry is the root");
 
     assert!(
         seeded.contains(

@@ -21,7 +21,7 @@ pub use fixture_crate::{
 };
 pub use fixture_isolation::{FixtureLock, fixture_cargo_home, seeded_lock};
 pub use hermetic_cargo::hermetic_cargo;
-pub use lock_file::{LockPackage, lock_packages};
+pub use lock_file::{LockPackage, LockText, PackageName, lock_packages};
 pub use schema_fixtures::{
     FIXTURES_DIR, assert_diagnostic_failure, assert_fixture_error_contains, assert_fixture_fails,
     assert_fixture_loads, fixture_error_message, fixture_source_id, load_fixture,
