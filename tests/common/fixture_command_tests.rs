@@ -32,8 +32,8 @@ fn the_default_deadline_fires_before_nextest_allows_the_group() {
 fn the_per_test_budget_leaves_room_inside_the_group_allowance() {
     assert!(
         TEST_FIXTURE_BUDGET < Duration::from_secs(1_200),
-        "the per-test budget must fire before nextest's 1200 s group \
-         allowance; got {TEST_FIXTURE_BUDGET:?}",
+        "the per-test budget must fire before the group allowance; got \
+         {TEST_FIXTURE_BUDGET:?}",
     );
     assert!(
         TEST_FIXTURE_BUDGET >= DEFAULT_FIXTURE_COMMAND_TIMEOUT,

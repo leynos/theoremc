@@ -84,11 +84,14 @@ same contended-host reason. The default stays below 600 seconds so an ordinary
 host reports the overrun itself; the larger allowance exists so a saturated
 host can raise the deadline without nextest killing the test first.
 
-Each stream's output is retained up to a fixed limit, and the retained text is
-marked when the limit cut it off. The readers forward chunks while the child
-runs and nothing consumes them until it exits, so an uncapped stream would grow
-with the child's total output, and a build that wrote without bound would
-exhaust the host's memory before its deadline could fire.
+Each stream's output is retained up to a fixed limit, applied inside the reader
+thread before anything enters the channel, and the retained text is marked when
+the limit cut it off. The channel is drained only after the child exits, so a
+limit applied at drain time would leave the channel itself growing with the
+child's total output, and a build that wrote without bound would exhaust the
+host's memory before its deadline could fire. Bytes past the limit are still
+read and discarded, because a child that blocked on a full pipe would look
+exactly like the hang the deadline exists to end.
 
 Per command is not enough, because the group's allowance is per test. Every
 command is therefore also clamped to what remains of a 1140-second per-test
@@ -100,10 +103,10 @@ allowance now fails with the fixture diagnostic instead of being killed by
 nextest.
 
 The clamp caps the override as well, so a host that genuinely needs more than
-1140 seconds for one test must raise the group's `slow-timeout` too. That is
-deliberate: the exported deadline exists to fail before nextest does, and a
-deadline that outlived the group allowance would never be the thing reporting
-the overrun.
+1140 seconds for one test must raise the budget constant and the group's
+`slow-timeout` together: no environment setting lifts the cap on its own. That
+is deliberate. The budget must stay below the group allowance, or the fixture
+code would never report the overrun before nextest terminated the test.
 
 On Unix the child runs in its own process group, and a timeout kills the group
 before reaping the direct child. Killing only `cargo` would leave the `rustc`

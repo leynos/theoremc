@@ -77,57 +77,58 @@ fn output_larger_than_a_pipe_buffer_is_drained_without_deadlocking() {
     );
 }
 
-/// The retained prefix is bounded, so a stream that ran past the cap is cut off
-/// and says so. This is asserted on the reader rather than by making `sh` write
-/// four megabytes: the cap is what is under test, not `sh`.
-#[test]
-fn output_beyond_the_retained_limit_is_truncated_and_marked() {
+/// Forwards an in-memory stream and returns how many bytes entered the channel,
+/// and whether truncation was announced.
+///
+/// The assertion is on what the reader *sends*, not on what a later drain keeps:
+/// a limit applied only when the channel is drained would leave the channel
+/// growing with the child's output, which is the defect this guards.
+fn forwarded_from(input: Vec<u8>) -> (usize, bool) {
     let (sender, chunks) = std::sync::mpsc::channel();
+    super::forward_chunks(std::io::Cursor::new(input), &sender);
     drop(sender);
-    let mut reader = super::Reader {
-        chunks,
-        collected: Vec::new(),
-        truncated: false,
-    };
-    let chunk = vec![b'x'; super::MAX_RETAINED_BYTES + 1];
 
-    reader.retain(&chunk);
-    let text = reader.finish();
+    let mut forwarded = 0_usize;
+    let mut truncated = false;
+    for event in chunks.iter() {
+        match event {
+            super::ReaderEvent::Chunk(chunk) => forwarded += chunk.len(),
+            super::ReaderEvent::Truncated => truncated = true,
+        }
+    }
+    (forwarded, truncated)
+}
+
+/// A stream past the limit must not put its tail into the channel, and must say
+/// it was cut off.
+#[test]
+fn a_stream_past_the_retained_limit_is_cut_off_before_the_channel() {
+    let (forwarded, truncated) = forwarded_from(vec![b'x'; super::MAX_RETAINED_BYTES + 1]);
 
     assert_eq!(
-        text.len(),
-        super::MAX_RETAINED_BYTES + super::TRUNCATION_NOTE.len(),
-        "exactly the retained limit, plus the note, must be kept",
+        forwarded,
+        super::MAX_RETAINED_BYTES,
+        "exactly the retained limit may enter the channel",
     );
     assert!(
-        text.ends_with(super::TRUNCATION_NOTE),
-        "truncated output must be marked so a reader does not mistake it for the whole log",
+        truncated,
+        "the cut-off must be announced so the log is not read as complete",
     );
 }
 
-/// A chunk that exactly fills the limit is complete, not truncated: marking it
-/// would make every large-but-bounded log look partial.
+/// A stream exactly at the limit is complete, not truncated: marking it would
+/// make every large-but-bounded log look partial.
 #[test]
-fn output_exactly_at_the_retained_limit_is_not_marked() {
-    let (sender, chunks) = std::sync::mpsc::channel();
-    drop(sender);
-    let mut reader = super::Reader {
-        chunks,
-        collected: Vec::new(),
-        truncated: false,
-    };
-    let chunk = vec![b'x'; super::MAX_RETAINED_BYTES];
-
-    reader.retain(&chunk);
-    let text = reader.finish();
+fn a_stream_exactly_at_the_retained_limit_is_not_marked() {
+    let (forwarded, truncated) = forwarded_from(vec![b'x'; super::MAX_RETAINED_BYTES]);
 
     assert_eq!(
-        text.len(),
+        forwarded,
         super::MAX_RETAINED_BYTES,
-        "output at the limit must be kept whole",
+        "output at the limit must be forwarded whole",
     );
     assert!(
-        !text.ends_with(super::TRUNCATION_NOTE),
+        !truncated,
         "output at the limit must not be marked truncated",
     );
 }

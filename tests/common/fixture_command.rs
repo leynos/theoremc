@@ -22,8 +22,8 @@ pub const FIXTURE_TIMEOUT_ENV: &str = "THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS";
 /// This is the default ceiling for **one** command. [`run_fixture_command`] also
 /// clamps it to what remains of [`TEST_FIXTURE_BUDGET`], so a test that runs
 /// several commands cannot spend more than one per-test allowance in total.
-/// It sits deliberately below the `nested-cargo-builds` allowance
-/// (twenty warning periods of 60 s in `.config/nextest.toml`), so an overrun is
+/// It sits deliberately below the `nested-cargo-builds` allowance (120 warning
+/// periods of 60 s in `.config/nextest.toml`), so an overrun is
 /// reported by this code with the command and its output, rather than by nextest
 /// killing the test with nothing but a timeout notice. The headroom covers the
 /// wrapper's own work: taking the lock, spawning, and draining the output.
@@ -33,7 +33,7 @@ pub const FIXTURE_TIMEOUT_ENV: &str = "THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS";
 /// measured at more than 540 s while other agents held every compiler slot, so a
 /// slow host raises the deadline through [`FIXTURE_TIMEOUT_ENV`]. The per-test
 /// budget still clamps an override, so even a very large one cannot push a test
-/// past the group's 1200 s allowance.
+/// past the group's 7200 s allowance.
 pub const DEFAULT_FIXTURE_COMMAND_TIMEOUT: Duration = Duration::from_secs(540);
 
 /// The total time one test may spend on fixture commands.
@@ -41,7 +41,7 @@ pub const DEFAULT_FIXTURE_COMMAND_TIMEOUT: Duration = Duration::from_secs(540);
 /// Each command's own deadline bounds that command; this bounds their sum, so a
 /// test that runs three builds cannot start its third at 1080 s and be killed by
 /// nextest with the fixture diagnostic lost. It sits below the
-/// `nested-cargo-builds` per-test allowance (1200 s), and
+/// `nested-cargo-builds` per-test allowance (7200 s), and
 /// `tests/nextest_config_contract.rs` holds that relation.
 pub const TEST_FIXTURE_BUDGET: Duration = Duration::from_secs(1_140);
 

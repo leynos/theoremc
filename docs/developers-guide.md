@@ -739,7 +739,6 @@ suite.
   `cargo_runner::classify_kani_run` and `run_kani_check` hold that policy and
   are unit tested with injected probe and run results.
 
-
 - Tests that start a child `cargo` or `rustc` (the fixture suites, the macros
   crate's trybuild suite and the `rustc` compile-fail unit test) run in the
   `nested-cargo-builds` nextest group (`.config/nextest.toml`), one at a time,

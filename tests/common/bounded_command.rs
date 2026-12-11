@@ -13,10 +13,11 @@
 //! compiler work running and still holding the resources the deadline exists to
 //! release.
 //!
-//! Each stream's output is retained up to [`MAX_RETAINED_BYTES`]. A build that
-//! wrote without bound would otherwise exhaust the host's memory before its
-//! deadline could fire, so what is kept is a bounded prefix, explicitly marked
-//! when the limit cut it off.
+//! Each stream's output is retained up to [`MAX_RETAINED_BYTES`], applied in the
+//! reader thread before a chunk reaches the channel. A build that wrote without
+//! bound would otherwise exhaust the host's memory before its deadline could
+//! fire, so what is kept is a bounded prefix, explicitly marked when the limit
+//! cut it off.
 //!
 //! Known limitation: because the child leads its own group, a signal the test
 //! runner sends to the *test's* group does not reach it. If nextest cancels a
@@ -199,14 +200,27 @@ impl Readers {
     }
 }
 
+/// One message from a stream's reader thread.
+///
+/// The limit is applied in the reader, before anything enters the channel.
+/// Applying it only when the channel is drained would leave the channel itself
+/// growing with the child's total output for as long as the child runs, which
+/// is exactly the unbounded memory the limit exists to prevent.
+enum ReaderEvent {
+    /// Bytes from the child, within the retained limit.
+    Chunk(Vec<u8>),
+    /// The stream ran past [`MAX_RETAINED_BYTES`]; later bytes are discarded.
+    Truncated,
+}
+
 /// One stream's reader thread and the bytes it has forwarded so far.
 ///
 /// The thread forwards each chunk as it reads it rather than buffering the whole
 /// stream, so a descendant that keeps the pipe open cannot hide what the child
 /// already wrote.
 struct Reader {
-    /// Chunks the thread has forwarded.
-    chunks: Receiver<Vec<u8>>,
+    /// Events the thread has forwarded.
+    chunks: Receiver<ReaderEvent>,
     /// The bytes collected from those chunks.
     collected: Vec<u8>,
     /// Whether output beyond [`MAX_RETAINED_BYTES`] was discarded.
@@ -252,7 +266,8 @@ impl Reader {
         while started.elapsed() < DRAIN_GRACE {
             let left = DRAIN_GRACE.saturating_sub(started.elapsed());
             match self.chunks.recv_timeout(left) {
-                Ok(chunk) => self.retain(&chunk),
+                Ok(ReaderEvent::Chunk(chunk)) => self.collected.extend_from_slice(&chunk),
+                Ok(ReaderEvent::Truncated) => self.truncated = true,
                 Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
             }
         }
@@ -262,34 +277,40 @@ impl Reader {
         }
         text
     }
-
-    /// Appends as much of `chunk` as fits, keeping at most
-    /// [`MAX_RETAINED_BYTES`] in total.
-    ///
-    /// The part that does not fit is discarded and the truncation is recorded,
-    /// so the caller can tell a complete log from a bounded prefix.
-    fn retain(&mut self, chunk: &[u8]) {
-        let room = MAX_RETAINED_BYTES.saturating_sub(self.collected.len());
-        let keep = chunk.len().min(room);
-        if let Some(fitting) = chunk.get(..keep) {
-            self.collected.extend_from_slice(fitting);
-        }
-        if keep < chunk.len() {
-            self.truncated = true;
-        }
-    }
 }
 
-/// Reads `source` to its end, forwarding each chunk to `sender`.
+/// Reads `source` to its end, forwarding at most [`MAX_RETAINED_BYTES`].
+///
+/// Bytes past the limit are read and discarded rather than left in the pipe: a
+/// child that writes without bound would otherwise block once the pipe filled,
+/// and a blocked child looks exactly like the hang the deadline exists to end.
+/// The truncation is announced once, so the caller can tell a bounded prefix
+/// from a complete log.
 ///
 /// The loop ends when the pipe closes, when the reader is abandoned (the send
 /// fails), or on a read error; an interrupted read is retried, because a signal
 /// is not the end of the stream.
-fn forward_chunks(mut source: impl Read, sender: &mpsc::Sender<Vec<u8>>) {
+fn forward_chunks(mut source: impl Read, sender: &mpsc::Sender<ReaderEvent>) {
     let mut buffer = [0_u8; 8_192];
+    let mut forwarded = 0_usize;
+    let mut is_truncated = false;
     while let Some(chunk) = read_chunk(&mut source, &mut buffer) {
-        if sender.send(chunk).is_err() {
-            return;
+        if is_truncated {
+            continue;
+        }
+        let room = MAX_RETAINED_BYTES.saturating_sub(forwarded);
+        let keep = chunk.len().min(room);
+        if let Some(fitting) = chunk.get(..keep) {
+            if !fitting.is_empty() && sender.send(ReaderEvent::Chunk(fitting.to_vec())).is_err() {
+                return;
+            }
+            forwarded = forwarded.saturating_add(keep);
+        }
+        if keep < chunk.len() {
+            is_truncated = true;
+            if sender.send(ReaderEvent::Truncated).is_err() {
+                return;
+            }
         }
     }
 }
