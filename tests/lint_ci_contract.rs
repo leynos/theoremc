@@ -135,63 +135,87 @@ fn is_bypass_key(line: &str) -> bool {
     })
 }
 
+/// Returns the jobs that run the aggregate lint target.
+fn lint_jobs<'a>(all: &'a [Job<'a>]) -> Vec<&'a Job<'a>> {
+    all.iter()
+        .filter(|job| job.lines.iter().any(|line| mentions_lint(line)))
+        .collect()
+}
+
+/// Fails when the workflow assigns a variable that narrows the lint scope.
+///
+/// # Errors
+///
+/// Returns the offending variable.
+fn reject_coverage_variable(workflow: &str) -> Result<(), String> {
+    workflow
+        .lines()
+        .find_map(assigns_coverage_variable)
+        .map_or(Ok(()), |name| {
+            Err(format!(
+                "CI must not assign `{name}`, which would narrow the lint gate"
+            ))
+        })
+}
+
+/// Fails unless one lint job installs, orders, and runs the gate correctly.
+///
+/// # Errors
+///
+/// Returns the first drift found in the job: an installer that is missing or
+/// later than the lint step, a bypass key, or an inexact command.
+fn verify_lint_job(job: &Job<'_>) -> Result<(), String> {
+    let first_lint = job
+        .lines
+        .iter()
+        .position(|line| mentions_lint(line))
+        .unwrap_or(usize::MAX);
+    let install = job.lines.iter().position(|line| is_pinned_installer(line));
+    if install.is_none_or(|index| index > first_lint) {
+        return Err(format!(
+            "job `{}` must install a pinned Whitaker before its lint step",
+            job.name
+        ));
+    }
+    if job.lines.iter().any(|line| is_bypass_key(line)) {
+        return Err(format!(
+            "job `{}` must not make the lint gate conditional or non-fatal",
+            job.name
+        ));
+    }
+    if let Some(line) = job
+        .lines
+        .iter()
+        .find(|line| mentions_lint(line) && line.trim() != LINT_COMMAND)
+    {
+        return Err(format!(
+            "job `{}` must run exactly `{LINT_COMMAND}`; found `{line}`",
+            job.name
+        ));
+    }
+    Ok(())
+}
+
 /// Fails unless `workflow` wires the lint gate as the contract requires.
 ///
 /// # Errors
 ///
-/// Returns the first drift found: an unprotected or narrowed lint job, a
-/// missing aggregate step, or a scope override anywhere in the workflow.
+/// Returns the first drift found: a scope override, a missing aggregate step,
+/// or an unprotected lint job.
 fn verify_workflow(workflow: &str) -> Result<(), String> {
-    if let Some(name) = workflow.lines().find_map(assigns_coverage_variable) {
-        return Err(format!(
-            "CI must not assign `{name}`, which would narrow the lint gate"
-        ));
-    }
+    reject_coverage_variable(workflow)?;
     let all = jobs(workflow);
     if all.is_empty() {
         return Err("CI must define at least one job".to_owned());
     }
-    let mut lint_jobs = 0;
-    for job in &all {
-        let lint_lines: Vec<&str> = job
-            .lines
-            .iter()
-            .copied()
-            .filter(|line| mentions_lint(line))
-            .collect();
-        if lint_lines.is_empty() {
-            continue;
-        }
-        lint_jobs += 1;
-        let install = job.lines.iter().position(|line| is_pinned_installer(line));
-        let first_lint = job
-            .lines
-            .iter()
-            .position(|line| mentions_lint(line))
-            .unwrap_or(usize::MAX);
-        if install.is_none_or(|index| index > first_lint) {
-            return Err(format!(
-                "job `{}` must install a pinned Whitaker before its lint step",
-                job.name
-            ));
-        }
-        if job.lines.iter().any(|line| is_bypass_key(line)) {
-            return Err(format!(
-                "job `{}` must not make the lint gate conditional or non-fatal",
-                job.name
-            ));
-        }
-        if let Some(line) = lint_lines.iter().find(|line| line.trim() != LINT_COMMAND) {
-            return Err(format!(
-                "job `{}` must run exactly `{LINT_COMMAND}`; found `{line}`",
-                job.name
-            ));
-        }
-    }
-    if lint_jobs == 0 {
+    let linting = lint_jobs(&all);
+    if linting.is_empty() {
         return Err(format!(
             "CI must run `{LINT_COMMAND}`, the same aggregate target used locally"
         ));
+    }
+    for job in linting {
+        verify_lint_job(job)?;
     }
     Ok(())
 }
