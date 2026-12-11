@@ -122,7 +122,7 @@ the stub-executable contract test possible.
 - The Netsuke lint-table alignment tracked by issue #98 remained separate work
   at the time of this decision. This decision makes the existing
   `[workspace.lints.*]` tables reach every member; it does not add rules to
-  them. ADR-0014 subsequently raised the tables to the Netsuke baseline.
+  them. ADR-0018 subsequently raised the tables to the Netsuke baseline.
 
 ## Addendum (2026-11-23): private-item documentation reaches every package
 

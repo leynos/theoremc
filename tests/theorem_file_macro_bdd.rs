@@ -163,12 +163,14 @@ fn then_the_fixture_crate_builds_without_a_kani_dependency() -> Result<(), Strin
     })
 }
 
-#[then("the fixture crate builds with warnings denied and cfg(kani) registered")]
-fn then_the_fixture_crate_builds_with_warnings_denied_and_cfg_kani_registered() -> Result<(), String>
-{
+/// Builds one independent consumer with warnings denied.
+///
+/// Both strict-warning scenarios differ only in whether the consumer declares
+/// `check-cfg` for `cfg(kani)`, so the fixture shape is stated once here.
+fn build_strict_warning_consumer(registration: ConsumerCfgRegistration) -> Result<(), String> {
     run_fixture_build_denying_warnings(
         FIXTURE_LIB_RS,
-        ConsumerCfgRegistration::Registered,
+        registration,
         &TheoremFixtureSpec {
             path: "theorems/single.theorem",
             content: VALID_SINGLE_THEOREM,
@@ -176,17 +178,16 @@ fn then_the_fixture_crate_builds_with_warnings_denied_and_cfg_kani_registered() 
     )
 }
 
+#[then("the fixture crate builds with warnings denied and cfg(kani) registered")]
+fn then_the_fixture_crate_builds_with_warnings_denied_and_cfg_kani_registered() -> Result<(), String>
+{
+    build_strict_warning_consumer(ConsumerCfgRegistration::Registered)
+}
+
 #[then("the fixture crate builds with warnings denied and cfg(kani) unregistered")]
 fn then_the_fixture_crate_builds_with_warnings_denied_and_cfg_kani_unregistered()
 -> Result<(), String> {
-    run_fixture_build_denying_warnings(
-        FIXTURE_LIB_RS,
-        ConsumerCfgRegistration::Unregistered,
-        &TheoremFixtureSpec {
-            path: "theorems/single.theorem",
-            content: VALID_SINGLE_THEOREM,
-        },
-    )
+    build_strict_warning_consumer(ConsumerCfgRegistration::Unregistered)
 }
 
 #[then("cargo-kani lists the generated proof harness when installed")]
