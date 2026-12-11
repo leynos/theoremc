@@ -35,10 +35,6 @@ builds that serial group could not finish inside the job.
 - All fixture crates build into `theoremc-fixture-builds`, a directory inside
   the caller's `CARGO_TARGET_DIR` or the repository's `target`. Third-party
   dependencies compile once per run, and once per `cargo clean`.
-  [ADR-0018](adr-0018-environment-seam-boundaries.md) names the read of
-  `CARGO_TARGET_DIR` as an approved composition root: `ambient_target_base`
-  captures it once, and the pure `fixture_target_dir` selector owns the
-  directory choice, creation, and canonicalization.
 - Each fixture's package is renamed to a short unique name,
   `fx_<pid>_<sequence>_<clock>`: the process id separates concurrent processes,
   the sequence number separates fixtures within one, and the clock separates
@@ -73,6 +69,14 @@ carries serial 0012, and its serial is stable from this point.
 
 References to "ADR 011" or "ADR-011" in earlier discussions describe this
 decision. They are historical context only and do not name a current record.
+
+## Addendum (2026-12-11): environment composition root
+
+[ADR-0018](adr-0018-environment-seam-boundaries.md) names the read of
+`CARGO_TARGET_DIR` as an approved composition root: `ambient_target_base`
+captures it once, and the pure `fixture_target_dir` selector owns the directory
+choice, creation, and canonicalization. The decision above is unchanged; this
+note only records where that value enters the test suite.
 
 ## Consequences
 
