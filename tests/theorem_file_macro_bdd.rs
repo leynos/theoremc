@@ -248,6 +248,7 @@ where
 }
 
 /// A Kani check that was skipped, and why.
+#[derive(Clone, Copy)]
 struct KaniSkip<'a> {
     /// Why the check could not run.
     reason: &'a str,
@@ -310,6 +311,7 @@ fn then_kani_verifies_every_generated_proof_harness() -> Result<(), String> {
 }
 
 /// A Kani listing and the single harness identifier it must name.
+#[derive(Clone, Copy)]
 struct ListingExpectation<'a> {
     /// The listing output to inspect.
     output: &'a str,
