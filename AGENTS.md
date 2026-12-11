@@ -396,7 +396,7 @@ project:
   must not reach for `std::env::var`/`var_os` outside that composition root.
   The CLI's existing injected OrthoConfig environment sources, tested with
   `MapEnv`, are an accepted form of the same seam.
-  [ADR-0014](docs/adrs/adr-0014-environment-seam-boundaries.md) records the
+  [ADR-0018](docs/adrs/adr-0018-environment-seam-boundaries.md) records the
   seam shapes in increasing order of machinery, and names the approved
   composition roots. Adding a root is an ADR-level change.
 - **Never mutate the parent process environment.** No test, helper, or fixture

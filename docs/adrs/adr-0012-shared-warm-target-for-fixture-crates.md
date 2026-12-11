@@ -35,7 +35,7 @@ builds that serial group could not finish inside the job.
 - All fixture crates build into `theoremc-fixture-builds`, a directory inside
   the caller's `CARGO_TARGET_DIR` or the repository's `target`. Third-party
   dependencies compile once per run, and once per `cargo clean`.
-  [ADR-0014](adr-0014-environment-seam-boundaries.md) names the read of
+  [ADR-0018](adr-0018-environment-seam-boundaries.md) names the read of
   `CARGO_TARGET_DIR` as an approved composition root: `ambient_target_base`
   captures it once, and the pure `fixture_target_dir` selector owns the
   directory choice, creation, and canonicalization.

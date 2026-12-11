@@ -132,8 +132,8 @@
   - Decision record for the provider traits and descriptor capabilities,
     bookend capture, protected-input binding and request validation, the two
     Verus kernels, and the approved roadmap 4.4.2 supersessions.
-- [Architectural decision record (ADR) 0014: environment seam
-  boundaries](adrs/adr-0014-environment-seam-boundaries.md)
+- [Architectural decision record (ADR) 0018: environment seam
+  boundaries](adrs/adr-0018-environment-seam-boundaries.md)
   - Decision record for capturing process-environment values once at named
     composition roots, injecting them into pure logic, and forbidding
     in-process mutation and ambient reads through Clippy.

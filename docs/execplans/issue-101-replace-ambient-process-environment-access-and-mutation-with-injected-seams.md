@@ -120,7 +120,7 @@ The ExecPlan file itself is excluded from every size count.
   caller in `entry_points/agent_context.rs` was found by the workspace check
   and fixed.
 - [x] (2026-11-23 19:10Z) `EP-M3` Enforcement proof and documentation written:
-  `tests/lint_environment_contract.rs`, two Clippy execution cases, ADR-0014,
+  `tests/lint_environment_contract.rs`, two Clippy execution cases, ADR-0018,
   developers' guide, `AGENTS.md`, ADR-0012 addendum, indexes.
 - [x] (2026-11-23 19:25Z) Focused tests: `theoremc-build-support` 38/38,
   `cargo-theorem --test entry_points` plus
@@ -174,11 +174,14 @@ The ExecPlan file itself is excluded from every size count.
   Impact: the remaining work is the seam reshaping, the enforcement tests, and
   the documentation, not the lint adoption itself.
 
-- Observation: `docs/adrs/adr-0013-workspace-complete-lint-gate.md` already
-  exists, so the next free ADR number is 0014, not 0013 as the coding plan
-  expected. Evidence: `ls docs/adrs/`. Impact: the new record is
-  `docs/adrs/adr-0014-environment-seam-boundaries.md`; the plan records the
-  deviation rather than reusing a taken number.
+- Observation: the planned ADR number kept being taken by concurrent work.
+  At first draft, ADR-0013 existed, so 0014 looked free. By the time the branch
+  was rebased onto `main` on 2026-12-11, ADR-0014 (workspace and package
+  selection), 0015 (command-runner cleanup), 0016 (OrthoConfig 0.12.0) and 0017
+  (backend provider contract) had all landed. Evidence:
+  `git ls-tree origin/main docs/adrs/`. Impact: the record was renumbered to
+  `docs/adrs/adr-0018-environment-seam-boundaries.md`, and every reference to
+  it follows that number.
 
 - Observation: trybuild 1.0.122 resolves its project directory from
   `cargo metadata`'s `target_directory`, at
@@ -222,9 +225,9 @@ The ExecPlan file itself is excluded from every size count.
   it as an approved host boundary beside `HostEnv`. Date/Author: 2026-11-23,
   implementing agent.
 
-- D5. Decision: number the new ADR 0014.
-  Rationale: 0013 is taken by the workspace-complete lint gate. Date/Author:
-  2026-11-23, implementing agent.
+- D5. Decision: number the new ADR 0018.
+  Rationale: 0013 was taken at first draft; the rebase on 2026-12-11 found
+  0014-0017 also taken by `main`. Date/Author: 2026-11-23, amended 2026-12-11.
 
 - D6. Decision: use parameterized unit tests plus one live Clippy execution for
   verification; do not add model checking or formal proof. Rationale: the
@@ -517,7 +520,7 @@ workspace, declare both lint levels, remove inherited `CLIPPY_CONF_DIR`, and
 prove a direct `std::env::var` fails with the configured reason while a reasoned
 `#[expect]` passes.
 
-Create `docs/adrs/adr-0014-environment-seam-boundaries.md` with status, date,
+Create `docs/adrs/adr-0018-environment-seam-boundaries.md` with status, date,
 context, decision, and consequences. Map `BuildScriptContext`, the
 metadata-resolved trybuild target, the injected fixture base, and `HostEnv` to
 explicit values; the macro mapping to a narrow closure for one variable and one
@@ -527,7 +530,7 @@ ADR's unreachability.
 
 Add an environment-boundaries rule, the `#[expect]` convention, and the
 approved roots to `docs/developers-guide.md`. Update `AGENTS.md` to forbid
-parent-process environment mutation and point to the ADR. Index ADR-0014 in
+parent-process environment mutation and point to the ADR. Index ADR-0018 in
 `docs/contents.md` and `docs/repository-layout.md`.
 
 ## Concrete steps
@@ -604,10 +607,13 @@ Authorized dependency changes: `serde_json.workspace = true` added to
 Reuse policy: `BuildScriptContext` owns the build-script input boundary;
 `HostEnv` owns the `cargo-theorem` test host boundary; the fixture target
 selector owns the warm-target path decision. No parallel environment reader may
-be added outside ADR-0014's approved roots.
+be added outside ADR-0018's approved roots.
 
 ## Revision note
 
 - 2026-11-23: Initial draft after reconnaissance. Recorded that #98/#99 had
   already landed the lint baseline, so the remaining work is the seam shaping,
   enforcement tests, and documentation. Renumbered the planned ADR to 0014.
+- 2026-12-11: Rebased onto `main` at `ac1b305`. ADR-0014 through ADR-0017 are
+  now taken by merged work, so the record is renumbered to ADR-0018 and all
+  references follow it.
