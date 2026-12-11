@@ -665,3 +665,7 @@ be added outside ADR-0018's approved roots.
   refused a 421-line module; derived the lint-inheritance member list from the
   workspace manifest so future members are covered; and corrected D4, `EP-M2`
   and D7's figures.
+- [x] (2026-12-11) Third assessment round. Made the relative-base case produce
+  a genuinely relative path by stripping the working directory, and removed the
+  assertion and string slicing that `panic_in_result_fn` and `string_slice`
+  reject from the rewritten lint-inheritance test.

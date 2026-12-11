@@ -212,13 +212,19 @@ fn a_non_canonical_base_is_canonicalized_before_it_is_returned() {
 }
 
 /// A relative base resolves against the process working directory and is
-/// canonicalized. The temporary directory is created inside the working
-/// directory so the base is genuinely relative, and its guard removes it.
+/// canonicalized. `tempdir_in(".")` returns an absolute path, so the case
+/// strips the working directory to produce a genuinely relative base; the
+/// temporary directory guard still removes it.
 #[test]
 fn a_relative_base_resolves_against_the_working_directory() {
     let temp =
         tempfile::tempdir_in(".").expect("a temporary directory under the working directory");
-    let base = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
+    let absolute = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
+    let cwd = std::env::current_dir().expect("the working directory is available");
+    let cwd_path = Utf8Path::from_path(&cwd).expect("the working directory path is UTF-8");
+    let base = absolute
+        .strip_prefix(cwd_path)
+        .expect("the temporary directory sits under the working directory");
     assert!(
         !base.is_absolute(),
         "this case needs a relative base, got {base}"
@@ -226,9 +232,9 @@ fn a_relative_base_resolves_against_the_working_directory() {
 
     let target = fixture_target_dir(Some(base)).expect("a relative base is usable");
 
-    let expected = base
+    let expected = absolute
         .canonicalize_utf8()
-        .expect("the relative temporary directory canonicalizes")
+        .expect("the temporary directory canonicalizes")
         .join("theoremc-fixture-builds");
     assert_eq!(
         target, expected,

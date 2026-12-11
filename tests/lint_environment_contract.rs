@@ -149,10 +149,9 @@ fn every_package_inherits_the_workspace_lints() -> Result<(), String> {
     let capability = cap_std::fs::Dir::open_ambient_dir(".", cap_std::ambient_authority())
         .map_err(|error| format!("opening the workspace root: {error}"))?;
     let members = workspace_members(MANIFEST)?;
-    assert!(
-        !members.is_empty(),
-        "the root manifest must declare at least one workspace member"
-    );
+    if members.is_empty() {
+        return Err("the root manifest must declare at least one workspace member".to_owned());
+    }
 
     let mut manifests = members
         .iter()
@@ -164,10 +163,11 @@ fn every_package_inherits_the_workspace_lints() -> Result<(), String> {
         let manifest = capability
             .read_to_string(&path)
             .map_err(|error| format!("reading {path}: {error}"))?;
-        assert!(
-            manifest.contains("[lints]\nworkspace = true"),
-            "{label} ({path}) must inherit the workspace lints, or it escapes the policy"
-        );
+        if !manifest.contains("[lints]\nworkspace = true") {
+            return Err(format!(
+                "{label} ({path}) must inherit the workspace lints, or it escapes the policy"
+            ));
+        }
     }
     Ok(())
 }
@@ -183,17 +183,16 @@ fn every_package_inherits_the_workspace_lints() -> Result<(), String> {
 ///
 /// Returns the reason when the member list is absent or unterminated.
 fn workspace_members(manifest: &str) -> Result<Vec<String>, String> {
-    let start = manifest
-        .find("members = [")
+    let (_, after_header) = manifest
+        .split_once("members = [")
         .ok_or_else(|| "the root manifest declares no workspace members".to_owned())?;
-    let list = &manifest[start + "members = [".len()..];
-    let end = list
-        .find(']')
+    let (list, _) = after_header
+        .split_once(']')
         .ok_or_else(|| "the workspace member list is unterminated".to_owned())?;
-    Ok(list[..end]
+    Ok(list
         .split(',')
-        .filter_map(|entry| {
-            let entry = entry.trim();
+        .filter_map(|raw| {
+            let entry = raw.trim();
             entry
                 .strip_prefix('"')
                 .and_then(|rest| rest.strip_suffix('"'))
