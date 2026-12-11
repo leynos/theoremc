@@ -65,7 +65,7 @@ The minimal build-script entrypoint calls
 `theoremc_build_support::prepare_build_script(&context)`. The context holds the
 two paths Cargo supplies; capturing them first is what keeps the rest of the
 crate free of environment reads, as
-[ADR-0018](adrs/adr-0018-environment-seam-boundaries.md) requires. Preparation
+[ADR-0021](adrs/adr-0021-environment-seam-boundaries.md) requires. Preparation
 then:
 
 1. delegates to `theoremc_build_support::discover_theorem_inputs()` with the
@@ -562,7 +562,7 @@ by extracting named helpers, never by raising the threshold. `clippy.toml` also
 records why `shell_quote::QuoteRefExt::quoted` and
 `std::io::IsTerminal::is_terminal` are not disallowed, and the manifest records
 why `cfg(verus)` is not registered and why `cfg(theoremc_has_theorems)` stays
-with each package's `build.rs`. ADR-0018 records the baseline, its retrieval
+with each package's `build.rs`. ADR-0018 records the Netsuke baseline, its retrieval
 date, and these decisions.
 
 `tests/lint_policy_contract.rs` pins the policy semantically. It parses the
@@ -602,6 +602,7 @@ with `RUSTFLAGS=-D warnings` both with and without a `cfg(kani)` registration;
 see the design document's generated-cfg passage.
 
 [ADR-0014](adrs/adr-0022-environment-seam-boundaries.md) records the seam
+[ADR-0014](adrs/adr-0021-environment-seam-boundaries.md) records the seam
 shapes, and it is the place to change them. The rule is that the smallest seam
 carrying the input wins: an explicit value for one variable and one caller; a
 narrow closure for one variable and one caller where the value must be resolved
