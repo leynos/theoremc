@@ -480,3 +480,27 @@ draft PR.
 
 - 2026-11-23: initial draft derived from issue #143, the CodeRabbit coding plan
   and repository reconnaissance.
+
+## Post-rebase delivery record (2026-12-11)
+
+This section records a delivery-time reconciliation; it does not revise the
+plan above, which remains the historical implementation record.
+
+- The branch was rebased from `211074b` onto `ac1b305` (26 intervening `main`
+  commits). Conflicts were resolved by keeping `main`'s newer
+  fixture-inspection API (`fixture_inspection`, `path_exists`,
+  `find_generated_suite`, `SUITE_FIXTURE_LIB_RS`, `classify_kani_run`)
+  alongside this branch's diagnostics, reservations and barrier, and by reusing
+  `main`'s inspection module for suite discovery rather than duplicating it. No
+  new feature scope was added during the rebase.
+- Tolerances were exceeded, and this is recorded rather than treated as
+  approved silently. The final candidate changes 22 non-ExecPlan files against
+  the plan's 18-file threshold, and 949 net nonblank, non-line-comment Rust
+  lines against the 900-line threshold. The excess comes from the plan's own
+  required deliverables — the five new `tests/common` helper modules, the
+  barrier and concurrency regressions, and the files `main` changed that the
+  rebase had to reconcile — not from added scope. The public test-helper
+  additions (`RunningBuild`, `spawn_cargo_build`, the barrier functions,
+  `hermetic_cargo_build` and the barrier constants) are test-support APIs
+  required by the plan's barrier and concurrent-build milestones; no production
+  or user-facing API changed.

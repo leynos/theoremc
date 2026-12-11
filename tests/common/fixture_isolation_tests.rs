@@ -8,8 +8,8 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use proptest::prelude::*;
 
 use super::{
-    Claim, Reservations, Suffix, first_unused_suffix, suffix_is_taken, unique_suffix,
-    with_unique_package_name,
+    Claim, Reservations, Suffix, entry_matches, first_unused_suffix, suffix_is_taken,
+    unique_suffix, with_unique_package_name,
 };
 
 /// Opens a scratch directory as the shared target a reservation lives in.
@@ -225,6 +225,42 @@ fn competing_allocators_never_receive_the_same_suffix() {
         reserved.len(),
         6,
         "six allocators must reserve six distinct suffixes, got {reserved:?}",
+    );
+}
+
+/// A scan entry that vanished is absent; any other read failure is an error.
+///
+/// The seam takes the entry result directly, so the classification is exercised
+/// without depending on a concurrent clean-up happening at the right moment.
+#[test]
+fn a_vanished_scan_entry_is_absent_and_other_errors_fail_closed() {
+    let build = Utf8Path::new("/fixture/target/debug/build");
+    let vanished = entry_matches(
+        Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+        "fx_ab",
+        "fx_ab-",
+        build,
+    );
+    assert_eq!(
+        vanished,
+        Ok(None),
+        "an entry removed during the scan is simply absent",
+    );
+
+    let denied = entry_matches(
+        Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+        "fx_ab",
+        "fx_ab-",
+        build,
+    );
+    let error = denied.expect_err("a read failure must not read as absence");
+    assert!(
+        error.contains(build.as_str()),
+        "the error must name the build path: {error}",
+    );
+    assert!(
+        error.contains("permission denied"),
+        "the error must keep the underlying cause: {error}",
     );
 }
 

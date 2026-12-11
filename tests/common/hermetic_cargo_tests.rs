@@ -68,13 +68,13 @@ fn pins_the_build_directory_only_for_a_plain_build() {
 }
 
 #[test]
-fn leaves_the_build_directory_alone_for_other_subcommands() {
+fn removes_the_build_directory_override_for_other_subcommands() {
     let command = fixture_command();
 
     assert_eq!(
         environment(&command, "CARGO_BUILD_BUILD_DIR"),
-        EnvState::Untouched,
-        "cargo kani keeps its own build directory, so imposing one breaks it",
+        EnvState::Removed,
+        "cargo kani owns its build directory, so a caller's value must not leak in",
     );
 }
 
