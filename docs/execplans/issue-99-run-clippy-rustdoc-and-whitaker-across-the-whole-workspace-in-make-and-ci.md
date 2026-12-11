@@ -60,8 +60,9 @@ sequential under `make -j` and a failing stage stops the aggregate.
 Whitaker through `leynos/shared-actions/.github/actions/install-whitaker`
 pinned to a full commit SHA, then runs `make lint`.
 
-`tests/lint_makefile_contract.rs` reads the recipes as text, and
-`tests/lint_ci_contract.rs` reads the workflow and `dylint.toml`.
+`tests/lint_makefile_contract.rs` reads the recipes as text,
+`tests/lint_ci_contract.rs` reads the workflow, and
+`tests/lint_dylint_contract.rs` reads `dylint.toml`.
 `tests/lint_gate_execution.rs` runs the recipes against stub `cargo` and
 `whitaker` executables. `tests/lint_workspace_execution.rs` writes a
 two-package workspace and runs the real `cargo doc` and `cargo clippy`

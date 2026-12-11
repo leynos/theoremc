@@ -14,8 +14,6 @@ const CI: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/.github/workflows/ci.yml"
 ));
-const DYLINT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/dylint.toml"));
-
 /// The provisioning action CI must use for the Whitaker suite.
 const WHITAKER_INSTALLER: &str = "leynos/shared-actions/.github/actions/install-whitaker@";
 
@@ -47,6 +45,15 @@ impl<'a> Line<'a> {
         self.0.trim()
     }
 
+    /// Returns the line's own entry, without a sequence-item marker.
+    ///
+    /// Actions allows a step's first key to open the list (`- run: …`), so the
+    /// marker is syntax rather than part of the key.
+    fn entry(self) -> &'a str {
+        let trimmed = self.trimmed();
+        trimmed.strip_prefix("- ").unwrap_or(trimmed)
+    }
+
     /// Reports whether the line opens a CI job.
     ///
     /// A job is a key indented by exactly two spaces under `jobs:`. Steps are
@@ -61,7 +68,7 @@ impl<'a> Line<'a> {
     /// Reports whether the line is a `uses:` step, as opposed to a comment that
     /// merely names an action.
     fn is_uses_step(self) -> bool {
-        self.trimmed().starts_with("uses:")
+        self.entry().starts_with("uses:")
     }
 
     /// Reports whether a `run:` line invokes the aggregate lint target.
@@ -69,7 +76,7 @@ impl<'a> Line<'a> {
     /// The word is matched as a whole token, so `make -s lint` and
     /// `make clean lint` count while `make lint-whitaker` does not.
     fn mentions_lint(self) -> bool {
-        self.trimmed()
+        self.entry()
             .strip_prefix("run:")
             .is_some_and(|command| command.split_whitespace().any(|word| word == "lint"))
     }
@@ -97,9 +104,16 @@ impl<'a> Line<'a> {
             .is_some_and(|sha| sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()))
     }
 
+    /// Reports whether this line opens a block-scalar `run:` value.
+    fn opens_block_run(self) -> bool {
+        self.entry()
+            .strip_prefix("run:")
+            .is_some_and(|value| value.trim_start().starts_with(['|', '>']))
+    }
+
     /// Reports whether this line is a bypass key for its step or job.
     fn is_bypass_key(self) -> bool {
-        let trimmed = self.trimmed();
+        let trimmed = self.entry();
         ["if:", "continue-on-error:"].iter().any(|key| {
             trimmed
                 .strip_prefix(key)
@@ -117,14 +131,38 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
-    /// Returns the index of the job's first lint step.
-    fn first_lint(&self) -> Option<usize> {
-        self.lines.iter().position(|line| line.mentions_lint())
+    /// Returns the indexes of the job's lint steps.
+    ///
+    /// A block-scalar `run:` whose body calls `make lint` is a lint step too;
+    /// Actions executes the body as the command.
+    fn lint_steps(&self) -> Vec<usize> {
+        self.lines
+            .iter()
+            .enumerate()
+            .filter(|(index, line)| {
+                line.mentions_lint() || self.block_body_calls_lint(*index, line)
+            })
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Reports whether the block scalar opened at `index` calls the aggregate.
+    fn block_body_calls_lint(&self, index: usize, line: &Line<'_>) -> bool {
+        if !line.opens_block_run() {
+            return false;
+        }
+        self.lines
+            .iter()
+            .skip(index + 1)
+            .take_while(|body| {
+                body.0.len() - body.0.trim_start().len() > line.0.len() - line.0.trim_start().len()
+            })
+            .any(|body| body.trimmed().split_whitespace().any(|word| word == "lint"))
     }
 
     /// Reports whether any line invokes the aggregate lint target.
     fn runs_lint(&self) -> bool {
-        self.first_lint().is_some()
+        !self.lint_steps().is_empty()
     }
 }
 
@@ -184,7 +222,8 @@ impl<'a> Workflow<'a> {
 /// Returns the first drift found in the job: an installer that is missing or
 /// later than the lint step, a bypass key, or an inexact command.
 fn verify_lint_job(job: &Job<'_>) -> Result<(), String> {
-    let first_lint = job.first_lint().unwrap_or(usize::MAX);
+    let lint_steps = job.lint_steps();
+    let first_lint = lint_steps.first().copied().unwrap_or(usize::MAX);
     let install = job.lines.iter().position(|line| line.is_pinned_installer());
     if install.is_none_or(|index| index > first_lint) {
         return Err(format!(
@@ -198,15 +237,15 @@ fn verify_lint_job(job: &Job<'_>) -> Result<(), String> {
             job.name
         ));
     }
-    if let Some(line) = job
-        .lines
+    let inexact = lint_steps
         .iter()
-        .find(|line| line.mentions_lint() && line.trimmed() != LINT_COMMAND)
-    {
+        .filter_map(|index| job.lines.get(*index))
+        .find(|line| line.entry() != LINT_COMMAND);
+    if let Some(line) = inexact {
         return Err(format!(
             "job `{}` must run exactly `{LINT_COMMAND}`; found `{}`",
             job.name,
-            line.trimmed()
+            line.entry()
         ));
     }
     Ok(())
@@ -236,51 +275,6 @@ fn verify_workflow(workflow: Workflow<'_>) -> Result<(), String> {
     Ok(())
 }
 
-/// A Dylint configuration, viewed as text.
-struct DylintConfig<'a>(&'a str);
-
-impl DylintConfig<'_> {
-    /// Returns the lines that are not comments or blank lines.
-    fn active_lines(&self) -> Vec<Line<'_>> {
-        self.0
-            .lines()
-            .map(Line)
-            .filter(|line| !line.trimmed().is_empty() && !line.trimmed().starts_with('#'))
-            .collect()
-    }
-
-    /// Returns the active `excluded_paths` lines with no comment above them.
-    ///
-    /// The configuration declares no exclusions today, so this only fires when
-    /// the policy grows an entry with no recorded reason.
-    fn unjustified_exclusions(&self) -> Vec<String> {
-        let lines: Vec<Line<'_>> = self.0.lines().map(Line).collect();
-        lines
-            .iter()
-            .enumerate()
-            .filter(|(index, line)| {
-                let trimmed = line.trimmed();
-                let is_entry = trimmed.starts_with("excluded_paths") || trimmed.starts_with('"');
-                is_entry && !has_reason(&lines, *index)
-            })
-            .map(|(_, line)| line.0.to_owned())
-            .collect()
-    }
-}
-
-/// Reports whether the line above `index` is a comment carrying text.
-///
-/// A bare `#` is a comment marker, not a reason, so it does not justify the
-/// entry beneath it.
-fn has_reason(lines: &[Line<'_>], index: usize) -> bool {
-    lines.get(index.saturating_sub(1)).is_some_and(|previous| {
-        previous
-            .trimmed()
-            .strip_prefix('#')
-            .is_some_and(|text| !text.trim().is_empty())
-    })
-}
-
 /// A workflow with a protected lint job, used as the accepted control.
 const PROTECTED: &str = concat!(
     "jobs:\n",
@@ -297,6 +291,34 @@ fn ci_holds_the_lint_gate_contract() {
     if let Err(report) = verify_workflow(Workflow(CI)) {
         panic!("CI must hold the lint-gate contract: {report}");
     }
+}
+
+/// Verifies that the protected fixture is accepted.
+///
+/// Each mutation below depends on this fixture passing unchanged; without
+/// this control, a fixture the verifier rejected for an unrelated reason would
+/// make every negative case vacuous.
+#[test]
+fn the_protected_fixture_is_accepted() {
+    if let Err(report) = verify_workflow(Workflow(PROTECTED)) {
+        panic!("the protected fixture must satisfy the contract: {report}");
+    }
+}
+
+/// Verifies that a block-scalar aggregate step is treated as a lint step.
+#[test]
+fn a_block_scalar_lint_job_is_rejected() {
+    let workflow = concat!(
+        "jobs:\n  build-test:\n    steps:\n",
+        "      - uses: leynos/shared-actions/.github/actions/install-whitaker@",
+        "0123456789abcdef0123456789abcdef01234567\n",
+        "      - run: make lint\n",
+        "  second:\n    steps:\n      - run: |\n          make lint\n",
+    );
+    assert!(
+        verify_workflow(Workflow(workflow)).is_err(),
+        "a block-scalar lint step without an installer must be rejected"
+    );
 }
 
 /// Verifies that every job running the aggregate is protected.
@@ -339,50 +361,5 @@ fn a_coverage_override_is_rejected() {
     assert!(
         verify_workflow(Workflow(&workflow)).is_err(),
         "a workflow-level scope override must be rejected"
-    );
-}
-
-/// Verifies that `dylint.toml` declares no whole-crate exclusion and that any
-/// exclusion carries the reason the policy requires.
-#[test]
-fn the_dylint_configuration_exempts_no_whole_crate() {
-    let configuration = DylintConfig(DYLINT);
-    assert!(
-        !DYLINT.trim().is_empty(),
-        "dylint.toml must exist at the workspace root so the exclusion policy has a home"
-    );
-    assert!(
-        configuration
-            .active_lines()
-            .iter()
-            .all(|line| !line.trimmed().starts_with("excluded_crates")),
-        "dylint.toml must not exempt a whole crate; prefer `excluded_paths` with a recorded reason"
-    );
-    let offences = configuration.unjustified_exclusions();
-    assert!(
-        offences.is_empty(),
-        "every excluded_paths entry needs a comment immediately above it; found {offences:?}"
-    );
-}
-
-/// Verifies that an exclusion without an adjacent reason is rejected.
-#[test]
-fn an_unjustified_exclusion_is_rejected() {
-    let unjustified = "excluded_paths = [\"crate::legacy_io\"]\n";
-    assert!(
-        !DylintConfig(unjustified)
-            .unjustified_exclusions()
-            .is_empty(),
-        "an exclusion without a preceding comment must be rejected"
-    );
-    let justified = "# The ambient probe cannot be capability-scoped.\nexcluded_paths = [\"crate::legacy_io\"]\n";
-    assert!(
-        DylintConfig(justified).unjustified_exclusions().is_empty(),
-        "a justified exclusion must be accepted"
-    );
-    let bare = "#\nexcluded_paths = [\"crate::legacy_io\"]\n";
-    assert!(
-        !DylintConfig(bare).unjustified_exclusions().is_empty(),
-        "a bare comment marker must not justify an exclusion"
     );
 }
