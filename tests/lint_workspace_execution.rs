@@ -153,25 +153,38 @@ static CLIPPY_STAGE: Stage = Stage {
     warning_variable: None,
 };
 
+/// Writes `files` into a fresh temporary directory.
+///
+/// Every workspace this test builds is the same shape: a temporary directory
+/// plus a handful of files at known relative paths. Keeping that in one place
+/// means a new workspace supplies only its file list.
+///
+/// # Errors
+///
+/// Returns the reason when the temporary directory or a file cannot be created.
+fn write_temp_workspace(files: &[(&Path, &str)]) -> Result<TempDir, String> {
+    let directory =
+        TempDir::new().map_err(|error| format!("creating a temporary directory: {error}"))?;
+    let fs = Dir::open_ambient_dir(directory.path(), ambient_authority())
+        .map_err(|error| format!("opening the temporary directory: {error}"))?;
+    for (relative_path, contents) in files {
+        write_file(&fs, relative_path, contents)?;
+    }
+    Ok(directory)
+}
+
 /// Writes a two-package workspace whose member holds `member_source`.
 ///
 /// # Errors
 ///
 /// Returns the reason when the temporary directory or a file cannot be created.
 fn write_workspace(member_source: &str) -> Result<TempDir, String> {
-    let directory =
-        TempDir::new().map_err(|error| format!("creating a temporary directory: {error}"))?;
-    let fs = Dir::open_ambient_dir(directory.path(), ambient_authority())
-        .map_err(|error| format!("opening the temporary directory: {error}"))?;
-    for (relative_path, contents) in [
-        ("Cargo.toml", ROOT_MANIFEST),
-        ("src/lib.rs", ROOT_SOURCE),
-        ("member/Cargo.toml", MEMBER_MANIFEST),
-        ("member/src/lib.rs", member_source),
-    ] {
-        write_file(&fs, relative_path, contents)?;
-    }
-    Ok(directory)
+    write_temp_workspace(&[
+        (Path::new("Cargo.toml"), ROOT_MANIFEST),
+        (Path::new("src/lib.rs"), ROOT_SOURCE),
+        (Path::new("member/Cargo.toml"), MEMBER_MANIFEST),
+        (Path::new("member/src/lib.rs"), member_source),
+    ])
 }
 
 /// Writes `contents` to `relative_path`, creating parent directories first.
@@ -179,13 +192,13 @@ fn write_workspace(member_source: &str) -> Result<TempDir, String> {
 /// # Errors
 ///
 /// Returns the reason when a directory or the file cannot be created.
-fn write_file(fs: &Dir, relative_path: &str, contents: &str) -> Result<(), String> {
-    if let Some(parent) = Path::new(relative_path).parent() {
+fn write_file(fs: &Dir, relative_path: &Path, contents: &str) -> Result<(), String> {
+    if let Some(parent) = relative_path.parent() {
         fs.create_dir_all(parent)
             .map_err(|error| format!("creating {}: {error}", parent.display()))?;
     }
     fs.write(relative_path, contents)
-        .map_err(|error| format!("writing {relative_path}: {error}"))
+        .map_err(|error| format!("writing {}: {error}", relative_path.display()))
 }
 
 /// Runs `stage` in `workspace`, with the workspace's own target directory and a
@@ -322,18 +335,11 @@ fn an_undocumented_private_item_in_a_member_fails_clippy() -> Result<(), String>
 ///
 /// Returns the reason when a directory or file cannot be created.
 fn write_policy_workspace(source: &str) -> Result<TempDir, String> {
-    let directory =
-        TempDir::new().map_err(|error| format!("creating a temporary directory: {error}"))?;
-    let fs = Dir::open_ambient_dir(directory.path(), ambient_authority())
-        .map_err(|error| format!("opening the temporary directory: {error}"))?;
-    for (relative_path, contents) in [
-        ("Cargo.toml", POLICY_MANIFEST),
-        ("clippy.toml", CLIPPY_CONFIGURATION),
-        ("src/lib.rs", source),
-    ] {
-        write_file(&fs, relative_path, contents)?;
-    }
-    Ok(directory)
+    write_temp_workspace(&[
+        (Path::new("Cargo.toml"), POLICY_MANIFEST),
+        (Path::new("clippy.toml"), CLIPPY_CONFIGURATION),
+        (Path::new("src/lib.rs"), source),
+    ])
 }
 
 /// Runs Clippy over the policy workspace with the host's configuration removed.
