@@ -230,7 +230,13 @@ Acceptance commands: the full gate list above.
   once the targeted checks finished, because the shared compiler pool was
   saturated by other agents (hundreds of queued crates, waits over 150 s).
 
-### Final gate run on `56eb35a`
+### Gate run on the pre-rebase head `56eb35a`
+
+The branch was later rebased onto `17c19a6`, after `main` gained the
+private-item documentation change (#278), so the commit SHAs quoted for earlier
+rounds no longer resolve from the branch tip. At the rebased head both
+lint-contract suites pass: 12 tests from upstream's `lint_manifest_contract`
+and 15 from `lint_policy_contract`, and Clippy is clean on both targets.
 
 | Gate                                    | Result                               |
 | --------------------------------------- | ------------------------------------ |
@@ -246,9 +252,9 @@ Acceptance commands: the full gate list above.
 | `make test`                             | see below                            |
 | `cargo modules graph --acyclic`         | not applicable as written; see below |
 
-Hosted `build-test`, `coverage`, Kani, CodeScene and Gecko all pass at
-`56eb35a`. The wildcard-import Clippy run (`-D clippy::wildcard_imports`) and
-`make nixie` were repeated on that head.
+At that pre-rebase head, hosted `build-test`, `coverage`, Kani, CodeScene and
+Gecko all passed. The wildcard-import Clippy run
+(`-D clippy::wildcard_imports`) and `make nixie` were repeated there.
 
 The baseline was re-checked again on 2026-12-11, when Netsuke `main` stood at
 `deec7977`. The Clippy and rustdoc tables are unchanged from the original
@@ -301,8 +307,8 @@ implicitly, so the fixture builder passes `lint_table` by name; and the
 spelling gate rejects the hyphenated form of "handwritten".
 
 `make test` is the one gate without a green **local** whole-suite run. The
-hosted `build-test` job runs the same suite and passes at `56eb35a` and
-`f76f986`. The local run aborts on
+hosted `build-test` job runs the same suite and passed at the pre-rebase heads.
+The local run aborts on
 `theoremc::build_discovery_bdd::existing_theorem_files_are_discovered_recursively`
 exceeding nextest's 600 s allowance, in three separate attempts, with no
 assertion failure and 997 tests passing before the abort. Run directly through
