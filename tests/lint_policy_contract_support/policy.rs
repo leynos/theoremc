@@ -118,22 +118,52 @@ pub fn rules_outranked_by_a_group(group: &Table, names: LintNames<'_>) -> Vec<St
         .collect()
 }
 
-/// Returns the priority of the weakest non-denying group entry.
+/// The Clippy lint groups whose setting applies to more than one lint.
 ///
-/// This is the highest priority among entries that do not deny, because any
-/// individual denial below it loses. When no such entry exists, the minimum
-/// possible priority is returned, so nothing is reported.
+/// Only these names act as groups in the precedence check. An individual lint
+/// entry that happens to be at `warn` is not a group, so its priority must not
+/// affect unrelated denials.
+const CLIPPY_GROUPS: [&str; 10] = [
+    "all",
+    "cargo",
+    "complexity",
+    "correctness",
+    "nursery",
+    "pedantic",
+    "perf",
+    "restriction",
+    "style",
+    "suspicious",
+];
+
+/// Returns the priority of the weakest non-denying Clippy group.
+///
+/// Cargo reads a bare level string, or a table without `priority`, as priority
+/// zero, so both spellings are accepted here. This is the highest priority
+/// among groups that do not deny, because any individual denial below it
+/// loses; when no such group exists nothing can be outranked.
+///
+/// Group membership is not modelled, so a weaker group is treated as
+/// outranking every denial below it. That errs toward failing closed instead
+/// of missing a real downgrade.
 pub fn highest_weakening_group_priority(group: &Table) -> i64 {
     group
-        .values()
-        .filter_map(Value::as_table)
-        .filter(|entry| {
-            matches!(
-                entry.get("level").and_then(Value::as_str),
-                Some("warn" | "allow")
+        .iter()
+        .filter(|(name, _)| CLIPPY_GROUPS.contains(&name.as_str()))
+        .filter_map(|(_, entry)| {
+            let level = entry
+                .as_str()
+                .or_else(|| entry.get("level").and_then(Value::as_str))?;
+            if !matches!(level, "warn" | "allow") {
+                return None;
+            }
+            Some(
+                entry
+                    .get("priority")
+                    .and_then(Value::as_integer)
+                    .unwrap_or(0),
             )
         })
-        .filter_map(|entry| entry.get("priority").and_then(Value::as_integer))
         .max()
         .unwrap_or(i64::MIN)
 }

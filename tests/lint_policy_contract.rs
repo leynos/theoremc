@@ -126,7 +126,7 @@ fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
     let mut stronger = Table::new();
     stronger.insert("level".to_owned(), Value::String("warn".to_owned()));
     stronger.insert("priority".to_owned(), Value::Integer(1));
-    raised.insert("group".to_owned(), Value::Table(stronger));
+    raised.insert("pedantic".to_owned(), Value::Table(stronger));
 
     let default_outranked = rules_outranked_by_a_group(&raised, LintNames::new(&["bare"]));
 
@@ -134,6 +134,55 @@ fn the_precedence_check_rejects_a_denial_below_a_weaker_group() {
         default_outranked,
         vec!["bare = priority 0".to_owned()],
         "an implicit default priority must be compared with the group's"
+    );
+}
+
+#[test]
+fn a_weaker_group_without_a_priority_still_outranks_a_lower_denial() {
+    // Cargo reads a bare level string, and a table without `priority`, as
+    // priority zero. A denial at -1 therefore loses to either spelling even
+    // though neither names a priority, which the contract must detect.
+    let mut priority_less = Table::new();
+    priority_less.insert("level".to_owned(), Value::String("warn".to_owned()));
+    for (label, entry) in [
+        ("bare string", Value::String("allow".to_owned())),
+        ("table without priority", Value::Table(priority_less)),
+    ] {
+        let mut table = Table::new();
+        table.insert("all".to_owned(), entry);
+        let mut denial = Table::new();
+        denial.insert("level".to_owned(), Value::String("deny".to_owned()));
+        denial.insert("priority".to_owned(), Value::Integer(-1));
+        table.insert("result_large_err".to_owned(), Value::Table(denial));
+
+        let outranked = rules_outranked_by_a_group(&table, LintNames::new(&["result_large_err"]));
+
+        assert_eq!(
+            outranked,
+            vec!["result_large_err = priority -1".to_owned()],
+            "a weaker group declared as {label} must outrank the lower denial"
+        );
+    }
+}
+
+#[test]
+fn an_individual_warning_lint_is_not_treated_as_a_group() {
+    // `unexpected_cfgs` is one lint, not a group. Giving it a high priority
+    // must not make unrelated Rust denials look outranked.
+    let mut table = Table::new();
+    let mut unexpected = Table::new();
+    unexpected.insert("level".to_owned(), Value::String("warn".to_owned()));
+    unexpected.insert("priority".to_owned(), Value::Integer(9));
+    table.insert("unexpected_cfgs".to_owned(), Value::Table(unexpected));
+    let mut denial = Table::new();
+    denial.insert("level".to_owned(), Value::String("deny".to_owned()));
+    table.insert("missing_docs".to_owned(), Value::Table(denial));
+
+    let outranked = rules_outranked_by_a_group(&table, LintNames::new(&["missing_docs"]));
+
+    assert!(
+        outranked.is_empty(),
+        "an individual lint must not act as a group, got: {outranked:?}"
     );
 }
 

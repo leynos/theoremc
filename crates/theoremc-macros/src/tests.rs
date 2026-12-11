@@ -106,13 +106,37 @@ fn manifest_dir_from_env_reports_missing_manifest_dir() {
     );
 }
 
+/// Builds an `OsString` that holds bytes which are not valid Unicode.
+///
+/// `OsString::from` only ever produces Unicode payloads, so each platform's
+/// byte-oriented constructor is used instead: an invalid UTF-8 byte on Unix
+/// and an unpaired surrogate on Windows.
+#[cfg(any(unix, windows))]
+fn non_unicode_os_string() -> std::ffi::OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(vec![b'x', 0x80])
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0x0061, 0xD800])
+    }
+}
+
+#[cfg(any(unix, windows))]
 #[test]
 fn manifest_dir_from_env_reports_a_non_unicode_manifest_dir() {
     // A non-UTF-8 value is a distinct `VarError` variant, and the production
     // seam must treat it exactly like an absent variable rather than panic or
     // invent a path.
-    let non_unicode = std::env::VarError::NotUnicode(std::ffi::OsString::from("not utf-8"));
-    let error = manifest_dir_from_reader(|_| Err(non_unicode))
+    let payload = non_unicode_os_string();
+    assert!(
+        payload.to_str().is_none(),
+        "the fixture payload must not be valid Unicode"
+    );
+    let error = manifest_dir_from_reader(|_| Err(std::env::VarError::NotUnicode(payload)))
         .expect_err("a non-UTF-8 CARGO_MANIFEST_DIR should return an error");
 
     assert!(
