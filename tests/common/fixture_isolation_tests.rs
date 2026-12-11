@@ -5,12 +5,8 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use proptest::prelude::*;
 
 use super::{
-<<<<<<< ours — interstitial `file_header` (F, confidence: medium)
     FixtureLockTemplate, LockText, PackageName, ensure_fixture_target_dir, first_unused_suffix,
     fixture_target_path, repository_root, seeded_lock, suffix_is_taken, unique_suffix,
-=======
-    first_unused_suffix, fixture_target_dir, repository_root, suffix_is_taken, unique_suffix,
->>>>>>> theirs — interstitial `file_header` (F, confidence: medium) · weave: run 'weave explain tests/common/fixture_isolation_tests.rs' for per-hunk detail, 'weave check' to verify your resolution
     with_unique_package_name,
 };
 
