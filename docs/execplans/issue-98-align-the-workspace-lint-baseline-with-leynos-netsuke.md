@@ -202,11 +202,11 @@ Acceptance commands: the full gate list above.
 - `tests/theorem_file_macro_bdd.rs` was already 482 lines on `main`, above the
   400-line ceiling, and this branch's bindings took it further. It is now
   split: the step bindings and their assertion types live in
-  `theorem_file_macro_bdd/steps.rs` (367 lines) and the root keeps the scenario
+  `theorem_file_macro_bdd/steps.rs` (391 lines) and the root keeps the scenario
   declarations and shared theorem documents (224 lines). `cargo_runner.rs`
-  (303) and `cargo_runner_tests.rs` (171) are likewise inside the limit, as are
-  the contract test (251), its precedence module (306), its policy reader (289)
-  and its baseline table (177).
+  (320) and `cargo_runner_tests.rs` (217) are likewise inside the limit, as are
+  the contract test (253), its precedence module (354), its policy reader (289)
+  and its baseline table (190).
 - The contract test first used `toml = "1.1"`, but the rebase onto `main` at
   `17c19a6` brought `tests/lint_manifest_contract.rs`, which parses documents
   through `toml::Value`'s `FromStr`. toml 1.x removed that document parse, so
@@ -291,15 +291,16 @@ for this workspace:
 The approved gate is therefore recorded as not applicable as written rather
 than as a pass.
 
-Two equivalent checks were run instead, and both are acyclic. The workspace
-crate dependency graph from `cargo metadata` has no cycle, whether only normal
-and build dependencies are followed or dev-dependencies are included too. The
-module-reference graph from `cargo modules dependencies`, with functions,
-types, traits and externs filtered out, has no cycle in any crate once a
-parent/child pair is set aside. The crates with submodules
-(`theoremc-build-support`, `theoremc-core`, `theoremc-macros` and
-`theoremc-runner`) reported only such pairs, and the flat crates are trivially
-acyclic.
+Two alternative checks were run instead, and both are acyclic. Their
+equivalence to the approved gate is not established. The workspace crate
+dependency graph from `cargo metadata` has no cycle, whether only normal and
+build dependencies are followed or dev-dependencies are included too. The
+module-reference graph from `cargo modules dependencies` excludes item
+relationships (functions, types, traits and externs) and sets aside each
+parent/child pair; with those exclusions it has no cycle in any crate. The
+crates with submodules (`theoremc-build-support`, `theoremc-core`,
+`theoremc-macros` and `theoremc-runner`) reported only such pairs, and the flat
+crates are trivially acyclic.
 
 Three findings were fixed rather than suppressed: `clippy::doc_markdown` wanted
 the project name in backticks; `format!(concat!(..))` cannot capture a variable
@@ -384,3 +385,12 @@ stronger level, so promoting `missing_docs_in_private_items` is not rejected.
 
 The precedence tests moved to `lint_policy_contract_support/precedence.rs` to
 keep the contract test below 400 lines.
+
+CodeRabbit's formal review requested changes on eight findings. Six required
+work: the rustdoc table now models `rustdoc::all` through `rustdoc_groups`; the
+encoded-flag reader treats a present but empty `CARGO_ENCODED_RUSTFLAGS` as
+authoritative, as Cargo does; and the authored tests and step bindings across
+the macro harness carry the Rustdoc comments AGENTS.md requires. The acyclicity
+section now calls the substitute checks alternative evidence and states that
+their equivalence to the approved gate is not established. The other two
+findings were already fixed by the documentation commit.

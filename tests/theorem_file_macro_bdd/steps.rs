@@ -25,9 +25,11 @@ use super::{
     PARTIAL_KANI_EVIDENCE_THEOREM, VALID_MULTI_THEOREM, VALID_SINGLE_THEOREM,
 };
 
+/// Establishes the fixture containing one valid theorem file.
 #[given("a fixture crate with one valid theorem file")]
 fn given_a_fixture_crate_with_one_valid_theorem_file() {}
 
+/// Checks that the fixture builds without enabling any Kani items.
 #[then("the fixture crate builds without a Kani dependency")]
 fn then_the_fixture_crate_builds_without_a_kani_dependency() -> Result<(), String> {
     run_valid_fixture_build(&TheoremFixtureSpec {
@@ -51,18 +53,21 @@ fn build_strict_warning_consumer(registration: ConsumerCfgRegistration) -> Resul
     )
 }
 
+/// Checks the strict consumer with warnings denied and `cfg(kani)` registered.
 #[then("the fixture crate builds with warnings denied and cfg(kani) registered")]
 fn then_the_fixture_crate_builds_with_warnings_denied_and_cfg_kani_registered() -> Result<(), String>
 {
     build_strict_warning_consumer(ConsumerCfgRegistration::Registered)
 }
 
+/// Checks the strict consumer with warnings denied and `cfg(kani)` unregistered.
 #[then("the fixture crate builds with warnings denied and cfg(kani) unregistered")]
 fn then_the_fixture_crate_builds_with_warnings_denied_and_cfg_kani_unregistered()
 -> Result<(), String> {
     build_strict_warning_consumer(ConsumerCfgRegistration::Unregistered)
 }
 
+/// Checks the harness listing, skipping the scenario when Kani is absent.
 #[then("cargo-kani lists the generated proof harness when installed")]
 fn then_kani_lists_the_generated_proof_harness() -> Result<(), String> {
     // A failed availability probe skips the check; a probe that succeeded and
@@ -107,6 +112,7 @@ fn then_kani_lists_the_generated_proof_harness() -> Result<(), String> {
     clippy::disallowed_methods,
     reason = "the CI proofs workflow and `make kani` export THEOREMC_REQUIRE_KANI to the test process, so the scenario reads the host's value at this boundary"
 )]
+/// Runs the Kani probe for `check` and returns its classified outcome.
 fn kani_outcome<F>(check: &str, run: F) -> Result<KaniOutcome, String>
 where
     F: FnOnce() -> Result<String, String>,
@@ -135,6 +141,7 @@ struct KaniSkip<'a> {
     clippy::print_stderr,
     reason = "BDD skip diagnostics should remain non-fallible"
 )]
+/// Reports why a Kani scenario is skipped without failing the test.
 fn announce_kani_skip(skip: KaniSkip<'_>) {
     eprintln!(
         "{}; skipping Kani harness {} check",
@@ -142,6 +149,7 @@ fn announce_kani_skip(skip: KaniSkip<'_>) {
     );
 }
 
+/// Checks that Kani verifies every generated proof harness.
 #[then("cargo-kani verifies every generated proof harness")]
 fn then_kani_verifies_every_generated_proof_harness() -> Result<(), String> {
     let output = match kani_outcome("verification", || {
@@ -192,6 +200,7 @@ struct ListingExpectation<'a> {
     expected_harness_identifier: &'a str,
 }
 
+/// Reports whether the listing names exactly the expected harness.
 fn is_expected_single_harness_listing(listing: ListingExpectation<'_>) -> bool {
     listing
         .output
@@ -205,9 +214,11 @@ fn is_expected_single_harness_listing(listing: ListingExpectation<'_>) -> bool {
         && listing.output.contains("| 1")
 }
 
+/// Establishes the fixture containing one valid multi-document theorem file.
 #[given("a fixture crate with one valid multi-document theorem file")]
 fn given_a_fixture_crate_with_one_valid_multi_document_theorem_file() {}
 
+/// Checks that every generated theorem entry builds without Kani.
 #[then("the fixture crate builds all generated theorem entries without a Kani dependency")]
 fn then_the_fixture_crate_builds_all_generated_theorem_entries_without_a_kani_dependency()
 -> Result<(), String> {
@@ -217,18 +228,23 @@ fn then_the_fixture_crate_builds_all_generated_theorem_entries_without_a_kani_de
     })
 }
 
+/// Establishes the fixture containing one invalid theorem file.
 #[given("a fixture crate with one invalid theorem file")]
 fn given_a_fixture_crate_with_one_invalid_theorem_file() {}
 
+/// Establishes the fixture whose theorem omits its Kani evidence.
 #[given("a fixture crate with one theorem file missing Kani evidence")]
 fn given_a_fixture_crate_with_one_theorem_file_missing_kani_evidence() {}
 
+/// Establishes the fixture whose multi-document theorem omits one evidence block.
 #[given("a fixture crate with a multi-document theorem file missing one Kani evidence block")]
 fn given_a_fixture_crate_with_a_multi_document_theorem_file_missing_one_kani_evidence_block() {}
 
+/// Establishes the fixture whose theorem entries declare types.
 #[given("a fixture crate with declared theorem types")]
 fn given_a_fixture_crate_with_declared_theorem_types() {}
 
+/// Checks that referenced type probes build without Kani.
 #[then("the fixture crate builds referenced type probes without a Kani dependency")]
 fn then_the_fixture_crate_builds_referenced_type_probes_without_a_kani_dependency()
 -> Result<(), String> {
@@ -241,9 +257,11 @@ fn then_the_fixture_crate_builds_referenced_type_probes_without_a_kani_dependenc
     )
 }
 
+/// Establishes the fixture whose `Forall` type is missing.
 #[given("a fixture crate with a missing Forall type")]
 fn given_a_fixture_crate_with_a_missing_forall_type() {}
 
+/// Checks the diagnostic for a missing `Forall` type.
 #[then("compiling the fixture crate fails with a missing Forall type diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_a_missing_forall_type_diagnostic()
 -> Result<(), String> {
@@ -259,9 +277,11 @@ fn then_compiling_the_fixture_crate_fails_with_a_missing_forall_type_diagnostic(
     })
 }
 
+/// Establishes the fixture whose `Actions` type moved.
 #[given("a fixture crate with a moved Actions type")]
 fn given_a_fixture_crate_with_a_moved_actions_type() {}
 
+/// Checks the diagnostic for a moved `Actions` type.
 #[then("compiling the fixture crate fails with a moved Actions type diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_a_moved_actions_type_diagnostic()
 -> Result<(), String> {
@@ -274,6 +294,7 @@ fn then_compiling_the_fixture_crate_fails_with_a_moved_actions_type_diagnostic()
     })
 }
 
+/// Asserts the expected fixture build failure against its library target.
 fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> Result<(), String> {
     let build_error = run_fixture_build(
         expected.lib_rs,
@@ -348,18 +369,21 @@ fn assert_failing_theorem_fixture(case: &FailingTheorem) -> Result<(), String> {
     })
 }
 
+/// Checks the actionable theorem diagnostic.
 #[then("compiling the fixture crate fails with an actionable theorem diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_an_actionable_theorem_diagnostic()
 -> Result<(), String> {
     assert_failing_theorem_fixture(&INVALID_THEOREM_CASE)
 }
 
+/// Checks the diagnostic for missing Kani evidence.
 #[then("compiling the fixture crate fails with a missing Kani evidence diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_a_missing_kani_evidence_diagnostic()
 -> Result<(), String> {
     assert_failing_theorem_fixture(&MISSING_KANI_CASE)
 }
 
+/// Checks the diagnostic for partial Kani evidence.
 #[then("compiling the fixture crate fails with the partial Kani evidence diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_the_partial_kani_evidence_diagnostic()
 -> Result<(), String> {

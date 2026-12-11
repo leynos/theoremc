@@ -10,7 +10,7 @@
 
 use toml::{Table, Value};
 
-use super::baseline::clippy_groups;
+use super::baseline::{clippy_groups, rustdoc_groups};
 use super::policy::{LintNames, rules_not_denied, rules_outranked_by_a_group};
 
 /// Checks that the level floor accepts `forbid` and rejects `warn`, `allow`, and
@@ -281,6 +281,54 @@ fn equal_priorities_are_ordered_by_reverse_name() {
 }
 
 /// Checks that a `forbid` entry survives a later weaker group, matching rustc.
+/// Checks that `rustdoc::all` is modelled, so an allowance above a denial is
+/// caught, while an individual denial above a lower-priority group survives.
+#[test]
+fn a_rustdoc_all_group_is_compared_by_priority() {
+    let mut table = Table::new();
+    let mut all = Table::new();
+    all.insert("level".to_owned(), Value::String("allow".to_owned()));
+    all.insert("priority".to_owned(), Value::Integer(1));
+    table.insert("all".to_owned(), Value::Table(all));
+    table.insert(
+        "broken_intra_doc_links".to_owned(),
+        Value::String("deny".to_owned()),
+    );
+
+    let outranked = rules_outranked_by_a_group(
+        &table,
+        LintNames::new(&["broken_intra_doc_links"]),
+        rustdoc_groups,
+    );
+
+    assert_eq!(
+        outranked,
+        vec!["broken_intra_doc_links = effective allow".to_owned()],
+        "a higher-priority rustdoc::all allowance must be reported"
+    );
+
+    let mut lower_group = Table::new();
+    let mut lower_all = Table::new();
+    lower_all.insert("level".to_owned(), Value::String("warn".to_owned()));
+    lower_all.insert("priority".to_owned(), Value::Integer(-1));
+    lower_group.insert("all".to_owned(), Value::Table(lower_all));
+    lower_group.insert(
+        "broken_intra_doc_links".to_owned(),
+        Value::String("deny".to_owned()),
+    );
+
+    let upheld = rules_outranked_by_a_group(
+        &lower_group,
+        LintNames::new(&["broken_intra_doc_links"]),
+        rustdoc_groups,
+    );
+
+    assert!(
+        upheld.is_empty(),
+        "an individual denial above a lower-priority group must survive, got: {upheld:?}"
+    );
+}
+
 #[test]
 fn forbid_is_not_weakened_by_a_later_group() {
     // rustc keeps a forbidden lint forbidden even when a weaker flag is

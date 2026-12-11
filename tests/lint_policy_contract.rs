@@ -31,6 +31,7 @@ mod precedence;
 use baseline::{
     BASELINE_CHECK_CFG, BASELINE_CLIPPY_DENIALS, BASELINE_DISALLOWED_METHODS,
     BASELINE_RUST_DENIALS, BASELINE_RUSTDOC_DENIALS, WORKSPACE_PACKAGES, clippy_groups,
+    rustdoc_groups,
 };
 use policy::{
     LintNames, clippy_config, disallowed_method_paths, inherits_workspace_lints, lint_group,
@@ -169,10 +170,11 @@ fn rustdoc_table_denies_the_complete_baseline() {
         downgraded.is_empty(),
         "every baseline rustdoc rule must be denied; these are not: {downgraded:?}"
     );
-    let outranked =
-        rules_outranked_by_a_group(rustdoc, LintNames::new(&BASELINE_RUSTDOC_DENIALS), |_| {
-            Vec::new()
-        });
+    let outranked = rules_outranked_by_a_group(
+        rustdoc,
+        LintNames::new(&BASELINE_RUSTDOC_DENIALS),
+        rustdoc_groups,
+    );
     assert!(
         outranked.is_empty(),
         "these denials are outranked by a weaker group: {outranked:?}"

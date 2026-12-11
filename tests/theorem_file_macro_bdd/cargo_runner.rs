@@ -148,6 +148,29 @@ fn without_lint_caps(inherited: &[String]) -> Vec<String> {
     kept
 }
 
+/// Returns the flags inherited from the encoded and legacy variables.
+///
+/// Cargo treats `CARGO_ENCODED_RUSTFLAGS` as authoritative whenever it is
+/// present, including when it is empty; only its absence falls back to the
+/// space-separated legacy variable. Treating an empty encoded value as absent
+/// would activate legacy flags Cargo had deliberately masked.
+fn inherited_rustflags_from(encoded: Option<String>, legacy: Option<String>) -> Vec<String> {
+    encoded.map_or_else(
+        || {
+            legacy
+                .map(|flags| flags.split_whitespace().map(str::to_owned).collect())
+                .unwrap_or_default()
+        },
+        |flags| {
+            flags
+                .split('\u{1f}')
+                .filter(|flag| !flag.is_empty())
+                .map(str::to_owned)
+                .collect()
+        },
+    )
+}
+
 /// Returns the inherited compiler arguments, preserving encoded boundaries.
 ///
 /// Cargo prefers `CARGO_ENCODED_RUSTFLAGS` and separates its arguments with the
@@ -159,16 +182,10 @@ fn without_lint_caps(inherited: &[String]) -> Vec<String> {
     reason = "the fixture build must inherit the host Cargo invocation's rustflags, so it composes them exactly as the Makefile recipes do"
 )]
 fn inherited_rustflags() -> Vec<String> {
-    match std::env::var("CARGO_ENCODED_RUSTFLAGS") {
-        Ok(encoded) if !encoded.is_empty() => encoded
-            .split('\u{1f}')
-            .filter(|flag| !flag.is_empty())
-            .map(str::to_owned)
-            .collect(),
-        _ => std::env::var("RUSTFLAGS")
-            .map(|legacy| legacy.split_whitespace().map(str::to_owned).collect())
-            .unwrap_or_default(),
-    }
+    inherited_rustflags_from(
+        std::env::var("CARGO_ENCODED_RUSTFLAGS").ok(),
+        std::env::var("RUSTFLAGS").ok(),
+    )
 }
 
 pub(crate) fn recover_mutex_guard(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {

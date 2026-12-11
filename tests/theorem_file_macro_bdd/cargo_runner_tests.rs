@@ -8,7 +8,9 @@ use std::ffi::OsStr;
 
 use rstest::rstest;
 
-use super::{KaniOutcome, classify_kani_run, compose_rustflags, run_kani_check};
+use super::{
+    KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from, run_kani_check,
+};
 
 /// The loader failure observed when Kani's toolchain cannot start.
 const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
@@ -75,6 +77,8 @@ fn only_the_exact_value_one_makes_the_failed_probe_fatal(
     }
 }
 
+/// Checks that an unavailable Kani leaves the optional check skipped without
+/// starting a run.
 #[test]
 fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
     let invoked = Cell::new(false);
@@ -90,6 +94,8 @@ fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
     );
 }
 
+/// Checks that an unavailable Kani fails the check when the environment requires
+/// it, naming both the requirement and the check.
 #[test]
 fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
     let invoked = Cell::new(false);
@@ -104,12 +110,17 @@ fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
     );
 }
 
+/// Checks that a successful probe returns the run output unchanged.
 #[test]
 fn a_successful_probe_reports_the_run_output() {
     let outcome = classify_kani_run("listing", true, false, || Ok("harnesses".to_owned()))
         .expect("a successful run should report its output");
 
-    assert_eq!(outcome, KaniOutcome::Ran("harnesses".to_owned()));
+    assert_eq!(
+        outcome,
+        KaniOutcome::Ran("harnesses".to_owned()),
+        "a successful run must report KaniOutcome::Ran with the run output"
+    );
 }
 
 /// Every failure after a successful probe is reported, whatever it says.
@@ -159,6 +170,8 @@ fn compose_rustflags_keeps_the_standard_and_drops_lint_caps(
     );
 }
 
+/// Checks that an inherited argument containing spaces stays one argument, so a
+/// linker option is not split.
 #[test]
 fn compose_rustflags_preserves_an_argument_containing_spaces() {
     let spaced = "-Clink-arg=-fuse-ld=my linker";
@@ -167,5 +180,38 @@ fn compose_rustflags_preserves_an_argument_containing_spaces() {
     assert!(
         composed.iter().any(|flag| flag == spaced),
         "an encoded argument with spaces must stay one argument: {composed:?}"
+    );
+}
+
+/// Checks that the encoded variable masks legacy flags whenever it is present.
+///
+/// Cargo treats an empty `CARGO_ENCODED_RUSTFLAGS` as an explicit empty list,
+/// so the legacy variable must not leak through; only an absent encoded
+/// variable falls back to it.
+#[rstest]
+#[case::empty_encoded_masks_legacy(
+    Some(String::new()),
+    Some("--cfg=kani".to_owned()),
+    &[]
+)]
+#[case::absent_encoded_uses_legacy(
+    None,
+    Some("--cfg=kani -Cdebuginfo=1".to_owned()),
+    &["--cfg=kani", "-Cdebuginfo=1"]
+)]
+#[case::encoded_wins_when_present(
+    Some("-Zthreads=8\u{1f}-D\u{1f}warnings".to_owned()),
+    Some("--cfg=kani".to_owned()),
+    &["-Zthreads=8", "-D", "warnings"]
+)]
+fn inherited_flags_prefer_the_encoded_variable(
+    #[case] encoded: Option<String>,
+    #[case] legacy: Option<String>,
+    #[case] expected: &[&str],
+) {
+    assert_eq!(
+        inherited_rustflags_from(encoded, legacy),
+        flags(expected),
+        "the encoded variable must be authoritative whenever it is present"
     );
 }

@@ -152,6 +152,19 @@ pub const BASELINE_RUSTDOC_DENIALS: [&str; 7] = [
     "unescaped_backticks",
 ];
 
+/// Returns the rustdoc groups that contain `lint`.
+///
+/// Every baseline rustdoc denial is a member of `rustdoc::all`, so a
+/// higher-priority `all` allowance would disable it even though the explicit
+/// denial remains in the manifest.
+pub fn rustdoc_groups(lint: &str) -> Vec<&'static str> {
+    if BASELINE_RUSTDOC_DENIALS.contains(&lint) {
+        vec!["all"]
+    } else {
+        Vec::new()
+    }
+}
+
 /// The `check-cfg` values the manifest must declare, in order.
 pub const BASELINE_CHECK_CFG: [&str; 2] = ["cfg(kani)", "cfg(dylint_lib, values(any()))"];
 
