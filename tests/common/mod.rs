@@ -4,6 +4,7 @@ use derive_more::{From, Into};
 use the_newtype::Newtype;
 mod build_log;
 mod build_support_fixture;
+mod fixture_build;
 mod fixture_crate;
 mod fixture_inspection;
 mod fixture_isolation;
