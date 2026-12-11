@@ -5,7 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IN PROGRESS (execution authorized by the issue #101 task request)
+Status: COMPLETE. Delivered on PR
+[#285](https://github.com/leynos/theoremc/pull/285); the hosted `build-test`,
+`coverage`, `Kani`, CodeScene and Gecko checks pass on the final head.
 
 Branch:
 `issue-101-replace-ambient-process-environment-access-and-mutation-with-injected-seams`
@@ -84,8 +86,8 @@ those components receive their inputs changes.
 
 The ExecPlan file itself is excluded from every size count.
 
-Revised 2026-12-11: the delivered scope exceeded the file and code budgets (24
-files, about 1,443 net Rust lines). Decision D7 records the accepted exception
+Revised 2026-12-11: the delivered scope exceeded the file and code budgets (27
+files, about 1,580 net Rust lines). Decision D7 records the accepted exception
 and why it is not unplanned feature work.
 
 ## Risks
@@ -243,8 +245,8 @@ and why it is not unplanned feature work.
 
 - D7. Decision: accept the scope recorded below rather than reopening the
   plan's size tolerances, under the assignment's instruction to carry this PR
-  to a merge. Rationale: the delivered diff touches 25 non-ExecPlan files and
-  adds about 1,443 net Rust lines, over the plan's 20-file and 900-line
+  to a merge. Rationale: the delivered diff touches 27 non-ExecPlan files and
+  adds about 1,580 net Rust lines, over the plan's 20-file and 900-line
   escalation thresholds. The excess is not unplanned feature work: it is the
   seam restructuring the issue requires, its tests, the reviewer-driven test
   consolidation, and the rebase repairs (ADR renumbering, threading `HostEnv`
@@ -260,7 +262,33 @@ and why it is not unplanned feature work.
 
 ## Outcomes & retrospective
 
-Pending implementation.
+Delivered. Production code now receives environment-derived values through
+explicit inputs: `BuildScriptContext` for build preparation, a metadata
+resolved trybuild target supplied to staging, an injected fixture target base,
+and a captured `HostEnv` for the entry-point child commands. The proc macro
+keeps a single narrow closure seam. Every remaining direct read carries an
+item-scoped `#[expect]` at an approved composition root named in ADR-0018, and
+the six Netsuke `disallowed-methods` entries are denied workspace-wide.
+
+Verification rests on the hosted `build-test` job, which runs the full
+formatting, ADR, markdown, spelling, lint (interrogate, rustdoc, Clippy,
+Whitaker), typecheck, MSRV, agent-native and `make test` gates, plus hosted
+`coverage`, `Kani`, CodeScene and Gecko. The local `cs delta` against the merge
+base reports no finding.
+
+Three deviations are recorded rather than absorbed:
+
+- The delivered scope is larger than the plan's initial estimate; D7 records the
+  measured figures and the reasons.
+- The ADR was renumbered from 0014 to 0018 after `main` took 0014-0017; D5 and
+  the Surprises section record it.
+- ADR-0012's accepted Decision text was preserved and the environment-root note
+  moved into a dated addendum; D8 records it.
+
+Lessons: a plan's file and line budgets should be re-measured after a long
+rebase, because upstream merges add repair work that is not feature scope; and
+the documented composition-root list must be re-checked against `main` after a
+rebase, because upstream can rename or add roots.
 
 ## Context and orientation
 

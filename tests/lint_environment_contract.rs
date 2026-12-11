@@ -189,14 +189,55 @@ fn workspace_members(manifest: &str) -> Result<Vec<String>, String> {
     let (list, _) = after_header
         .split_once(']')
         .ok_or_else(|| "the workspace member list is unterminated".to_owned())?;
-    Ok(list
-        .split(',')
-        .filter_map(|raw| {
-            let entry = raw.trim();
-            entry
+    let mut members = Vec::new();
+    for line in list.lines() {
+        // A TOML comment ends at its own line. Anything left that is not an
+        // empty field or one quoted string is an error, so a future member
+        // cannot be silently skipped.
+        let content = line
+            .split_once('#')
+            .map_or(line, |(before, _)| before)
+            .trim();
+        for field in content.split(',') {
+            let field = field.trim();
+            if field.is_empty() {
+                continue;
+            }
+            let member = field
                 .strip_prefix('"')
                 .and_then(|rest| rest.strip_suffix('"'))
-                .map(str::to_owned)
-        })
-        .collect())
+                .ok_or_else(|| format!("unparsable workspace member entry {field:?}"))?;
+            members.push(member.to_owned());
+        }
+    }
+    Ok(members)
+}
+
+/// A trailing comment does not hide the member that follows it.
+#[test]
+fn workspace_members_reads_entries_with_comments() {
+    let manifest = concat!(
+        "[workspace]\n",
+        "members = [\n",
+        "    \"crates/a\", # the first member\n",
+        "    \"crates/b\",\n",
+        "]\n",
+    );
+
+    assert_eq!(
+        workspace_members(manifest),
+        Ok(vec!["crates/a".to_owned(), "crates/b".to_owned()]),
+        "a trailing comment must not cause the following member to be skipped"
+    );
+}
+
+/// An entry the parser cannot read is an error, not a silent skip.
+#[test]
+fn workspace_members_rejects_unparsable_entries() {
+    let manifest = "[workspace]\nmembers = [\n    crates/a,\n]\n";
+
+    assert!(
+        workspace_members(manifest).is_err(),
+        "an unquoted member must fail the parse rather than disappear"
+    );
 }

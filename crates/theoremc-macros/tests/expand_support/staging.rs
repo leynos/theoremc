@@ -60,8 +60,29 @@ fn cargo_from(value: Option<OsString>) -> OsString {
 /// Returns a message naming the failed command, the exit status, or the JSON
 /// problem when Cargo cannot run or reports no usable target directory.
 pub fn target_directory() -> Result<Utf8PathBuf, String> {
-    let output = Command::new(cargo_executable())
-        .args(["metadata", "--no-deps", "--format-version=1"])
+    target_directory_in(None, &[])
+}
+
+/// Runs the metadata lookup with an optional working directory and extra
+/// child-only environment values.
+///
+/// The defaults are trybuild's: the inherited working directory and
+/// environment. A test supplies a different pair explicitly rather than
+/// changing the parent process, so it can show that the lookup follows the
+/// context it is given instead of a compiled-in one.
+fn target_directory_in(
+    current_dir: Option<&Utf8Path>,
+    envs: &[(&str, &str)],
+) -> Result<Utf8PathBuf, String> {
+    let mut command = Command::new(cargo_executable());
+    command.args(["metadata", "--no-deps", "--format-version=1"]);
+    if let Some(directory) = current_dir {
+        command.current_dir(directory);
+    }
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    let output = command
         .output()
         .map_err(|error| format!("running cargo metadata: {error}"))?;
     if !output.status.success() {
