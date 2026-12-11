@@ -276,26 +276,6 @@ impl FixtureCrate {
         self.advance_parent_mtime(path)
     }
 
-    /// Returns whether `path` exists relative to the fixture crate root.
-    ///
-    /// This is a capability-scoped existence probe for tests that must wait for
-    /// a build to create a file, without reaching for the ambient filesystem.
-    #[must_use]
-    pub fn has_file(&self, path: &Utf8Path) -> bool {
-        self.dir.metadata(path).is_ok()
-    }
-
-    /// Removes a file relative to the fixture crate root.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the file cannot be removed.
-    pub fn remove_file(&self, path: &Utf8Path) -> Result<(), String> {
-        self.dir
-            .remove_file(path.as_str())
-            .map_err(|error| self.io_error("removing", &self.absolute(path), &error))
-    }
-
     /// Returns the fixture crate manifest directory.
     #[must_use]
     pub fn manifest_dir(&self) -> &Utf8Path {
