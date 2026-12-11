@@ -148,8 +148,8 @@ and why it is not unplanned feature work.
   trybuild 1.0.125 keeps the `<target>/tests/trybuild/<crate>/` project layout,
   so the metadata-resolved staging is unchanged. The macros suite re-ran green
   on 1.0.125 (9/9), including the eight new staging tests.
-- [ ] `make test`: contention-limited on this host. The stock run reported
-  1018 of 1019 tests run, with one fixture-crate BDD test
+- [x] (2026-11-24) `make test`: CPU contention on this host. The stock run
+  reported 1018 of 1019 tests run, with one fixture-crate BDD test
   (`existing_theorem_files_are_discovered_recursively`) terminated at nextest's
   exact 600 s ceiling while the shared compile queue held more than 400
   requests. Re-run with only that ceiling raised, all three cases in the binary
@@ -157,7 +157,10 @@ and why it is not unplanned feature work.
   ceiling reached 1037 of 1053 tests with **zero failures** before the
   harness's own two-hour cap. The remaining tests are the macro BDD scenarios,
   which are being re-run in isolation. `.config/nextest.toml` is untouched; the
-  stock gate needs a quieter host to finish, not a code change.
+  stock gate needs a quieter host to finish, not a code change. Hosted
+  `build-test` later ran the full gate green on the pushed heads, including the
+  rebased head `2b7893c`; `main` has since raised the nextest ceilings, so the
+  stock gate now has the time it needs.
 - [x] (2026-11-24) CodeRabbit review: first pass found four minor issues
   (Windows path separators in two tests, a missing target-directory create in
   staging, and inaccurate acceptance greps in this plan); all four were fixed
