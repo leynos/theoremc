@@ -14,9 +14,10 @@
 use camino::Utf8Path;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use serde_json::Value;
+use rstest::rstest;
+use serde_json::Value as JsonValue;
 use std::process::Command;
-use test_helpers::toml_section;
+use toml::Value as TomlValue;
 
 /// The root manifest, which declares the workspace baseline.
 const MANIFEST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
@@ -24,8 +25,8 @@ const MANIFEST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.
 /// The baseline entry these tests hold in place.
 const LINT: &str = "missing_docs_in_private_items";
 
-/// The level the baseline must deny the entry at, as written in TOML.
-const DENIED: &str = "\"deny\"";
+/// The semantic level the baseline must deny the entry at.
+const DENIED: &str = "deny";
 
 /// The hybrid root package, which must appear in the discovered set.
 ///
@@ -33,23 +34,56 @@ const DENIED: &str = "\"deny\"";
 /// package no member manifest can vouch for untested.
 const ROOT_PACKAGE: &str = "theoremc";
 
-/// Returns the body of a top-level TOML section, or an empty string.
+/// Parses one manifest so settings are compared by value.
 ///
-/// An absent section yields an empty string so the value assertions report a
-/// missing entry rather than panicking on `None`.
-fn section(document: &str, name: &str) -> String {
-    toml_section(document, name).unwrap_or_default()
+/// The contract is about the configuration Cargo reads, not the spelling of
+/// the source, so comments, spacing, and the inline-table form all resolve to
+/// the same result.
+///
+/// # Errors
+///
+/// Returns the reason when the document is not valid TOML.
+fn parse_manifest(document: &str) -> Result<TomlValue, String> {
+    document
+        .parse::<TomlValue>()
+        .map_err(|error| format!("parsing a manifest as TOML: {error}"))
 }
 
-/// Returns the configured level of `lint` in a Clippy lint table.
+/// Returns the semantic level declared for `lint` in the workspace Clippy table.
 ///
-/// The value keeps its surrounding quotes, so an assertion compares the TOML
-/// literal rather than a substring of it.
-fn lint_level<'a>(table: &'a str, lint: &str) -> Option<&'a str> {
-    table.lines().find_map(|line| {
-        let (key, value) = line.split_once('=')?;
-        (key.trim() == lint).then_some(value.trim())
-    })
+/// Cargo accepts either a bare level string or a table carrying `level` and
+/// `priority`; both reduce to the level that decides whether the rule denies.
+fn workspace_lint_level(manifest: &TomlValue, lint: &str) -> Option<String> {
+    let entry = manifest
+        .get("workspace")?
+        .get("lints")?
+        .get("clippy")?
+        .get(lint)?;
+    lint_level(entry)
+}
+
+/// Extracts the level from a single lint entry.
+///
+/// A bare string is the level itself; a table supplies it under `level`, with
+/// `priority` only ordering the entry against the others.
+fn lint_level(entry: &TomlValue) -> Option<String> {
+    match entry {
+        TomlValue::String(level) => Some(level.clone()),
+        TomlValue::Table(table) => table.get("level")?.as_str().map(str::to_owned),
+        _ => None,
+    }
+}
+
+/// Reports whether a manifest inherits the workspace lint tables.
+///
+/// Cargo requires the flag to be the boolean `true`; any other value, or an
+/// absent `[lints]` table, leaves the package outside the workspace baseline.
+fn inherits_workspace_lints(manifest: &TomlValue) -> bool {
+    manifest
+        .get("lints")
+        .and_then(|lints| lints.get("workspace"))
+        .and_then(TomlValue::as_bool)
+        == Some(true)
 }
 
 /// One workspace package as `cargo metadata` reports it.
@@ -86,11 +120,11 @@ fn workspace_packages() -> Result<Vec<Package>, String> {
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    let metadata: Value = serde_json::from_slice(&output.stdout)
+    let metadata: JsonValue = serde_json::from_slice(&output.stdout)
         .map_err(|error| format!("cargo metadata emitted invalid JSON: {error}"))?;
     let packages = metadata
         .get("packages")
-        .and_then(Value::as_array)
+        .and_then(JsonValue::as_array)
         .ok_or_else(|| "cargo metadata listed no packages".to_owned())?;
     packages.iter().map(package_entry).collect()
 }
@@ -100,15 +134,15 @@ fn workspace_packages() -> Result<Vec<Package>, String> {
 /// # Errors
 ///
 /// Returns the reason when the entry has no name or manifest path.
-fn package_entry(package: &Value) -> Result<Package, String> {
+fn package_entry(package: &JsonValue) -> Result<Package, String> {
     let name = package
         .get("name")
-        .and_then(Value::as_str)
+        .and_then(JsonValue::as_str)
         .ok_or_else(|| "a package in cargo metadata has no name".to_owned())?
         .to_owned();
     let manifest_path = package
         .get("manifest_path")
-        .and_then(Value::as_str)
+        .and_then(JsonValue::as_str)
         .ok_or_else(|| format!("package {name} has no manifest path"))?
         .to_owned();
     Ok(Package {
@@ -141,15 +175,65 @@ fn read_manifest(manifest_path: &str) -> Result<String, String> {
         .map_err(|error| format!("reading {manifest}: {error}"))
 }
 
+/// Verifies that a lint level is read by value, not by TOML spelling.
+#[rstest]
+#[case::plain("missing_docs_in_private_items = \"deny\"", Some("deny"))]
+#[case::with_comment(
+    "missing_docs_in_private_items = \"deny\" # documentation policy",
+    Some("deny")
+)]
+#[case::inline_table(
+    "missing_docs_in_private_items = { level = \"deny\", priority = 0 }",
+    Some("deny")
+)]
+#[case::downgraded("missing_docs_in_private_items = \"warn\"", Some("warn"))]
+#[case::unrelated_entry("missing_docs = \"deny\"", None)]
+fn workspace_lint_level_is_read_by_semantics(
+    #[case] table: &str,
+    #[case] expected: Option<&str>,
+) -> Result<(), String> {
+    let manifest = parse_manifest(&format!("[workspace.lints.clippy]\n{table}\n"))?;
+    let level = workspace_lint_level(&manifest, LINT);
+    if level.as_deref() != expected {
+        return Err(format!(
+            "expected {expected:?} for `{table}`, found {level:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// Verifies that the inheritance flag is read as a TOML Boolean.
+#[rstest]
+#[case::plain("[lints]\nworkspace = true\n", true)]
+#[case::without_spaces("[lints]\nworkspace=true\n", true)]
+#[case::with_comment("[lints]\nworkspace = true # shared policy\n", true)]
+#[case::disabled("[lints]\nworkspace = false\n", false)]
+#[case::absent("[package]\nname = \"x\"\n", false)]
+fn inherits_workspace_lints_is_read_as_a_boolean(
+    #[case] manifest: &str,
+    #[case] expected: bool,
+) -> Result<(), String> {
+    let parsed = parse_manifest(manifest)?;
+    let actual = inherits_workspace_lints(&parsed);
+    if actual != expected {
+        return Err(format!(
+            "expected {expected} for {manifest:?}, found {actual}"
+        ));
+    }
+    Ok(())
+}
+
 /// Verifies that the workspace baseline denies private-item documentation.
 #[test]
-fn the_workspace_baseline_denies_missing_docs_in_private_items() {
-    let clippy = section(MANIFEST, "workspace.lints.clippy");
-    assert_eq!(
-        lint_level(&clippy, LINT),
-        Some(DENIED),
-        "`[workspace.lints.clippy]` must set `{LINT} = \"deny\"`, so a private item without a doc comment fails the lint gate"
-    );
+fn the_workspace_baseline_denies_missing_docs_in_private_items() -> Result<(), String> {
+    let manifest = parse_manifest(MANIFEST)?;
+    let level = workspace_lint_level(&manifest, LINT);
+    if level.as_deref() != Some(DENIED) {
+        return Err(format!(
+            "`[workspace.lints.clippy]` must set `{LINT} = \"deny\"`, so a private item without a doc comment fails the lint gate; found {level:?}"
+        ));
+    }
+    Ok(())
 }
 
 /// Verifies that every workspace package inherits the shared lint baseline.
@@ -171,12 +255,12 @@ fn every_workspace_package_opts_into_the_workspace_lints() -> Result<(), String>
     }
     for package in packages {
         let source = read_manifest(&package.manifest_path)?;
-        let lints = section(&source, "lints");
-        let opted_in = lints.lines().any(|line| line.trim() == "workspace = true");
-        if !opted_in {
+        let manifest = parse_manifest(&source)?;
+        if !inherits_workspace_lints(&manifest) {
             return Err(format!(
-                "{} must inherit the workspace lint baseline with `[lints] workspace = true`; found {lints:?}",
-                package.name
+                "{} must inherit the workspace lint baseline with `[lints] workspace = true`; found {:?}",
+                package.name,
+                manifest.get("lints")
             ));
         }
     }
