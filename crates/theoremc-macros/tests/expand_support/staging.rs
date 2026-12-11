@@ -8,8 +8,10 @@
 //! copy each `.theorem` document to where the expanded macro will look.
 //!
 //! The target directory comes from `cargo metadata`, which is the same source
-//! trybuild itself uses, and is passed in explicitly. Staging never reads the
-//! process environment and never mutates process state.
+//! trybuild itself uses, and the fixture names are passed in explicitly.
+//! Staging's only process-environment read is `cargo_executable`, the annotated
+//! boundary that selects the same Cargo trybuild runs; it never mutates process
+//! state.
 
 use std::{env, ffi::OsString, process::Command};
 
