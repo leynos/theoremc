@@ -419,46 +419,76 @@ fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> R
     Ok(())
 }
 
+/// One theorem fixture whose compilation must fail, with the evidence that
+/// proves the failure is the intended one.
+struct FailingTheorem {
+    /// Fixture-relative theorem path.
+    path: &'static str,
+    /// Theorem document contents.
+    content: &'static str,
+    /// Message reported when the build unexpectedly succeeds.
+    message: &'static str,
+    /// Fragments the build error must contain.
+    fragments: &'static [&'static str],
+}
+
+/// A theorem document with an empty `About` field.
+const INVALID_THEOREM_CASE: FailingTheorem = FailingTheorem {
+    path: "theorems/invalid.theorem",
+    content: INVALID_THEOREM,
+    message: "invalid theorem fixture unexpectedly compiled",
+    fragments: &["theorems/invalid.theorem", "About must be non-empty"],
+};
+
+/// A theorem document that declares no Kani evidence.
+const MISSING_KANI_CASE: FailingTheorem = FailingTheorem {
+    path: "theorems/missing-kani.theorem",
+    content: MISSING_KANI_EVIDENCE_THEOREM,
+    message: "theorem without Kani evidence unexpectedly compiled",
+    fragments: &[
+        "MissingKaniMacro",
+        "does not declare required `Evidence.kani` configuration",
+    ],
+};
+
+/// A multi-document theorem file whose second document lacks Kani evidence.
+const PARTIAL_KANI_CASE: FailingTheorem = FailingTheorem {
+    path: "theorems/partial-kani.theorem",
+    content: PARTIAL_KANI_EVIDENCE_THEOREM,
+    message: "multi-document theorem with partial Kani evidence unexpectedly compiled",
+    fragments: &[
+        "PartialKaniMacro",
+        "does not declare required `Evidence.kani` configuration",
+    ],
+};
+
+/// Asserts that compiling a fixture with `case` fails as that case expects.
+fn assert_failing_theorem_fixture(case: &FailingTheorem) -> Result<(), String> {
+    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
+        lib_rs: FIXTURE_LIB_RS,
+        theorem_path: case.path,
+        theorem_content: case.content,
+        unexpected_success_msg: case.message,
+        expected_fragments: case.fragments,
+    })
+}
+
 #[then("compiling the fixture crate fails with an actionable theorem diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_an_actionable_theorem_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
-        lib_rs: FIXTURE_LIB_RS,
-        theorem_path: "theorems/invalid.theorem",
-        theorem_content: INVALID_THEOREM,
-        unexpected_success_msg: "invalid theorem fixture unexpectedly compiled",
-        expected_fragments: &["theorems/invalid.theorem", "About must be non-empty"],
-    })
+    assert_failing_theorem_fixture(&INVALID_THEOREM_CASE)
 }
 
 #[then("compiling the fixture crate fails with a missing Kani evidence diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_a_missing_kani_evidence_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
-        lib_rs: FIXTURE_LIB_RS,
-        theorem_path: "theorems/missing-kani.theorem",
-        theorem_content: MISSING_KANI_EVIDENCE_THEOREM,
-        unexpected_success_msg: "theorem without Kani evidence unexpectedly compiled",
-        expected_fragments: &[
-            "MissingKaniMacro",
-            "does not declare required `Evidence.kani` configuration",
-        ],
-    })
+    assert_failing_theorem_fixture(&MISSING_KANI_CASE)
 }
 
 #[then("compiling the fixture crate fails with the partial Kani evidence diagnostic")]
 fn then_compiling_the_fixture_crate_fails_with_the_partial_kani_evidence_diagnostic()
 -> Result<(), String> {
-    assert_fixture_build_fails_with_lib(&ExpectedBuildFailure {
-        lib_rs: FIXTURE_LIB_RS,
-        theorem_path: "theorems/partial-kani.theorem",
-        theorem_content: PARTIAL_KANI_EVIDENCE_THEOREM,
-        unexpected_success_msg: "multi-document theorem with partial Kani evidence unexpectedly compiled",
-        expected_fragments: &[
-            "PartialKaniMacro",
-            "does not declare required `Evidence.kani` configuration",
-        ],
-    })
+    assert_failing_theorem_fixture(&PARTIAL_KANI_CASE)
 }
 
 #[scenario(
