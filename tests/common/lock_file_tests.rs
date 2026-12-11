@@ -1,5 +1,6 @@
 //! Regression tests for the lock-file reader.
 
+use super::LockText;
 use super::lock_packages;
 
 /// A lock holding one path package, one registry package and one unused key.
@@ -23,7 +24,7 @@ const SAMPLE: &str = concat!(
 
 #[test]
 fn reads_each_entry_with_its_source() {
-    let packages = lock_packages(SAMPLE).expect("the sample lock is readable");
+    let packages = lock_packages(LockText(SAMPLE)).expect("the sample lock is readable");
 
     assert_eq!(
         packages,
@@ -45,7 +46,7 @@ fn reads_each_entry_with_its_source() {
 
 #[test]
 fn reads_an_empty_lock_as_no_entries() {
-    let packages = lock_packages("version = 4\n").expect("an empty lock is readable");
+    let packages = lock_packages(LockText("version = 4\n")).expect("an empty lock is readable");
 
     assert_eq!(packages, [], "the header alone declares no package");
 }
@@ -61,7 +62,7 @@ fn a_dependency_string_does_not_overwrite_a_field() {
         "]\n",
     );
 
-    let packages = lock_packages(lock).expect("the lock is readable");
+    let packages = lock_packages(LockText(lock)).expect("the lock is readable");
 
     assert_eq!(
         packages.first().map(|package| package.name),
@@ -72,7 +73,7 @@ fn a_dependency_string_does_not_overwrite_a_field() {
 
 #[test]
 fn an_entry_without_a_version_is_an_error() {
-    let result = lock_packages("[[package]]\nname = \"fixture_template\"\n");
+    let result = lock_packages(LockText("[[package]]\nname = \"fixture_template\"\n"));
 
     assert_eq!(
         result,
@@ -83,7 +84,7 @@ fn an_entry_without_a_version_is_an_error() {
 
 #[test]
 fn an_entry_without_a_name_is_an_error() {
-    let result = lock_packages("[[package]]\nversion = \"0.1.0\"\n");
+    let result = lock_packages(LockText("[[package]]\nversion = \"0.1.0\"\n"));
 
     assert_eq!(
         result,

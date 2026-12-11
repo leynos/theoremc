@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use test_helpers::{LockPackage, lock_packages};
+use test_helpers::{LockPackage, LockText, lock_packages};
 
 /// The root lock every template must be a subset of.
 const ROOT_LOCK: &str = include_str!("../Cargo.lock");
@@ -75,10 +75,10 @@ fn unaligned<'a>(
 /// and source in the workspace lock.
 #[test]
 fn every_template_resolves_only_packages_the_workspace_lock_resolves() -> Result<(), String> {
-    let root = registry_packages(&lock_packages(ROOT_LOCK)?);
+    let root = registry_packages(&lock_packages(LockText(ROOT_LOCK))?);
     let mut problems = Vec::new();
     for template in &TEMPLATES {
-        let packages = registry_packages(&lock_packages(template.lock)?);
+        let packages = registry_packages(&lock_packages(LockText(template.lock))?);
         for (name, version, source) in unaligned(&packages, &root) {
             problems.push(format!(
                 "{} resolves {name} {version} from {source}, which the root lock does not; \
@@ -100,7 +100,7 @@ fn every_template_resolves_only_packages_the_workspace_lock_resolves() -> Result
 fn each_template_names_its_root_package_once() -> Result<(), String> {
     let mut problems = Vec::new();
     for template in &TEMPLATES {
-        let packages = lock_packages(template.lock)?;
+        let packages = lock_packages(LockText(template.lock))?;
         let named: Vec<&LockPackage<'_>> = packages
             .iter()
             .filter(|package| package.name == template.root)
@@ -132,7 +132,7 @@ fn each_template_names_its_root_package_once() -> Result<(), String> {
 fn no_template_resolves_another_templates_root() -> Result<(), String> {
     let mut problems = Vec::new();
     for template in &TEMPLATES {
-        let packages = lock_packages(template.lock)?;
+        let packages = lock_packages(LockText(template.lock))?;
         for other in &TEMPLATES {
             if other.root == template.root {
                 continue;

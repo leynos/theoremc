@@ -6,8 +6,8 @@
 use camino::Utf8Path;
 use rstest_bdd_macros::{given, scenario, then};
 use test_helpers::{
-    FixtureCrate, FixtureLock, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM, build_support_fixture,
-    seeded_lock,
+    FixtureCrate, FixtureLock, PackageName, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
+    build_support_fixture, seeded_lock,
 };
 
 fn generated_suite_contents(fixture: &FixtureCrate) -> Result<String, String> {
@@ -151,7 +151,10 @@ fn require_shared_cargo_home(fixtures: [&FixtureCrate; 2]) -> Result<(), String>
 /// only the template's root entry renamed.
 fn require_seeded_lock(fixture: &FixtureCrate) -> Result<(), String> {
     let lock = fixture.read_to_string(Utf8Path::new("Cargo.lock"))?;
-    let expected = seeded_lock(FixtureLock::BuildSupport, fixture.package_name())?;
+    let expected = seeded_lock(
+        FixtureLock::BuildSupport,
+        PackageName(fixture.package_name()),
+    )?;
     if lock != expected {
         return Err(format!(
             "{} must start from the build-support template lock with only its root renamed",
