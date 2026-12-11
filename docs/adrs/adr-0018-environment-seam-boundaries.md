@@ -142,6 +142,16 @@ environment. Because no shared mutable state remains, no environment mutex and
 no serialized test group is needed; the suite runs in the default parallel
 group.
 
+## Addendum (2026-12-11): the seventh `disallowed-methods` entry
+
+The prohibition above reproduces Netsuke's six process-environment entries.
+This repository's `clippy.toml` also denies `std::env::set_current_dir`, which
+predates issue #101 and arrived with the workspace lint baseline in #98. The
+contract test `tests/lint_environment_contract.rs` covers the six
+environment-variable functions; `set_current_dir` stays denied for the same
+reason as the others: a test must not change the working directory of the
+shared process, and no sanctioned seam needs to.
+
 ## Consequences
 
 - A new ambient read fails `make lint` in Make and in CI, with the configured

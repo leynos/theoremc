@@ -541,6 +541,14 @@ inject sources through `GlobalOptions::load_with_sources`. Each carries
 used. `unsafe_code = "forbid"` is set workspace-wide, so no expectation can
 re-open it.
 
+`tests/lint_environment_contract.rs` is the policy's own contract test. It reads
+`clippy.toml` and the root manifest as text and fails when one of the six
+process-environment `disallowed-methods` entries or its reason disappears, when
+the workspace stops denying `clippy::disallowed_methods` or forbidding
+`unsafe_code`, or when a workspace member stops inheriting the workspace lints.
+The seam shapes it enforces are recorded in
+[ADR-0018](adrs/adr-0018-environment-seam-boundaries.md).
+
 [ADR-0018](adrs/adr-0018-environment-seam-boundaries.md) records the seam
 shapes, and it is the place to change them. The rule is that the smallest seam
 carrying the input wins: an explicit value for one variable and one caller; a
