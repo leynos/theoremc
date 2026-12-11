@@ -47,27 +47,34 @@ impl DylintConfig<'_> {
         let mut offences = Vec::new();
         let mut inside_array = false;
         for (index, line) in self.0.lines().enumerate() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('#') {
+            let Some(entry) = Self::classify(line.trim(), &mut inside_array) else {
                 continue;
-            }
-            if inside_array && trimmed.starts_with(']') {
-                inside_array = false;
-                continue;
-            }
-            let is_header = trimmed.starts_with("excluded_paths");
-            let is_item = inside_array && trimmed.starts_with(['"', '\'']);
-            if !is_header && !is_item {
-                continue;
-            }
-            if is_header && trimmed.contains('[') && !trimmed.contains(']') {
-                inside_array = true;
-            }
+            };
             if !self.has_reason(index) {
-                offences.push(trimmed.to_owned());
+                offences.push(entry.to_owned());
             }
         }
         offences
+    }
+
+    /// Returns the entry a line contributes, if it is one.
+    ///
+    /// `inside_array` tracks whether the scan is between the brackets of a
+    /// multi-line `excluded_paths` value, so a quoted list elsewhere in the
+    /// file is not mistaken for exclusions.
+    fn classify<'a>(trimmed: &'a str, inside_array: &mut bool) -> Option<&'a str> {
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            return None;
+        }
+        if *inside_array {
+            *inside_array = !trimmed.starts_with(']');
+            return trimmed.starts_with(['"', '\'']).then_some(trimmed);
+        }
+        if !trimmed.starts_with("excluded_paths") {
+            return None;
+        }
+        *inside_array = trimmed.contains('[') && !trimmed.contains(']');
+        Some(trimmed)
     }
 }
 
