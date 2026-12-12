@@ -154,10 +154,20 @@ serial 0013, and its serial is stable from this point.
 References to "ADR 012" or "ADR-012" in earlier discussions describe this
 decision. They are historical context only and do not name a current record.
 
+## Addendum (2026-12-11): Netsuke lint baseline
+
+ADR-0018 raised the three `[workspace.lints.*]` tables to the `leynos/netsuke`
+baseline. This record's decision is unchanged: the workspace-complete pipeline
+carries whatever the root tables declare to every member, target, and feature
+set. The alignment that was separate work when this decision was accepted is
+now recorded in ADR-0018, together with the deliberate divergences.
+
 ## Related documents
 
 - [ADR-0005: Rust build standard](adr-0005-adopt-the-rust-build-standard-for-development-builds.md)
 - [ADR-0010: reusable-library MSRV for serde-saphyr
   2.0](adr-0010-reusable-library-msrv-for-serde-saphyr-2-0.md)
+- [ADR-0018: Netsuke lint baseline
+  alignment](adr-0018-netsuke-lint-baseline-alignment.md)
 - [Developer's guide](../developers-guide.md)
 - [Theoremc design](../theoremc-design.md)

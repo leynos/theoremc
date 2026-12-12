@@ -42,6 +42,16 @@ expansion, using the same schema diagnostics returned by
 `load_theorem_docs_with_source` or the macro-specific missing Kani evidence
 diagnostic.
 
+### Strict-warning consumers
+
+The generated per-file module carries a scoped
+`#[allow(unexpected_cfgs, reason = "...")]`, so consumers build cleanly whether
+they register `cfg(kani)` or leave it unregistered. Both configurations compile
+under `RUSTFLAGS=-D warnings`. Earlier expansions emitted `expect` instead,
+which failed strict-warning builds that registered `cfg(kani)`. The
+[design document](theoremc-design.md) records the rationale. No consumer change
+is required.
+
 ## Theorem file loading
 
 `theoremc-core` exposes `load_theorem_file_from_manifest_dir` as the shared
@@ -818,6 +828,11 @@ Generated Kani proof harnesses live under the generated per-file module's
 builds still parse and validate theorem files, but they do not compile Kani
 attributes or require the Kani crate. Kani-targeted builds can discover these
 harnesses with their short harness identifiers or full module-qualified paths.
+
+The generated module carries the scoped `allow(unexpected_cfgs)` described in
+[Strict-warning consumers](#strict-warning-consumers), so a Kani-targeted build
+compiles under `-D warnings` with or without an explicit `cfg(kani)`
+registration.
 
 Each generated harness currently has an empty body and carries:
 

@@ -100,25 +100,76 @@ fn manifest_dir_from_env_reports_missing_manifest_dir() {
     let error = manifest_dir_from_reader(|_| Err(std::env::VarError::NotPresent))
         .expect_err("missing CARGO_MANIFEST_DIR should return an error");
 
-    assert!(matches!(error, MacroExpansionError::MissingManifestDir));
+    assert!(
+        matches!(error, MacroExpansionError::MissingManifestDir),
+        "a missing variable should map to MissingManifestDir, got: {error:?}"
+    );
+}
+
+/// Builds an `OsString` that holds bytes which are not valid Unicode.
+///
+/// `OsString::from` only ever produces Unicode payloads, so each platform's
+/// byte-oriented constructor is used instead: an invalid UTF-8 byte on Unix
+/// and an unpaired surrogate on Windows.
+#[cfg(any(unix, windows))]
+fn non_unicode_os_string() -> std::ffi::OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        std::ffi::OsString::from_vec(vec![b'x', 0x80])
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0x0061, 0xD800])
+    }
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn manifest_dir_from_env_reports_a_non_unicode_manifest_dir() {
+    // A non-UTF-8 value is a distinct `VarError` variant, and the production
+    // seam must treat it exactly like an absent variable rather than panic or
+    // invent a path.
+    let payload = non_unicode_os_string();
+    assert!(
+        payload.to_str().is_none(),
+        "the fixture payload must not be valid Unicode"
+    );
+    let error = manifest_dir_from_reader(|_| Err(std::env::VarError::NotUnicode(payload)))
+        .expect_err("a non-UTF-8 CARGO_MANIFEST_DIR should return an error");
+
+    assert!(
+        matches!(error, MacroExpansionError::MissingManifestDir),
+        "a non-UTF-8 value should map to MissingManifestDir, got: {error:?}"
+    );
 }
 
 #[test]
-fn manifest_dir_from_env_supports_expansion_from_valid_manifest_dir()
--> Result<(), Box<dyn std::error::Error>> {
+fn manifest_dir_from_env_supports_expansion_from_valid_manifest_dir() {
+    // This test asserts rather than returning `Result`, because
+    // `panic_in_result_fn` is denied and an assertion is the clearer failure
+    // here. `allow-expect-in-tests` covers the fallible setup calls.
     let path = Utf8Path::new("theorems/env.theorem");
     let fixture = make_single_theorem_fixture(&TheoremSpec {
         name: "EnvMacro",
         about: "Environment manifest directory coverage",
     });
-    let (_temp_dir, fixture_dir) = temp_fixture_dir()?;
-    write_fixture(&fixture_dir, path, &fixture)?;
+    let (_temp_dir, fixture_dir) = temp_fixture_dir().expect("a temporary fixture directory");
+    write_fixture(&fixture_dir, path, &fixture).expect("writing the expansion fixture");
 
-    let manifest_dir = manifest_dir_from_reader(|_| Ok(fixture_dir.as_str().to_owned()))?;
+    let manifest_dir = manifest_dir_from_reader(|_| Ok(fixture_dir.as_str().to_owned()))
+        .expect("the injected reader should resolve the manifest directory");
+    assert_eq!(
+        manifest_dir, fixture_dir,
+        "the reader should return the injected manifest directory unchanged"
+    );
     let path_literal = syn::LitStr::new(path.as_str(), proc_macro2::Span::call_site());
 
-    expand_theorem_file_at(&manifest_dir, &path_literal)?;
-    Ok(())
+    // Expanding proves the returned path is usable while the fixture owner
+    // stays alive; a path compared after the `TempDir` dropped would not.
+    expand_theorem_file_at(&manifest_dir, &path_literal)
+        .expect("expanding the fixture theorem from the returned directory");
 }
 
 #[test]

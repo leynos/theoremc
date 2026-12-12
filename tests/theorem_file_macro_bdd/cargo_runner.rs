@@ -5,6 +5,7 @@
 //! invocations here so fixture builds and `cargo kani list` runs share one
 //! lock, target-directory policy, and error-reporting format.
 
+use std::env::VarError;
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -64,32 +65,6 @@ impl CargoGuard<'_> {
 /// processes; this mutex covers the libtest threads inside one process.
 pub(crate) static FIXTURE_CARGO_LOCK: Mutex<()> = Mutex::new(());
 
-/// Runs a Cargo subcommand in the fixture crate directory.
-///
-/// `CARGO_TARGET_DIR` is set to the target directory every fixture shares, so
-/// third-party dependencies compile once per run; fixtures keep their own
-/// artefacts apart through unique package names. The caller must supply a
-/// [`CargoGuard`] proving that `FIXTURE_CARGO_LOCK` is held, because registry
-/// cache access and workspace-level lock files are still shared across
-/// invocations.
-///
-/// # Timeout
-///
-/// `Command::output()` blocks until the subprocess exits. No explicit timeout
-/// is imposed: `cargo` is a first-party trusted tool, and introducing
-/// cross-platform `wait_timeout` polling would add significant complexity
-/// disproportionate to this test suite's scope. If a runaway `cargo` process
-/// causes a stall in CI, the job-level timeout enforced by the CI runtime
-/// (e.g. GitHub Actions' `timeout-minutes`) provides the outer bound.
-pub(crate) fn cargo_run(
-    manifest_dir: &Utf8Path,
-    target_dir: &Utf8Path,
-    subcommand: CargoSubcommand,
-    guard: &CargoGuard<'_>,
-) -> Result<(), String> {
-    cargo_run_output(manifest_dir, target_dir, subcommand, guard).map(|_| ())
-}
-
 pub(crate) fn cargo_run_output(
     manifest_dir: &Utf8Path,
     target_dir: &Utf8Path,
@@ -101,6 +76,165 @@ pub(crate) fn cargo_run_output(
         .output()
         .map_err(|error| error.to_string())?;
     command_result(subcommand, &output)
+}
+
+/// The development build standard: the parallel `rustc` frontend and, on
+/// Linux, the `mold` linker, matching `.cargo/config.toml` and the Makefile.
+const STANDARD_RUSTFLAGS: &str = if cfg!(target_os = "linux") {
+    "-Zthreads=8 -Clink-arg=-fuse-ld=mold"
+} else {
+    "-Zthreads=8"
+};
+
+/// Runs a Cargo subcommand in the fixture crate with warnings denied.
+///
+/// The child process owns its flags, so this does not mutate the test
+/// process. Assigning `RUSTFLAGS` makes Cargo ignore the `rustflags` in
+/// `.cargo/config.toml`, so the development build standard is composed in
+/// explicitly. Failing rather than guessing is deliberate: an inherited flag
+/// set that this helper cannot read safely would silently weaken the very
+/// check the scenario exists to perform.
+pub(crate) fn cargo_run_denying_warnings(
+    manifest_dir: &Utf8Path,
+    target_dir: &Utf8Path,
+    subcommand: CargoSubcommand,
+    _guard: &CargoGuard<'_>,
+) -> Result<(), String> {
+    let inherited = inherited_rustflags()?;
+    reject_unfilterable_flags(&inherited)?;
+    let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
+    let output = hermetic_cargo(manifest_dir, target_dir)
+        .args(subcommand.args())
+        .env_remove("RUSTFLAGS")
+        .env("CARGO_ENCODED_RUSTFLAGS", encoded)
+        .output()
+        .map_err(|error| error.to_string())?;
+    command_result(subcommand, &output).map(|_| ())
+}
+
+/// Composes the build standard, inherited arguments, and the denial as one
+/// argument list.
+///
+/// Inherited arguments keep their boundaries: an encoded argument containing a
+/// space stays a single argument, which a whitespace-joined variable could not
+/// express. Any inherited lint cap is dropped, because a cap of `warn` would
+/// turn the denial back into a warning and let a fixture pass that should fail.
+fn compose_rustflags(standard: &str, inherited: &[String]) -> Vec<String> {
+    let mut composed: Vec<String> = standard.split_whitespace().map(str::to_owned).collect();
+    composed.extend(without_lint_overrides(inherited));
+    composed.push("-D".to_owned());
+    composed.push("warnings".to_owned());
+    composed
+}
+
+/// Drops inherited lint overrides that would weaken the strict build.
+///
+/// A `--cap-lints` cap or an `allow` flag survives the appended `-D warnings`,
+/// so both are removed. The separated `--cap-lints warn`, `--allow lint` and
+/// `-A lint` forms carry their value in the next argument; the joined
+/// `--cap-lints=warn`, `--allow=lint` and `-Alint` forms carry it in the flag.
+fn without_lint_overrides(inherited: &[String]) -> Vec<String> {
+    let mut kept = Vec::with_capacity(inherited.len());
+    let mut skip_value = false;
+    for flag in inherited {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if matches!(flag.as_str(), "--cap-lints" | "--allow" | "-A") {
+            skip_value = true;
+            continue;
+        }
+        if flag.starts_with("--cap-lints=") || flag.starts_with("--allow=") {
+            continue;
+        }
+        if flag.starts_with("-A") && flag.len() > 2 {
+            continue;
+        }
+        kept.push(flag.clone());
+    }
+    kept
+}
+
+/// Rejects inherited flags the filter cannot neutralize.
+///
+/// `--force-warn` cannot be overridden, including by the appended
+/// `-D warnings`, and an `@file` response is expanded after this filter runs,
+/// so either could let a warning pass the strict consumer build. Both are
+/// rejected before the child Cargo process starts.
+fn reject_unfilterable_flags(inherited: &[String]) -> Result<(), String> {
+    for flag in inherited {
+        if flag == "--force-warn" || flag.starts_with("--force-warn=") {
+            return Err(format!(
+                "an inherited `--force-warn` would defeat the strict consumer build: {flag}"
+            ));
+        }
+        if flag.starts_with('@') {
+            return Err(format!(
+                "an inherited response file could bypass the strict consumer build: {flag}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Resolves the inherited flags from the two environment reads.
+///
+/// Cargo treats `CARGO_ENCODED_RUSTFLAGS` as authoritative whenever it is
+/// present, including when it is empty; only its absence falls back to the
+/// space-separated legacy variable. `NotPresent` means unset, while
+/// `NotUnicode` names the variable in an error, because silently dropping an
+/// unreadable flag set would weaken the scenario it exists to strengthen.
+fn inherited_rustflags_from(
+    encoded: Result<String, VarError>,
+    legacy: Result<String, VarError>,
+) -> Result<Vec<String>, String> {
+    match encoded {
+        Ok(flags) => Ok(split_encoded(&flags)),
+        Err(VarError::NotPresent) => match legacy {
+            Ok(flags) => Ok(flags.split_whitespace().map(str::to_owned).collect()),
+            Err(VarError::NotPresent) => Ok(Vec::new()),
+            Err(VarError::NotUnicode(_)) => Err(non_unicode("RUSTFLAGS")),
+        },
+        Err(VarError::NotUnicode(_)) => Err(non_unicode("CARGO_ENCODED_RUSTFLAGS")),
+    }
+}
+
+/// Splits an encoded flag list on the unit separator.
+fn split_encoded(flags: &str) -> Vec<String> {
+    flags
+        .split('\u{1f}')
+        .filter(|flag| !flag.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Names an unreadable environment variable in an error.
+fn non_unicode(variable: &str) -> String {
+    format!("{variable} is not valid Unicode")
+}
+
+/// Returns the inherited compiler arguments, preserving encoded boundaries.
+///
+/// Cargo prefers `CARGO_ENCODED_RUSTFLAGS` and separates its arguments with the
+/// unit separator rather than whitespace, so an encoded value is read as
+/// distinct arguments. When neither variable is set the inherited list is empty
+/// rather than an error: most invocations run without one.
+///
+/// # Errors
+///
+/// Returns an error naming the selected variable when its value is not valid
+/// Unicode. A present `CARGO_ENCODED_RUSTFLAGS`, including an empty value,
+/// hides `RUSTFLAGS` entirely, so only the selected read has to be Unicode.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the fixture build must inherit the host Cargo invocation's rustflags, so it composes them exactly as the Makefile recipes do"
+)]
+fn inherited_rustflags() -> Result<Vec<String>, String> {
+    inherited_rustflags_from(
+        std::env::var("CARGO_ENCODED_RUSTFLAGS"),
+        std::env::var("RUSTFLAGS"),
+    )
 }
 
 pub(crate) fn recover_mutex_guard(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {
@@ -231,134 +365,5 @@ fn command_result(
 }
 
 #[cfg(test)]
-mod tests {
-    //! Unit tests for the Kani probe-and-run policy.
-
-    use std::cell::Cell;
-    use std::ffi::OsStr;
-
-    use rstest::rstest;
-
-    use super::{KaniOutcome, classify_kani_run, run_kani_check};
-
-    /// The loader failure observed when Kani's toolchain cannot start.
-    const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
-
-    /// Builds a run closure that records whether it was invoked.
-    ///
-    /// Every failed-probe path must decide without starting a run, so the
-    /// tests assert the flag is still `false` afterwards. Recording the
-    /// invocation is stronger than relying on the outcome alone: a mutant that
-    /// called the closure and discarded its result would leave the outcome
-    /// correct but the flag set, and the assertion would fail.
-    fn recording_run(invoked: &Cell<bool>) -> impl FnOnce() -> Result<String, String> + '_ {
-        move || {
-            invoked.set(true);
-            Err("the Kani run must not start when the availability probe fails".to_owned())
-        }
-    }
-
-    /// Only the exact value `1` requires Kani.
-    ///
-    /// This drives the whole gate the scenarios use, so it fails if the
-    /// composition bypasses [`kani_required_from`] or replaces it with an
-    /// `is_some()` rule. Every case uses a failed availability probe, so the
-    /// run closure must never execute.
-    #[rstest]
-    #[case::unset(None, false)]
-    #[case::one(Some("1"), true)]
-    #[case::zero(Some("0"), false)]
-    #[case::empty(Some(""), false)]
-    #[case::true_word(Some("true"), false)]
-    #[case::leading_zero(Some("01"), false)]
-    fn only_the_exact_value_one_makes_the_failed_probe_fatal(
-        #[case] value: Option<&str>,
-        #[case] expected_failure: bool,
-    ) {
-        let os_value = value.map(OsStr::new);
-        let invoked = Cell::new(false);
-
-        let outcome = run_kani_check("listing", false, os_value, recording_run(&invoked));
-
-        assert!(
-            !invoked.get(),
-            "a failed probe must not start the Kani run (THEOREMC_REQUIRE_KANI={value:?})"
-        );
-        if expected_failure {
-            let error = outcome.expect_err("THEOREMC_REQUIRE_KANI=1 must fail a failed probe");
-            assert!(
-                error.contains("THEOREMC_REQUIRE_KANI=1"),
-                "the failure should name the requirement, got: {error}"
-            );
-        } else {
-            assert_eq!(
-                outcome,
-                Ok(KaniOutcome::Skipped(
-                    "the cargo kani --version probe failed".to_owned()
-                )),
-                "THEOREMC_REQUIRE_KANI={value:?} should leave Kani optional"
-            );
-        }
-    }
-
-    #[test]
-    fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
-        let invoked = Cell::new(false);
-
-        let outcome = classify_kani_run("listing", false, false, recording_run(&invoked))
-            .expect("an unavailable optional tool should skip rather than fail");
-
-        assert!(!invoked.get(), "a failed probe must not start the Kani run");
-        assert_eq!(
-            outcome,
-            KaniOutcome::Skipped("the cargo kani --version probe failed".to_owned()),
-            "a failed probe should report why the check was skipped"
-        );
-    }
-
-    #[test]
-    fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
-        let invoked = Cell::new(false);
-
-        let error = classify_kani_run("listing", false, true, recording_run(&invoked))
-            .expect_err("a required Kani must not skip when the probe fails");
-
-        assert!(!invoked.get(), "a failed probe must not start the Kani run");
-        assert!(
-            error.contains("THEOREMC_REQUIRE_KANI=1") && error.contains("listing"),
-            "the failure should name the requirement and the check, got: {error}"
-        );
-    }
-
-    #[test]
-    fn a_successful_probe_reports_the_run_output() {
-        let outcome = classify_kani_run("listing", true, false, || Ok("harnesses".to_owned()))
-            .expect("a successful run should report its output");
-
-        assert_eq!(outcome, KaniOutcome::Ran("harnesses".to_owned()));
-    }
-
-    /// Every failure after a successful probe is reported, whatever it says.
-    ///
-    /// The loader error is the case that previously passed as a skip, so it
-    /// must fail even when Kani is optional. The plain listing failure and the
-    /// fixture build failure sit on the same post-probe path and must reach
-    /// the caller too.
-    #[rstest]
-    #[case::loader_error("listing", LOADER_ERROR)]
-    #[case::listing_failure("listing", "cargo kani list failed with status exit status: 1")]
-    #[case::run_failure("verification", "cargo kani failed with status exit status: 1")]
-    #[case::fixture_build_failure("listing", "could not compile fixture crate")]
-    fn a_failure_after_a_successful_probe_fails_the_check(
-        #[case] check: &str,
-        #[case] error: &str,
-    ) {
-        let failure = classify_kani_run(check, true, false, || Err(error.to_owned()))
-            .expect_err("a failure after a successful probe must fail the check");
-
-        assert_eq!(
-            failure, error,
-            "the {check} error should propagate unchanged"
-        );
-    }
-}
+#[path = "cargo_runner_tests.rs"]
+mod tests;
