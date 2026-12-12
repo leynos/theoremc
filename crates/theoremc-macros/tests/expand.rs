@@ -1,51 +1,46 @@
 //! trybuild compile-error snapshot tests for the `theorem_file!` proc-macro.
+//!
+//! trybuild resolves its project directory from `cargo metadata`'s
+//! `target_directory`. This harness resolves the same value once, through the
+//! same Cargo invocation, and passes it explicitly to the staging step, so the
+//! fixtures land where the trybuild child Cargo looks and no test needs to read
+//! `CARGO_TARGET_DIR` or mutate the process environment. After trybuild runs,
+//! the harness also asserts that trybuild's generated manifest exists beneath
+//! that value, which observes that trybuild's own metadata call agreed with
+//! ours.
 
 use camino::Utf8PathBuf;
-use cap_std::{ambient_authority, fs_utf8::Dir as Utf8Dir};
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "trybuild must stage fixtures into the target directory the host Cargo invocation is using, so the test reads the ambient CARGO_TARGET_DIR"
-)]
-fn stage_fixture(name: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let crate_root = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let source = crate_root.join("tests/expand").join(name);
-    let target_dir = std::env::var("CARGO_TARGET_DIR")
-        .map_or_else(|_| crate_root.join("../../target"), Utf8PathBuf::from);
-    let relative_destination_dir = Utf8PathBuf::from("tests/trybuild/theoremc-macros/tests/expand");
-    let destination = relative_destination_dir.join(name);
-    let source_root = Utf8Dir::open_ambient_dir(
-        source.parent().ok_or_else(|| {
-            std::io::Error::other("staged trybuild fixture should have a source parent directory")
-        })?,
-        ambient_authority(),
-    )?;
-    let target_root = Utf8Dir::open_ambient_dir(&target_dir, ambient_authority())?;
-    target_root.create_dir_all(&relative_destination_dir)?;
-    let destination_root = target_root.open_dir(&relative_destination_dir)?;
-    let source_name = source
-        .file_name()
-        .ok_or_else(|| std::io::Error::other("staged trybuild fixture should have a file name"))?;
-    let destination_name = destination.file_name().ok_or_else(|| {
-        std::io::Error::other("staged trybuild fixture should have a destination file name")
-    })?;
-    source_root.copy(source_name, &destination_root, destination_name)?;
-    Ok(())
-}
+#[path = "expand_support/staging.rs"]
+mod staging;
+
+use staging::{stage_fixtures, target_directory};
+
+/// Fixture files staged under the trybuild project directory, in staging order.
+///
+/// The `.theorem` documents are copied; the `.rs` cases and `.stderr` snapshots
+/// are read in place by the trybuild child. `missing_theorem` is deliberately
+/// absent: it exists to prove a missing theorem document is reported.
+const STAGED_FIXTURES: [&str; 11] = [
+    "invalid_theorem.theorem",
+    "missing_kani_evidence.theorem",
+    "missing_action_export.theorem",
+    "conflicting_action_signatures.theorem",
+    "equivalent_action_signatures.theorem",
+    "signature_drift.theorem",
+    "missing_referenced_type.theorem",
+    "moved_referenced_type.theorem",
+    "typed_action_probe.theorem",
+    "valid_theorem.theorem",
+    "zero_unwind.theorem",
+];
 
 #[test]
 fn compile_errors() -> Result<(), Box<dyn std::error::Error>> {
-    stage_fixture("invalid_theorem.theorem")?;
-    stage_fixture("missing_kani_evidence.theorem")?;
-    stage_fixture("missing_action_export.theorem")?;
-    stage_fixture("conflicting_action_signatures.theorem")?;
-    stage_fixture("equivalent_action_signatures.theorem")?;
-    stage_fixture("signature_drift.theorem")?;
-    stage_fixture("missing_referenced_type.theorem")?;
-    stage_fixture("moved_referenced_type.theorem")?;
-    stage_fixture("typed_action_probe.theorem")?;
-    stage_fixture("valid_theorem.theorem")?;
-    stage_fixture("zero_unwind.theorem")?;
+    let crate_root = Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let target = target_directory()?;
+    stage_fixtures(&crate_root, &target, &STAGED_FIXTURES)?;
+
     let t = trybuild::TestCases::new();
     t.pass("tests/expand/typed_action_probe.rs");
     t.pass("tests/expand/valid_theorem.rs");
@@ -59,5 +54,22 @@ fn compile_errors() -> Result<(), Box<dyn std::error::Error>> {
     t.compile_fail("tests/expand/moved_referenced_type.rs");
     t.compile_fail("tests/expand/signature_drift.rs");
     t.compile_fail("tests/expand/zero_unwind.rs");
+    // trybuild runs the queued cases when `TestCases` is dropped. Drop it
+    // explicitly so the checks below observe this run's output rather than a
+    // project left behind by an earlier one.
+    drop(t);
+
+    // trybuild writes its generated project beneath the target it resolved.
+    // Staging creates only the fixture subtree, so the generated manifest is
+    // trybuild's own output and proves that its metadata call chose the same
+    // target the harness resolved.
+    let project = target.join("tests/trybuild/theoremc-macros");
+    if !project.join("Cargo.toml").is_file() {
+        return Err(format!(
+            "trybuild must generate its project under the target directory the harness \
+             resolved ({project}); a different target means the two metadata calls disagreed"
+        )
+        .into());
+    }
     Ok(())
 }
