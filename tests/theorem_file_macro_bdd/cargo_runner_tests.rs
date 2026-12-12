@@ -146,10 +146,10 @@ fn a_failure_after_a_successful_probe_fails_the_check(#[case] check: &str, #[cas
     );
 }
 
-/// Composition keeps the standard and the denial and drops any lint cap.
+/// Composition keeps the standard and the denial and drops lint overrides.
 ///
-/// The separated `--cap-lints warn` spelling carries its value in the next
-/// argument, so that case proves the value is dropped with the flag.
+/// Lint caps and allow flags survive the appended `-D warnings`, so every
+/// spelling is dropped while ordinary inherited flags pass through.
 #[rstest]
 #[case::no_inherited(&[], &["-Zthreads=8", "-D", "warnings"])]
 #[case::inherited(&["-Cdebuginfo=1"], &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"])]
@@ -161,7 +161,23 @@ fn a_failure_after_a_successful_probe_fails_the_check(#[case] check: &str, #[cas
     &["--cap-lints", "warn", "-Cdebuginfo=1"],
     &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
 )]
-fn compose_rustflags_keeps_the_standard_and_drops_lint_caps(
+#[case::joined_short_allow(
+    &["-Aunused_variables", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::separated_short_allow(
+    &["-A", "unused_variables", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::joined_long_allow(
+    &["--allow=unused_variables", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::separated_long_allow(
+    &["--allow", "unused_variables", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+fn compose_rustflags_keeps_the_standard_and_drops_lint_overrides(
     #[case] inherited: &[&str],
     #[case] expected: &[&str],
 ) {

@@ -121,17 +121,19 @@ pub(crate) fn cargo_run_denying_warnings(
 /// turn the denial back into a warning and let a fixture pass that should fail.
 fn compose_rustflags(standard: &str, inherited: &[String]) -> Vec<String> {
     let mut composed: Vec<String> = standard.split_whitespace().map(str::to_owned).collect();
-    composed.extend(without_lint_caps(inherited));
+    composed.extend(without_lint_overrides(inherited));
     composed.push("-D".to_owned());
     composed.push("warnings".to_owned());
     composed
 }
 
-/// Drops any inherited lint cap, in both the joined and the separated spelling.
+/// Drops inherited lint overrides that would weaken the strict build.
 ///
-/// `--cap-lints=warn` carries its value; the older `--cap-lints warn` form
-/// carries it in the next argument, so that argument is skipped too.
-fn without_lint_caps(inherited: &[String]) -> Vec<String> {
+/// A `--cap-lints` cap or an `allow` flag survives the appended `-D warnings`,
+/// so both are removed. The separated `--cap-lints warn`, `--allow lint` and
+/// `-A lint` forms carry their value in the next argument; the joined
+/// `--cap-lints=warn`, `--allow=lint` and `-Alint` forms carry it in the flag.
+fn without_lint_overrides(inherited: &[String]) -> Vec<String> {
     let mut kept = Vec::with_capacity(inherited.len());
     let mut skip_value = false;
     for flag in inherited {
@@ -139,11 +141,14 @@ fn without_lint_caps(inherited: &[String]) -> Vec<String> {
             skip_value = false;
             continue;
         }
-        if flag == "--cap-lints" {
+        if matches!(flag.as_str(), "--cap-lints" | "--allow" | "-A") {
             skip_value = true;
             continue;
         }
-        if flag.starts_with("--cap-lints=") {
+        if flag.starts_with("--cap-lints=") || flag.starts_with("--allow=") {
+            continue;
+        }
+        if flag.starts_with("-A") && flag.len() > 2 {
             continue;
         }
         kept.push(flag.clone());

@@ -207,7 +207,7 @@ Acceptance commands: the full gate list above.
   split: the step bindings and their assertion types live in
   `theorem_file_macro_bdd/steps.rs` (389 lines) and the root keeps the scenario
   declarations and shared theorem documents (224 lines). `cargo_runner.rs`
-  (359) and `cargo_runner_tests.rs` (282) are likewise inside the limit, as are
+  (364) and `cargo_runner_tests.rs` (298) are likewise inside the limit, as are
   the contract test (256), its precedence module (354), its property module
   (173), its policy reader (289) and its baseline table (190).
 - The contract test first used `toml = "1.1"`, but the rebase onto `main` at
@@ -414,3 +414,10 @@ CodeRabbit's refreshed review found one further integrity gap: an inherited
 let a warning pass the strict consumer build. `cargo_run_denying_warnings` now
 rejects both the joined and separated spellings before Cargo starts, with
 regression cases for each form.
+
+The next review round showed that an inherited `allow` flag also survives the
+appended `-D warnings`, so the strict runner now drops `-A`, `--allow` and
+their joined spellings alongside the lint caps, with table cases for each. The
+users' guide gained a short strict-warning consumer subsection in the
+`theorem_file!` and Kani harness sections; no migration is required, and no
+maintained locale copy of that guide exists.
