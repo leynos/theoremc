@@ -249,13 +249,22 @@ fn an_unreadable_flag_variable_names_the_variable() {
     );
 }
 
-/// Checks that an inherited `--force-warn` cannot bypass the warning denial.
-#[rstest]
-#[case::joined(&["--force-warn=unexpected_cfgs"])]
-#[case::separated(&["--force-warn", "unexpected_cfgs"])]
-fn inherited_force_warn_is_rejected(#[case] inherited: &[&str]) {
-    let error = reject_force_warn(&flags(inherited))
-        .expect_err("an inherited --force-warn must fail the strict build");
+/// Checks that a joined `--force-warn` cannot bypass the warning denial.
+#[test]
+fn a_joined_force_warn_is_rejected() {
+    let error = reject_force_warn(&flags(&["--force-warn=unexpected_cfgs"]))
+        .expect_err("a joined --force-warn must fail the strict build");
+    assert!(
+        error.contains("--force-warn"),
+        "the error must name the option, got: {error}"
+    );
+}
+
+/// Checks that a separated `--force-warn` cannot bypass the warning denial.
+#[test]
+fn a_separated_force_warn_is_rejected() {
+    let error = reject_force_warn(&flags(&["--force-warn", "unexpected_cfgs"]))
+        .expect_err("a separated --force-warn must fail the strict build");
     assert!(
         error.contains("--force-warn"),
         "the error must name the option, got: {error}"

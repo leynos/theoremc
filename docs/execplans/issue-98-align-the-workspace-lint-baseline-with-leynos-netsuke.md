@@ -207,7 +207,7 @@ Acceptance commands: the full gate list above.
   split: the step bindings and their assertion types live in
   `theorem_file_macro_bdd/steps.rs` (389 lines) and the root keeps the scenario
   declarations and shared theorem documents (224 lines). `cargo_runner.rs`
-  (359) and `cargo_runner_tests.rs` (273) are likewise inside the limit, as are
+  (359) and `cargo_runner_tests.rs` (282) are likewise inside the limit, as are
   the contract test (256), its precedence module (354), its property module
   (173), its policy reader (289) and its baseline table (190).
 - The contract test first used `toml = "1.1"`, but the rebase onto `main` at
