@@ -205,11 +205,11 @@ Acceptance commands: the full gate list above.
 - `tests/theorem_file_macro_bdd.rs` was already 482 lines on `main`, above the
   400-line ceiling, and this branch's bindings took it further. It is now
   split: the step bindings and their assertion types live in
-  `theorem_file_macro_bdd/steps.rs` (391 lines) and the root keeps the scenario
+  `theorem_file_macro_bdd/steps.rs` (389 lines) and the root keeps the scenario
   declarations and shared theorem documents (224 lines). `cargo_runner.rs`
-  (320) and `cargo_runner_tests.rs` (217) are likewise inside the limit, as are
+  (340) and `cargo_runner_tests.rs` (249) are likewise inside the limit, as are
   the contract test (253), its precedence module (354), its property module
-  (162), its policy reader (289) and its baseline table (190).
+  (173), its policy reader (289) and its baseline table (190).
 - The contract test first used `toml = "1.1"`, but the rebase onto `main` at
   `17c19a6` brought `tests/lint_manifest_contract.rs`, which parses documents
   through `toml::Value`'s `FromStr`. toml 1.x removed that document parse, so
@@ -405,5 +405,6 @@ and gains a dated addendum for ADR-0018. The PR description cites ADR-0018 and
 no longer links the companion behavioural-test work, which stays open. A
 property module covers precedence order-independence, `forbid` preservation and
 the reported levels. The inherited-flag reader is now fallible: a non-Unicode
-variable names itself and fails the scenario instead of weakening it. The
-contract suite passes 20 of 20 and the runner unit module 23 of 23.
+value in the selected variable names itself and fails the scenario instead of
+weakening it. The contract suite passes 20 of 20 and the runner unit module 23
+of 23.

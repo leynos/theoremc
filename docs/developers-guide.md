@@ -763,8 +763,8 @@ dropped in both their joined and separated spellings, because a cap would turn
 the denial back into a warning. The reader treats `CARGO_ENCODED_RUSTFLAGS` as
 authoritative whenever it is present, including an empty value, and falls back
 to the space-separated `RUSTFLAGS` only when it is absent; a non-Unicode value
-is an error naming the variable, so an unreadable flag set fails the scenario
-instead of weakening it.
+in the selected variable is an error naming it, so an unreadable flag set fails
+the scenario instead of weakening it.
 
 #### Lint-policy contract support
 

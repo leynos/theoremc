@@ -195,8 +195,9 @@ fn non_unicode(variable: &str) -> String {
 ///
 /// # Errors
 ///
-/// Returns an error naming the variable when either read is not valid Unicode,
-/// so an unreadable flag set fails the scenario instead of weakening it.
+/// Returns an error naming the selected variable when its value is not valid
+/// Unicode. A present `CARGO_ENCODED_RUSTFLAGS`, including an empty value,
+/// hides `RUSTFLAGS` entirely, so only the selected read has to be Unicode.
 #[expect(
     clippy::disallowed_methods,
     reason = "the fixture build must inherit the host Cargo invocation's rustflags, so it composes them exactly as the Makefile recipes do"
