@@ -81,7 +81,8 @@ dependency), and any change to the lint *levels* already adopted.
   generated Kani gate, which is emitted into consumer crates where no
   expectation can be fulfilled reliably.
 - Every `assert!`/`assert_eq!` carries a diagnostic message with a reason.
-- Files stay under 400 lines; Markdown prose wraps at 80 columns and code
+- Code files stay under 400 lines, per AGENTS.md; Markdown records such as this
+  plan are outside that limit. Markdown prose wraps at 80 columns and code
   blocks at 120.
 - The canonical gates are `make check-fmt`, `make lint`, `make test`,
   `make msrv`, `make markdownlint`, `make nixie`, `make spelling`, and
