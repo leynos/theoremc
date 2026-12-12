@@ -760,11 +760,12 @@ Consumer builds with warnings denied go through
 It composes the development build standard, the inherited flags, and the final
 `-D warnings` as one encoded argument list. Inherited `--cap-lints` entries are
 dropped in both their joined and separated spellings, because a cap would turn
-the denial back into a warning. The reader treats `CARGO_ENCODED_RUSTFLAGS` as
-authoritative whenever it is present, including an empty value, and falls back
-to the space-separated `RUSTFLAGS` only when it is absent; a non-Unicode value
-in the selected variable is an error naming it, so an unreadable flag set fails
-the scenario instead of weakening it.
+the denial back into a warning; inherited `--force-warn` entries, which cannot
+be overridden at all, fail the build before Cargo starts. The reader treats
+`CARGO_ENCODED_RUSTFLAGS` as authoritative whenever it is present, including an
+empty value, and falls back to the space-separated `RUSTFLAGS` only when it is
+absent; a non-Unicode value in the selected variable is an error naming it, so
+an unreadable flag set fails the scenario instead of weakening it.
 
 #### Lint-policy contract support
 

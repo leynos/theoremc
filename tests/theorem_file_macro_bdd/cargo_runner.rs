@@ -101,6 +101,7 @@ pub(crate) fn cargo_run_denying_warnings(
     _guard: &CargoGuard<'_>,
 ) -> Result<(), String> {
     let inherited = inherited_rustflags()?;
+    reject_force_warn(&inherited)?;
     let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
     let output = hermetic_cargo(manifest_dir, target_dir)
         .args(subcommand.args())
@@ -148,6 +149,23 @@ fn without_lint_caps(inherited: &[String]) -> Vec<String> {
         kept.push(flag.clone());
     }
     kept
+}
+
+/// Rejects inherited `--force-warn` options.
+///
+/// `--force-warn` cannot be overridden, including by the appended
+/// `-D warnings`, so an inherited value could let a warning pass the strict
+/// consumer build. Both the joined and separated spellings are rejected before
+/// the child Cargo process starts.
+fn reject_force_warn(inherited: &[String]) -> Result<(), String> {
+    for flag in inherited {
+        if flag == "--force-warn" || flag.starts_with("--force-warn=") {
+            return Err(format!(
+                "an inherited `--force-warn` would defeat the strict consumer build: {flag}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Resolves the inherited flags from the two environment reads.

@@ -10,7 +10,8 @@ use std::ffi::{OsStr, OsString};
 use rstest::rstest;
 
 use super::{
-    KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from, run_kani_check,
+    KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from, reject_force_warn,
+    run_kani_check,
 };
 
 /// The loader failure observed when Kani's toolchain cannot start.
@@ -245,5 +246,28 @@ fn an_unreadable_flag_variable_names_the_variable() {
     assert!(
         legacy.contains("RUSTFLAGS"),
         "the error must name the legacy variable, got: {legacy}"
+    );
+}
+
+/// Checks that an inherited `--force-warn` cannot bypass the warning denial.
+#[rstest]
+#[case::joined(&["--force-warn=unexpected_cfgs"])]
+#[case::separated(&["--force-warn", "unexpected_cfgs"])]
+fn inherited_force_warn_is_rejected(#[case] inherited: &[&str]) {
+    let error = reject_force_warn(&flags(inherited))
+        .expect_err("an inherited --force-warn must fail the strict build");
+    assert!(
+        error.contains("--force-warn"),
+        "the error must name the option, got: {error}"
+    );
+}
+
+/// Checks that ordinary inherited flags pass the bypass check unchanged.
+#[test]
+fn ordinary_inherited_flags_pass_the_bypass_check() {
+    assert_eq!(
+        reject_force_warn(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
+        Ok(()),
+        "flags without --force-warn must be accepted"
     );
 }
