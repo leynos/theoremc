@@ -761,7 +761,8 @@ It composes the development build standard, the inherited flags, and the final
 `-D warnings` as one encoded argument list. Inherited `--cap-lints` entries and
 `allow` flags (`-A`, `--allow` and their joined spellings) are dropped, because
 either would survive the denial; inherited `--force-warn` entries, which cannot
-be overridden at all, fail the build before Cargo starts. The reader treats
+be overridden, and `@file` response arguments, which are expanded after the
+filter, fail the build before Cargo starts. The reader treats
 `CARGO_ENCODED_RUSTFLAGS` as authoritative whenever it is present, including an
 empty value, and falls back to the space-separated `RUSTFLAGS` only when it is
 absent; a non-Unicode value in the selected variable is an error naming it, so

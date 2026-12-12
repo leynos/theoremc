@@ -101,7 +101,7 @@ pub(crate) fn cargo_run_denying_warnings(
     _guard: &CargoGuard<'_>,
 ) -> Result<(), String> {
     let inherited = inherited_rustflags()?;
-    reject_force_warn(&inherited)?;
+    reject_unfilterable_flags(&inherited)?;
     let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
     let output = hermetic_cargo(manifest_dir, target_dir)
         .args(subcommand.args())
@@ -156,17 +156,22 @@ fn without_lint_overrides(inherited: &[String]) -> Vec<String> {
     kept
 }
 
-/// Rejects inherited `--force-warn` options.
+/// Rejects inherited flags the filter cannot neutralize.
 ///
 /// `--force-warn` cannot be overridden, including by the appended
-/// `-D warnings`, so an inherited value could let a warning pass the strict
-/// consumer build. Both the joined and separated spellings are rejected before
-/// the child Cargo process starts.
-fn reject_force_warn(inherited: &[String]) -> Result<(), String> {
+/// `-D warnings`, and an `@file` response is expanded after this filter runs,
+/// so either could let a warning pass the strict consumer build. Both are
+/// rejected before the child Cargo process starts.
+fn reject_unfilterable_flags(inherited: &[String]) -> Result<(), String> {
     for flag in inherited {
         if flag == "--force-warn" || flag.starts_with("--force-warn=") {
             return Err(format!(
                 "an inherited `--force-warn` would defeat the strict consumer build: {flag}"
+            ));
+        }
+        if flag.starts_with('@') {
+            return Err(format!(
+                "an inherited response file could bypass the strict consumer build: {flag}"
             ));
         }
     }

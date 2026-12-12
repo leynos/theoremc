@@ -10,8 +10,8 @@ use std::ffi::{OsStr, OsString};
 use rstest::rstest;
 
 use super::{
-    KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from, reject_force_warn,
-    run_kani_check,
+    KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from,
+    reject_unfilterable_flags, run_kani_check,
 };
 
 /// The loader failure observed when Kani's toolchain cannot start.
@@ -268,7 +268,7 @@ fn an_unreadable_flag_variable_names_the_variable() {
 /// Checks that a joined `--force-warn` cannot bypass the warning denial.
 #[test]
 fn a_joined_force_warn_is_rejected() {
-    let error = reject_force_warn(&flags(&["--force-warn=unexpected_cfgs"]))
+    let error = reject_unfilterable_flags(&flags(&["--force-warn=unexpected_cfgs"]))
         .expect_err("a joined --force-warn must fail the strict build");
     assert!(
         error.contains("--force-warn"),
@@ -279,7 +279,7 @@ fn a_joined_force_warn_is_rejected() {
 /// Checks that a separated `--force-warn` cannot bypass the warning denial.
 #[test]
 fn a_separated_force_warn_is_rejected() {
-    let error = reject_force_warn(&flags(&["--force-warn", "unexpected_cfgs"]))
+    let error = reject_unfilterable_flags(&flags(&["--force-warn", "unexpected_cfgs"]))
         .expect_err("a separated --force-warn must fail the strict build");
     assert!(
         error.contains("--force-warn"),
@@ -287,11 +287,22 @@ fn a_separated_force_warn_is_rejected() {
     );
 }
 
+/// Checks that an inherited response file cannot hide a weakening flag.
+#[test]
+fn an_inherited_response_file_is_rejected() {
+    let error = reject_unfilterable_flags(&flags(&["@/tmp/flags.rsp"]))
+        .expect_err("an inherited response file must fail the strict build");
+    assert!(
+        error.contains("response file"),
+        "the error must name the response file, got: {error}"
+    );
+}
+
 /// Checks that ordinary inherited flags pass the bypass check unchanged.
 #[test]
 fn ordinary_inherited_flags_pass_the_bypass_check() {
     assert_eq!(
-        reject_force_warn(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
+        reject_unfilterable_flags(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
         Ok(()),
         "flags without --force-warn must be accepted"
     );
