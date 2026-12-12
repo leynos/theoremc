@@ -13,6 +13,7 @@ use super::test_support::{
 };
 use super::{BuildScriptContext, BuildScriptError};
 
+/// The stub reader supplies both Cargo paths, which land in the context.
 #[rstest]
 fn lookup_reads_both_cargo_variables_into_the_context(
     build_script_fixture: Result<BuildScriptFixture, Box<dyn Error>>,
@@ -57,6 +58,7 @@ fn lookup_reads_the_manifest_before_the_output_directory(
     Ok(())
 }
 
+/// A missing Cargo variable is reported with its name and cause.
 #[rstest]
 #[case::manifest_dir("CARGO_MANIFEST_DIR")]
 #[case::output_dir("OUT_DIR")]
@@ -84,6 +86,7 @@ fn missing_cargo_environment_is_reported(
     Ok(())
 }
 
+/// A non-Unicode Cargo variable is reported with its name and cause.
 #[rstest]
 #[case::manifest_dir("CARGO_MANIFEST_DIR")]
 #[case::output_dir("OUT_DIR")]

@@ -115,8 +115,16 @@ pub enum BuildScriptError {
 ///     Utf8PathBuf::from("/workspace/crate"),
 ///     Utf8PathBuf::from("/workspace/target/out"),
 /// );
-/// assert_eq!(context.manifest_dir().as_str(), "/workspace/crate");
-/// assert_eq!(context.out_dir().as_str(), "/workspace/target/out");
+/// assert_eq!(
+///     context.manifest_dir().as_str(),
+///     "/workspace/crate",
+///     "the context keeps the manifest directory it was given"
+/// );
+/// assert_eq!(
+///     context.out_dir().as_str(),
+///     "/workspace/target/out",
+///     "the context keeps the output directory it was given"
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildScriptContext {
@@ -150,7 +158,11 @@ impl BuildScriptContext {
     ///     Utf8PathBuf::from("crate"),
     ///     Utf8PathBuf::from("target/out"),
     /// );
-    /// assert_eq!(context.manifest_dir().as_str(), "crate");
+    /// assert_eq!(
+    ///     context.manifest_dir().as_str(),
+    ///     "crate",
+    ///     "the accessor returns the stored manifest directory"
+    /// );
     /// ```
     #[must_use]
     pub const fn new(manifest_dir: Utf8PathBuf, out_dir: Utf8PathBuf) -> Self {
@@ -176,7 +188,11 @@ impl BuildScriptContext {
     ///     Utf8PathBuf::from("crate"),
     ///     Utf8PathBuf::from("target/out"),
     /// );
-    /// assert_eq!(context.manifest_dir().as_str(), "crate");
+    /// assert_eq!(
+    ///     context.manifest_dir().as_str(),
+    ///     "crate",
+    ///     "the accessor returns the stored manifest directory"
+    /// );
     /// ```
     #[must_use]
     pub fn manifest_dir(&self) -> &Utf8Path {
@@ -199,7 +215,11 @@ impl BuildScriptContext {
     ///     Utf8PathBuf::from("crate"),
     ///     Utf8PathBuf::from("target/out"),
     /// );
-    /// assert_eq!(context.out_dir().as_str(), "target/out");
+    /// assert_eq!(
+    ///     context.out_dir().as_str(),
+    ///     "target/out",
+    ///     "the accessor returns the stored output directory"
+    /// );
     /// ```
     #[must_use]
     pub fn out_dir(&self) -> &Utf8Path {

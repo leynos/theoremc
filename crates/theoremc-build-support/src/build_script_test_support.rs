@@ -14,13 +14,23 @@ use super::{BuildScriptContext, BuildScriptError, BuildScriptOutput, prepare_bui
 
 /// A temporary crate root with a sibling output directory.
 pub(super) struct BuildScriptFixture {
+    /// Keeps the temporary directory alive for the fixture's lifetime.
     pub(super) _temp_dir: tempfile::TempDir,
+    /// The temporary crate root handed to the context.
     pub(super) manifest_dir: Utf8PathBuf,
+    /// The output directory inside that crate root.
     pub(super) out_dir: Utf8PathBuf,
+    /// Capability-scoped handle to the crate root.
     pub(super) dir: Utf8Dir,
 }
 
 impl BuildScriptFixture {
+    /// Builds a fixture whose crate root and output directory are temporary.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason when the temporary directory cannot be created or
+    /// opened.
     pub(super) fn new() -> Result<Self, Box<dyn Error>> {
         let temp_dir = tempfile::tempdir()?;
         let manifest_dir = Utf8Path::from_path(temp_dir.path())
@@ -48,6 +58,7 @@ impl BuildScriptFixture {
         BuildScriptContext::from_lookup(|variable| self.read_cargo_variable(variable))
     }
 
+    /// Supplies a Cargo variable from the fixture, as the environment would.
     pub(super) fn read_cargo_variable(
         &self,
         variable: &'static str,
@@ -59,11 +70,17 @@ impl BuildScriptFixture {
         }
     }
 
+    /// Prepares the build script output from this fixture's context.
+    ///
+    /// # Errors
+    ///
+    /// Returns the build error when preparation fails.
     pub(super) fn prepare(&self) -> Result<BuildScriptOutput, BuildScriptError> {
         prepare_build_script(&self.context())
     }
 }
 
+/// Supplies a fresh [`BuildScriptFixture`] to each rstest case.
 #[fixture]
 pub(super) fn build_script_fixture() -> Result<BuildScriptFixture, Box<dyn Error>> {
     BuildScriptFixture::new()

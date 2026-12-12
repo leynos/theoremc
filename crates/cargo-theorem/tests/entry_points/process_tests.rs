@@ -94,6 +94,7 @@ fn rustup_home_follows_the_documented_fallback_order(
     );
 }
 
+/// The child receives the isolated `PATH`, `HOME` and `RUSTUP_HOME` values.
 #[test]
 fn an_isolated_child_receives_only_the_values_it_is_given() -> Result<(), Box<dyn std::error::Error>>
 {
@@ -117,6 +118,8 @@ fn an_isolated_child_receives_only_the_values_it_is_given() -> Result<(), Box<dy
     Ok(())
 }
 
+/// The isolated search path starts with the bin directory, then the host
+/// entries in order.
 #[test]
 fn isolated_path_puts_the_bin_directory_first() -> Result<(), Box<dyn std::error::Error>> {
     let host = HostEnv::from_parts(Some(os("/host/bin")), None, None, None);
@@ -138,6 +141,7 @@ fn isolated_path_puts_the_bin_directory_first() -> Result<(), Box<dyn std::error
     Ok(())
 }
 
+/// With no host PATH, the isolated search path holds only the bin directory.
 #[test]
 fn isolated_path_without_a_host_path_keeps_only_the_bin_directory()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -153,6 +157,7 @@ fn isolated_path_without_a_host_path_keeps_only_the_bin_directory()
     Ok(())
 }
 
+/// A missing PATH is the documented error, not an empty success.
 #[test]
 fn cargo_binary_is_absent_without_a_search_path() {
     let host = HostEnv::from_parts(None, None, None, None);
@@ -165,6 +170,7 @@ fn cargo_binary_is_absent_without_a_search_path() {
     );
 }
 
+/// The first search-path directory holding the Cargo executable wins.
 #[test]
 fn cargo_binary_is_found_in_the_first_directory_that_holds_one()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -194,6 +200,7 @@ fn cargo_binary_is_found_in_the_first_directory_that_holds_one()
     Ok(())
 }
 
+/// A search path without the executable reports that Cargo was not found.
 #[test]
 fn cargo_binary_reports_an_absent_executable() -> Result<(), Box<dyn std::error::Error>> {
     let temp = tempfile::tempdir()?;

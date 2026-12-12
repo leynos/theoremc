@@ -40,6 +40,7 @@ fn require_error<T: std::fmt::Debug>(
     }
 }
 
+/// The target directory is read from the metadata document's key.
 #[test]
 fn target_directory_is_read_from_metadata() -> Result<(), Box<dyn std::error::Error>> {
     let document = br#"{"target_directory":"/workspace/target","packages":[]}"#;
@@ -54,6 +55,7 @@ fn target_directory_is_read_from_metadata() -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
+/// Each unusable metadata document is reported with the cause it carries.
 #[rstest]
 #[case::missing_key(br#"{"packages":[]}"#, "no target_directory")]
 #[case::not_a_string(br#"{"target_directory":7}"#, "no target_directory")]
@@ -80,13 +82,23 @@ fn unusable_metadata_is_reported_with_its_cause(
 
 /// A temporary crate root with a `tests/expand` fixture directory.
 struct StagingFixture {
+    /// Keeps the temporary directory alive for the fixture's lifetime.
     _temp_dir: tempfile::TempDir,
+    /// The temporary crate root whose fixtures are staged.
     crate_root: Utf8PathBuf,
+    /// The temporary output directory staging writes into.
     target: Utf8PathBuf,
+    /// Capability-scoped handle to the fixture source directory.
     source: Dir,
 }
 
 impl StagingFixture {
+    /// Builds a fixture holding two theorem documents under `tests/expand`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason when a temporary directory or fixture file cannot be
+    /// created.
     fn new() -> Result<Self, Box<dyn std::error::Error>> {
         let temp_dir = tempfile::tempdir()?;
         let root = Utf8Path::from_path(temp_dir.path())
@@ -109,6 +121,7 @@ impl StagingFixture {
     }
 }
 
+/// Only the named fixtures are copied, and they land in the trybuild project.
 #[test]
 fn staging_copies_every_named_fixture_into_the_project_directory()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -139,6 +152,7 @@ fn staging_copies_every_named_fixture_into_the_project_directory()
     Ok(())
 }
 
+/// A named fixture that does not exist is reported by name.
 #[test]
 fn staging_reports_a_missing_source_fixture() -> Result<(), Box<dyn std::error::Error>> {
     let fixture = StagingFixture::new()?;
@@ -182,6 +196,7 @@ fn staging_creates_the_target_directory_when_absent() -> Result<(), Box<dyn std:
     }
 }
 
+/// Staging creates the trybuild project directory when it does not exist yet.
 #[test]
 fn staging_creates_the_project_directory_when_absent() -> Result<(), Box<dyn std::error::Error>> {
     let fixture = StagingFixture::new()?;
