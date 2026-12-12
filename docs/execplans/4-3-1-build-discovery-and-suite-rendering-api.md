@@ -127,7 +127,7 @@ command; tasks 4.3.4 and 4.3.5 consume this API.
 - Filesystem access stays capability-oriented through `cap_std::fs_utf8` and
   `camino`. Do not introduce `std::fs` or `std::path` in production code.
 - Do not share build-support source with `#[path]` or `include_str!` copies.
-  ADR-0014 restates this rule from ADR-0008.
+  ADR-0019 restates this rule from ADR-0008.
 - The workspace minimum supported Rust version stays 1.89 (ADR-0010). The
   `cargo::error=` directive is stable from Cargo 1.84.
 - `cargo-theorem` gains no new command, dependency, or behaviour in this task.
@@ -151,7 +151,7 @@ command; tasks 4.3.4 and 4.3.5 consume this API.
   never a contract.
 - Completed ExecPlans under `docs/execplans/` and accepted ADRs other than
   ADR-0008's status line are historical and must not be edited. ADR-0008 is
-  marked `Superseded by ADR-0014` as the documentation style guide prescribes.
+  marked `Superseded by ADR-0019` as the documentation style guide prescribes.
 - Gates run sequentially: `make check-fmt`, `make lint`, `make test`, then the
   Markdown gates for documentation changes. Full gate runs are delegated to the
   `scrutineer` agent where practical.
@@ -291,9 +291,13 @@ below carry about 15-20% contingency over the review-corrected estimate.
   contracts, alternatives and viability, failure modes and cost, verification
   strategy) applied; verdict "proceed with conditions"; all conditions folded
   into this revision.
+- [x] (2026-12-12) Rebased onto `origin/main` at `f0f97b2` without conflicts;
+  ADR number updated to 0019; base-revision refresh recorded as a
+  pre-implementation step (see `Surprises & discoveries`).
 - [ ] Plan approved by the user.
+- [ ] Context refresh against the rebased base completed (before `EP-M0`).
 - [ ] `EP-M0` directive-parsing probe recorded.
-- [ ] `EP-M1` ADR-0014, atomic rename to `theoremc-build`, fixture path
+- [ ] `EP-M1` ADR-0019, atomic rename to `theoremc-build`, fixture path
   dependencies, nextest group.
 - [ ] `EP-M2` capability-based direct API, test-support corpus, directive
   rendering, and the build-script boundary.
@@ -306,7 +310,7 @@ below carry about 15-20% contingency over the review-corrected estimate.
   4.3.1 contradict accepted ADR-0008 and `docs/developers-guide.md` §1.3.
   Evidence: ADR-0008 "Decision" says the support crate "does not make the
   package part of the public `theoremc` library API"; roadmap 4.3.1 asks for
-  `theoremc::build::emit_suite_from_env_or_exit()`. Impact: ADR-0014 must
+  `theoremc::build::emit_suite_from_env_or_exit()`. Impact: ADR-0019 must
   supersede ADR-0008 before the rename lands (D1).
 - Observation: root behavioural fixtures copy the build-support sources with
   `include_str!` into each temporary crate, contrary to the crate-level
@@ -342,15 +346,33 @@ below carry about 15-20% contingency over the review-corrected estimate.
   the Cargo registry and from the existing `tests/*_bdd.rs` suites; no other
   change.
 
+- Observation: between drafting (`4c05966`) and the rebase onto `f0f97b2`
+  (2026-12-12), `main` gained 43 commits. ADR numbers 0014-0018 were allocated
+  to other decisions, so this plan's ADR is now ADR-0019. `main` also changed
+  code this plan describes: `tests/common/fixture_crate.rs` now locates
+  generated suites through a new `tests/common/fixture_inspection.rs`;
+  `tests/common/build_support_fixture.rs` gained `SUITE_FIXTURE_LIB_RS`;
+  `tests/common/suite_layout.rs` was reworked; the `nested-cargo-builds`
+  nextest filter lists more binaries and its allowance changed; the toolchain is
+  `nightly-2026-12-02`; `ortho_config` is 0.12.0; and roadmap tasks 4.2.1 and
+  4.4.1 have ExecPlans. Evidence:
+  `git diff --stat 4c05966 f0f97b2 -- tests/common .config docs`. Impact: no
+  decision changes, but `Context and orientation`, the budget survey, and the
+  line references still describe `4c05966`. Before `EP-M0`, the implementer
+  must re-read the listed files at the current base, check whether task 4.2.1
+  introduced discovery or package-selection code this plan should reuse, and
+  update those sections and the dependency versions in
+  `Interfaces and dependencies`.
+
 ## Decision log
 
 - D1. Decision: rename `crates/theoremc-build-support` to
   `crates/theoremc-build` (package `theoremc-build`, library `theoremc_build`)
-  and make it the reusable build-integration library. Record this in ADR-0014,
+  and make it the reusable build-integration library. Record this in ADR-0019,
   "Reusable `theoremc-build` library and stable build-script boundary", which
   supersedes ADR-0008, restates ADR-0008's crate-boundary and no-`#[path]`
   rule, and explains its relation to ADR-0011 decision 7 (this task is off the
-  vertical-slice path and does not make broad extraction a policy). ADR-0014 is
+  vertical-slice path and does not make broad extraction a policy). ADR-0019 is
   written with status `Proposed` and becomes `Accepted` in `EP-M1` once `EP-M0`
   has confirmed D5 and D6. Rationale: CLI design §5 Table 1 assigns reusable
   discovery, suite rendering, and build-script entry points to
@@ -358,7 +380,7 @@ below carry about 15-20% contingency over the review-corrected estimate.
   `theoremc-build-support` beside a second crate would split one
   responsibility. A module inside the root facade was rejected because the root
   `build.rs` cannot build-depend on its own package. Amendment of ADR-0008 was
-  rejected in review: ADR-0014 reverses its status summary, adapter location,
+  rejected in review: ADR-0019 reverses its status summary, adapter location,
   API, and "no downstream contract" clause, which the style guide treats as
   supersession. Date/Author: 2026-11-16, planning agent after design review
   (pending user approval).
@@ -458,7 +480,7 @@ below carry about 15-20% contingency over the review-corrected estimate.
 - D12. Decision: the order contract is segment-wise: paths are compared one
   `/`-separated segment at a time, each segment by its UTF-8 bytes. This is the
   existing `Utf8PathBuf` ordering for the forward-slash relative paths produced
-  by discovery, and is now stated explicitly in design §7.1.1 and ADR-0014.
+  by discovery, and is now stated explicitly in design §7.1.1 and ADR-0019.
   Rationale: preserves today's persisted suite order while removing the
   ambiguity of "lexicographic". Date/Author: 2026-11-16, planning agent after
   design review.
@@ -659,7 +681,7 @@ Gaps:
 Trace links:
 
 ```plaintext
-Roadmap 4.3.1 -> REQ-reusable-crate -> GAP-internal-only -> D1, ADR-0014
+Roadmap 4.3.1 -> REQ-reusable-crate -> GAP-internal-only -> D1, ADR-0019
   -> EP-M1 -> cargo tree -p theoremc-build shows no application crates
 CLI §10.1 -> REQ-stable-boundary -> GAP-adapter-in-root, GAP-no-error-contract
   -> D3, D6, D15 -> EP-M2, EP-M3 -> emit_tests, build_boundary_bdd scenarios 2-3
@@ -1013,20 +1035,20 @@ transcript. No-go: record the behaviour in `Surprises & discoveries`, revise D5
 or D6, and escalate. Delete the scratch crate afterwards. The probe runs only
 after approval.
 
-### `EP-M1` ADR-0014, atomic rename, and fixture dependencies
+### `EP-M1` ADR-0019, atomic rename, and fixture dependencies
 
 Assigned: `REQ-reusable-crate`, `GAP-internal-only`, `GAP-copied-fixtures`, D1,
 D4.
 
 1. Write
-   `docs/adrs/adr-0014-reusable-theoremc-build-library-and-stable-build-script-boundary.md`
+   `docs/adrs/adr-0019-reusable-theoremc-build-library-and-stable-build-script-boundary.md`
    following the style guide template, recording D1-D3, D5, D6, D8, D12-D15,
    the rejected alternatives, the cap-std 4 public-surface trade-off, the
    relation to ADR-0011 decision 7, the reuse policy, and the note that
    emitting any `rerun-if-changed` line disables Cargo's default of rerunning
    the build script on any package file change (which the 4.3.4
    `build-script check` must consider). Status `Accepted` (the probe has passed
-   by this point). Mark ADR-0008 `Superseded by ADR-0014`. Index ADR-0014 in
+   by this point). Mark ADR-0008 `Superseded by ADR-0019`. Index ADR-0019 in
    `docs/contents.md`. Run `make check-adr-rfc-names`.
 2. Before the rename, run `rg -n 'include_str!\("../../crates' tests` and
    record the matches (expected: the five source copies).
@@ -1145,16 +1167,16 @@ ownership; the reuse policy; the environment and capability seams; the corpus
 and how to add a case; why only two corpus cases run through Cargo);
 `docs/theoremc-design.md` overview and sequence diagrams and §7.1 (pin
 segment-wise order in §7.1.1; add
-`### 7.1.2 Implementation decisions (Task 4.3.1)` referencing ADR-0014, D5, D8,
+`### 7.1.2 Implementation decisions (Task 4.3.1)` referencing ADR-0019, D5, D8,
 D10, D11, and D12); `docs/cargo-theorem-cli-design.md` §10.1 (name the fallible
-API and link ADR-0014); `docs/repository-layout.md`; `docs/contents.md`; and
+API and link ADR-0019); `docs/repository-layout.md`; `docs/contents.md`; and
 `docs/roadmap.md` (mark 4.3.1 done; update the 5.1 note naming the old crate).
 Search for stale references:
 
 ```bash
 rg -n 'theoremc-build-support|theoremc_build_support|prepare_build_script|BuildScriptOutput' \
   --glob '!docs/execplans/**' --glob '!docs/adrs/**' .
-rg -n 'theoremc-build-support' docs/adrs --glob '!adr-0008-*' --glob '!adr-0010-*' --glob '!adr-0014-*'
+rg -n 'theoremc-build-support' docs/adrs --glob '!adr-0008-*' --glob '!adr-0010-*' --glob '!adr-0019-*'
 ```
 
 Expected: no matches from either command. Run `make markdownlint`, `make nixie`
@@ -1171,7 +1193,7 @@ file.
   - Recovery: rerun the probe; it is side-effect free.
   - Remaining gaps: all implementation.
   - Compatibility decision: none.
-- Identifier and outcome: `EP-M1`, ADR-0014 accepted, crate renamed, fixtures
+- Identifier and outcome: `EP-M1`, ADR-0019 accepted, crate renamed, fixtures
   depend on the real crate; behaviour unchanged.
   - Requirements and gaps: `REQ-reusable-crate` (name and ownership),
     `GAP-internal-only`, `GAP-copied-fixtures`.
@@ -1181,7 +1203,7 @@ file.
     `include_str!` search is empty.
   - Conformance check:
     - REQ-reusable-crate satisfied for naming; API reshaping remains.
-    - ADR-0014 accepted; ADR-0008 marked superseded.
+    - ADR-0019 accepted; ADR-0008 marked superseded.
     - No upstream assumption falsified.
     - No new public interface; the rename is the authorized change.
     - No trust-boundary or persisted-format change.
@@ -1232,7 +1254,7 @@ file.
   - Requirements and gaps: all, documentation only.
   - Acceptance evidence: stale-reference searches return nothing; Markdown
     gates pass; roadmap 4.3.1 checked.
-  - Conformance check: upstream design documents reconciled with ADR-0014.
+  - Conformance check: upstream design documents reconciled with ADR-0019.
   - Recovery: documentation-only revert.
   - Remaining gaps: CLI commands in 4.3.4 and 4.3.5.
   - Compatibility decision: none.
@@ -1469,7 +1491,7 @@ re-exports `emit_suite_from_env_or_exit`, `prepare_suite`, `PreparedSuite`,
 `BuildDiagnosticCode`, `SUITE_FILE_NAME`, `THEOREM_ROOT`, and
 `HAS_THEOREMS_CFG`. It contains no logic and does not re-export `test_support`.
 
-Reuse policy (recorded in ADR-0014 and `docs/developers-guide.md`): only
+Reuse policy (recorded in ADR-0019 and `docs/developers-guide.md`): only
 `theoremc-build` discovers theorem files, renders the suite, or renders Cargo
 directives. `cargo-theorem` and adopters call `prepare_suite`, `write_to`,
 `cargo_directives`, or the boundary; they must not re-implement traversal,
@@ -1526,3 +1548,7 @@ No other dependency is added or changed.
   raised to 58 files and 600 lines after a file-by-file count. Effect on
   remaining work: milestone order unchanged; `EP-M2` scope grows by D8-D11;
   `EP-M3` real-Cargo work shrinks.
+- 2026-12-12: rebased onto `origin/main` (`f0f97b2`). The ADR is renumbered
+  from 0014 to 0019 because 0014-0018 are now taken. A context refresh against
+  the new base is added as a step before `EP-M0`; decisions, obligations, and
+  milestone order are unchanged.
