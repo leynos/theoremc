@@ -72,7 +72,8 @@ fn resolves_from_the_fixture_cargo_home() {
 fn runs_in_the_fixture_directory() {
     assert_eq!(
         command().get_current_dir(),
-        Some(std::path::Path::new("/fixture"))
+        Some(std::path::Path::new("/fixture")),
+        "a fixture build must run in the fixture's manifest directory",
     );
 }
 

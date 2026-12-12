@@ -8,8 +8,8 @@ use filetime::FileTime;
 
 use super::fixture_inspection::{find_suite_in_build_root, path_is_present};
 use super::fixture_isolation::{
-    FixtureLock, first_unused_suffix, fixture_cargo_home, seeded_lock, shared_target_dir,
-    suffix_is_taken, unique_suffix, with_unique_package_name,
+    FixtureEnvironment, FixtureLock, first_unused_suffix, fixture_cargo_home, seeded_lock,
+    shared_target_dir, suffix_is_taken, unique_suffix, with_unique_package_name,
 };
 use super::lock_file::PackageName;
 
@@ -81,14 +81,23 @@ impl FixtureCrate {
     /// from, so it must describe exactly the manifest's dependency graph: the
     /// build runs `--frozen` and would rather fail than re-resolve.
     ///
+    /// `environment` supplies the fixture Cargo home. A test binary passes
+    /// [`ProcessEnvironment`](super::fixture_isolation::ProcessEnvironment); a
+    /// test passes its own, so no fixture helper reads ambient state.
+    ///
     /// # Errors
     ///
     /// Returns an error when the temporary directory cannot be created, when
     /// the manifest names no package, when the template lock cannot be seeded,
     /// or when fixture files cannot be written.
-    pub fn new(cargo_toml: &str, lib_rs: &str, lock: FixtureLock) -> Result<Self, String> {
+    pub fn new(
+        cargo_toml: &str,
+        lib_rs: &str,
+        lock: FixtureLock,
+        environment: &impl FixtureEnvironment,
+    ) -> Result<Self, String> {
         let target_dir = shared_target_dir()?;
-        let cargo_home = fixture_cargo_home()?;
+        let cargo_home = fixture_cargo_home(environment)?;
         let suffix =
             first_unused_suffix(unique_suffix, |taken| suffix_is_taken(&target_dir, taken))?;
         let (manifest, package_name) = with_unique_package_name(cargo_toml, &suffix)?;

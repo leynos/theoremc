@@ -260,20 +260,55 @@ pub(super) fn shared_target_dir() -> Result<Utf8PathBuf, String> {
 /// and each fixture build runs in the fixture's temporary directory, so a
 /// relative home would send every fixture to a different, empty cache.
 ///
+/// `environment` supplies `THEOREMC_FIXTURE_CARGO_HOME`; a test binary passes
+/// [`ProcessEnvironment`] and a test passes its own map.
+///
 /// # Errors
 ///
 /// Returns an error when the directory cannot be created or its absolute path
 /// cannot be resolved.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the fixture Cargo home is chosen by the host build (`make fetch` exports it), so the helper reads the ambient THEOREMC_FIXTURE_CARGO_HOME and otherwise falls back to the repository's target"
-)]
-pub fn fixture_cargo_home() -> Result<Utf8PathBuf, String> {
+pub fn fixture_cargo_home(environment: &impl FixtureEnvironment) -> Result<Utf8PathBuf, String> {
     prepared_cargo_home(
-        std::env::var(FIXTURE_CARGO_HOME_VARIABLE)
-            .ok()
+        environment
+            .value(FIXTURE_CARGO_HOME_VARIABLE)
             .map(Utf8PathBuf::from),
     )
+}
+
+/// Reads the configuration values fixture builds are chosen by.
+///
+/// This is the injected seam the working agreements require for behaviour that
+/// depends on the environment. One method is the whole surface, so a narrow
+/// trait is proportionate where `mockable::Env` — which this workspace does not
+/// depend on — would not be. A test supplies a map; a test binary supplies
+/// [`ProcessEnvironment`] once, at its entry.
+pub trait FixtureEnvironment {
+    /// Returns `name`'s value, or `None` when it is unset or not UTF-8.
+    fn value(&self, name: &str) -> Option<String>;
+}
+
+/// The process environment, read at a test binary's composition root.
+///
+/// This is the only place a fixture helper touches the ambient environment:
+/// everything below it takes the value as an argument, so a test can supply its
+/// own environment without mutating process state.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ProcessEnvironment;
+
+/// The process environment, for a test binary to pass to fixture helpers.
+///
+/// Naming it keeps the composition root visible at each call site: a binary
+/// passes `&PROCESS_ENVIRONMENT`, and a test passes its own.
+pub const PROCESS_ENVIRONMENT: ProcessEnvironment = ProcessEnvironment;
+
+impl FixtureEnvironment for ProcessEnvironment {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this is the fixture harness composition root: the test binary supplies the ambient environment here and every helper below takes the resolved value"
+    )]
+    fn value(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
 }
 
 /// Creates the Cargo home `configured` names and returns its absolute path.

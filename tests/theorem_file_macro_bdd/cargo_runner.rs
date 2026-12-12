@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use camino::Utf8Path;
-use test_helpers::{fixture_cargo_home, hermetic_cargo};
+use test_helpers::{PROCESS_ENVIRONMENT, fixture_cargo_home, hermetic_cargo};
 
 #[derive(Clone, Copy)]
 pub(crate) enum CargoSubcommand {
@@ -89,10 +89,14 @@ pub(crate) fn cargo_run_output(
     subcommand: CargoSubcommand,
     _guard: &CargoGuard<'_>,
 ) -> Result<String, String> {
-    let output = hermetic_cargo(manifest_dir, target_dir, &fixture_cargo_home()?)
-        .args(subcommand.args())
-        .output()
-        .map_err(|error| error.to_string())?;
+    let output = hermetic_cargo(
+        manifest_dir,
+        target_dir,
+        &fixture_cargo_home(&PROCESS_ENVIRONMENT)?,
+    )
+    .args(subcommand.args())
+    .output()
+    .map_err(|error| error.to_string())?;
     command_result(subcommand, &output)
 }
 
@@ -121,12 +125,16 @@ pub(crate) fn cargo_run_denying_warnings(
     let inherited = inherited_rustflags()?;
     reject_unfilterable_flags(&inherited)?;
     let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
-    let output = hermetic_cargo(manifest_dir, target_dir, &fixture_cargo_home()?)
-        .args(subcommand.args())
-        .env_remove("RUSTFLAGS")
-        .env("CARGO_ENCODED_RUSTFLAGS", encoded)
-        .output()
-        .map_err(|error| error.to_string())?;
+    let output = hermetic_cargo(
+        manifest_dir,
+        target_dir,
+        &fixture_cargo_home(&PROCESS_ENVIRONMENT)?,
+    )
+    .args(subcommand.args())
+    .env_remove("RUSTFLAGS")
+    .env("CARGO_ENCODED_RUSTFLAGS", encoded)
+    .output()
+    .map_err(|error| error.to_string())?;
     command_result(subcommand, &output).map(|_| ())
 }
 
@@ -280,7 +288,7 @@ pub(crate) fn recover_mutex_guard(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {
 /// Using the fixture home costs nothing here: a version probe never opens the
 /// package cache, so it cannot contend for the lock the fixture builds avoid.
 pub(crate) fn kani_is_installed() -> bool {
-    fixture_cargo_home().is_ok_and(|home| {
+    fixture_cargo_home(&PROCESS_ENVIRONMENT).is_ok_and(|home| {
         Command::new("cargo")
             .args(["kani", "--version"])
             .env("CARGO_HOME", home.as_str())

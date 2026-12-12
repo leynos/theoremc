@@ -4,7 +4,19 @@ use std::time::SystemTime;
 
 use camino::Utf8Path;
 use rstest::rstest;
-use test_helpers::{FixtureCrate, FixtureLock, toml_section};
+use test_helpers::{FixtureCrate, FixtureEnvironment, FixtureLock, toml_section};
+
+/// A fixture environment with nothing configured.
+///
+/// These tests only write files, so they take the repository-target fallback
+/// explicitly rather than reading the process environment.
+struct NoEnvironment;
+
+impl FixtureEnvironment for NoEnvironment {
+    fn value(&self, _name: &str) -> Option<String> {
+        None
+    }
+}
 
 const MINIMAL_CARGO_TOML: &str = concat!(
     "[package]\n",
@@ -66,6 +78,7 @@ fn write_with_advanced_mtime_marks_created_file_and_parent_newer() -> Result<(),
         MINIMAL_CARGO_TOML,
         MINIMAL_LIB_RS,
         FixtureLock::DependencyFree,
+        &NoEnvironment,
     )?;
     let write_started = SystemTime::now();
 
@@ -88,6 +101,7 @@ fn overwrite_in_place_with_advanced_mtime_marks_file_newer() -> Result<(), Strin
         MINIMAL_CARGO_TOML,
         MINIMAL_LIB_RS,
         FixtureLock::DependencyFree,
+        &NoEnvironment,
     )?;
     let theorem_path = Utf8Path::new("theorems/existing.theorem");
     fixture.write(theorem_path, "before")?;
@@ -113,6 +127,7 @@ fn overwrite_in_place_rejects_missing_files() -> Result<(), String> {
         MINIMAL_CARGO_TOML,
         "//! fixture\n",
         FixtureLock::DependencyFree,
+        &NoEnvironment,
     )?;
     fixture.create_dir(Utf8Path::new("theorems"))?;
 

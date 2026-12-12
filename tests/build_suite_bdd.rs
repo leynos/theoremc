@@ -6,8 +6,8 @@
 use camino::Utf8Path;
 use rstest_bdd_macros::{given, scenario, then};
 use test_helpers::{
-    FixtureCrate, FixtureLock, PackageName, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
-    build_support_fixture, seeded_lock,
+    FixtureCrate, FixtureLock, PROCESS_ENVIRONMENT, PackageName, SUITE_FIXTURE_LIB_RS,
+    TRIVIAL_THEOREM, build_support_fixture, seeded_lock,
 };
 
 fn generated_suite_contents(fixture: &FixtureCrate) -> Result<String, String> {
@@ -40,7 +40,11 @@ fn given_a_crate_without_a_theorems_directory() {}
 
 #[then("the crate compiles successfully with the generated suite")]
 fn then_the_crate_compiles_successfully_with_the_generated_suite() -> Result<(), String> {
-    let fixture = build_support_fixture("build_suite_fixture", SUITE_FIXTURE_LIB_RS)?;
+    let fixture = build_support_fixture(
+        "build_suite_fixture",
+        SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
+    )?;
     // No theorems directory created - testing empty suite case
     fixture.cargo_build()?;
     Ok(())
@@ -53,7 +57,11 @@ fn given_a_crate_with_one_theorem_file() {}
 #[then("the single theorem is included automatically and the crate compiles")]
 fn then_the_single_theorem_is_included_automatically_and_the_crate_compiles() -> Result<(), String>
 {
-    let fixture = build_support_fixture("build_suite_fixture", SUITE_FIXTURE_LIB_RS)?;
+    let fixture = build_support_fixture(
+        "build_suite_fixture",
+        SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
+    )?;
     fixture.write(Utf8Path::new("theorems/single.theorem"), TRIVIAL_THEOREM)?;
 
     fixture.cargo_build()?;
@@ -66,7 +74,11 @@ fn given_a_crate_with_multiple_theorem_files_created_in_non_sorted_order() {}
 
 #[then("all theorems compile in deterministic suite order")]
 fn then_all_theorems_compile_in_deterministic_suite_order() -> Result<(), String> {
-    let fixture = build_support_fixture("build_suite_fixture", SUITE_FIXTURE_LIB_RS)?;
+    let fixture = build_support_fixture(
+        "build_suite_fixture",
+        SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
+    )?;
     // Create theorems in non-sorted order (z, a, m)
     fixture.write(Utf8Path::new("theorems/z.theorem"), TRIVIAL_THEOREM)?;
     fixture.write(Utf8Path::new("theorems/a.theorem"), TRIVIAL_THEOREM)?;
@@ -97,7 +109,11 @@ fn multiple_theorem_files_compile_in_deterministic_suite_order() {}
 
 /// Builds a fixture whose only theorem is `theorems/<name>.theorem`.
 fn fixture_with_theorem(name: &str) -> Result<FixtureCrate, String> {
-    let fixture = build_support_fixture("build_suite_fixture", SUITE_FIXTURE_LIB_RS)?;
+    let fixture = build_support_fixture(
+        "build_suite_fixture",
+        SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
+    )?;
     fixture.write(
         Utf8Path::new(&format!("theorems/{name}.theorem")),
         TRIVIAL_THEOREM,

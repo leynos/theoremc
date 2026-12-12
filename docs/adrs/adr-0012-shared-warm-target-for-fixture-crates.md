@@ -184,10 +184,13 @@ every fixture build through the dedicated home completes with no message.
 - **Configuration is not inherited.** The dedicated home starts empty, so it
   does not read the caller's `~/.cargo` configuration: registry mirrors,
   `[source]` replacement, `[net]` settings, and any credentials stored there
-  are absent. On a host that needs a mirror or authenticated registry, give
-  `CARGO_HOME=$(FIXTURE_CARGO_HOME)` the same `config.toml`, or set the
-  equivalent `CARGO_NET_*` and `CARGO_REGISTRIES_*` variables for the fetch
-  step. The fixture builds themselves only need the fetched crates.
+  are absent. On a host that needs an authenticated registry, give
+  `CARGO_HOME=$(FIXTURE_CARGO_HOME)` the same `config.toml`, and use
+  `CARGO_NET_*` or `CARGO_REGISTRIES_*` only for settings those variables
+  model. Source replacement is the exception: Cargo offers no environment
+  variable for `[source.crates-io].replace-with`, so a host with a blocked
+  crates.io must copy that `config.toml` into the fixture home. The fixture
+  builds themselves only need the fetched crates.
 - **Only the nested calls are isolated.** The outer `cargo fetch`,
   `cargo test --no-run`, `cargo nextest run` and `cargo test --doc` still use
   the caller's home, so `make test` can wait on that lock at start-up. The

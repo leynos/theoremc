@@ -207,7 +207,10 @@ fn the_dependency_free_seed_names_only_the_fixture() {
         1,
         "a fixture with no dependencies resolves nothing but itself:\n{seeded}",
     );
-    assert!(seeded.contains("name = \"fx_ab_1_0001\""));
+    assert!(
+        seeded.contains("name = \"fx_ab_1_0001\""),
+        "the seeded lock must name the generated package:\n{seeded}",
+    );
 }
 
 #[test]

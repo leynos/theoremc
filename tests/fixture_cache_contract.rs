@@ -2,7 +2,7 @@
 
 use camino::Utf8Path;
 use test_helpers::{
-    FixtureCrate, FixtureLock, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
+    FixtureCrate, FixtureLock, PROCESS_ENVIRONMENT, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
     build_support_fixture_manifest,
 };
 
@@ -37,6 +37,7 @@ fn new_suite_fixture(spec: &FixtureSpec) -> Result<FixtureCrate, String> {
         &build_support_fixture_manifest(spec.package_name),
         SUITE_FIXTURE_LIB_RS,
         FixtureLock::BuildSupport,
+        &PROCESS_ENVIRONMENT,
     )?;
     fixture.write(Utf8Path::new(spec.theorem), TRIVIAL_THEOREM)?;
     Ok(fixture)
