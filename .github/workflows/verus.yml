@@ -45,7 +45,7 @@ jobs:
       # rust-prover-tools; tools/verus/VERSION and tools/verus/SHA256SUMS carry
       # the release and its archive digest.
       - name: Install Verus
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@bd052c68a4792e92c3272fb1b6ea3b594f3ab7f3
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
         with:
           tools: verus
           runner-image: ubuntu2404
