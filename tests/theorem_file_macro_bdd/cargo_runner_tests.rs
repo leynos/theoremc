@@ -4,7 +4,8 @@
 //! composition, both of which decide whether a scenario runs or skips.
 
 use std::cell::Cell;
-use std::ffi::OsStr;
+use std::env::VarError;
+use std::ffi::{OsStr, OsString};
 
 use rstest::rstest;
 
@@ -190,28 +191,59 @@ fn compose_rustflags_preserves_an_argument_containing_spaces() {
 /// variable falls back to it.
 #[rstest]
 #[case::empty_encoded_masks_legacy(
-    Some(String::new()),
-    Some("--cfg=kani".to_owned()),
+    Ok(String::new()),
+    Ok("--cfg=kani".to_owned()),
     &[]
 )]
 #[case::absent_encoded_uses_legacy(
-    None,
-    Some("--cfg=kani -Cdebuginfo=1".to_owned()),
+    Err(VarError::NotPresent),
+    Ok("--cfg=kani -Cdebuginfo=1".to_owned()),
     &["--cfg=kani", "-Cdebuginfo=1"]
 )]
 #[case::encoded_wins_when_present(
-    Some("-Zthreads=8\u{1f}-D\u{1f}warnings".to_owned()),
-    Some("--cfg=kani".to_owned()),
+    Ok("-Zthreads=8\u{1f}-D\u{1f}warnings".to_owned()),
+    Ok("--cfg=kani".to_owned()),
     &["-Zthreads=8", "-D", "warnings"]
 )]
+#[case::both_absent(Err(VarError::NotPresent), Err(VarError::NotPresent), &[])]
 fn inherited_flags_prefer_the_encoded_variable(
-    #[case] encoded: Option<String>,
-    #[case] legacy: Option<String>,
+    #[case] encoded: Result<String, VarError>,
+    #[case] legacy: Result<String, VarError>,
     #[case] expected: &[&str],
 ) {
     assert_eq!(
         inherited_rustflags_from(encoded, legacy),
-        flags(expected),
+        Ok(flags(expected)),
         "the encoded variable must be authoritative whenever it is present"
+    );
+}
+
+/// Checks that an unreadable flag variable fails and names itself.
+///
+/// A non-Unicode value is not the same as an absent one: silently dropping it
+/// would let the strict consumer build run with fewer flags than the host
+/// intended.
+#[test]
+fn an_unreadable_flag_variable_names_the_variable() {
+    let encoded = inherited_rustflags_from(
+        Err(VarError::NotUnicode(OsString::from("bad"))),
+        Ok(String::new()),
+    )
+    .expect_err("a non-Unicode encoded value must fail");
+
+    assert!(
+        encoded.contains("CARGO_ENCODED_RUSTFLAGS"),
+        "the error must name the encoded variable, got: {encoded}"
+    );
+
+    let legacy = inherited_rustflags_from(
+        Err(VarError::NotPresent),
+        Err(VarError::NotUnicode(OsString::from("bad"))),
+    )
+    .expect_err("a non-Unicode legacy value must fail");
+
+    assert!(
+        legacy.contains("RUSTFLAGS"),
+        "the error must name the legacy variable, got: {legacy}"
     );
 }

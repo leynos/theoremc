@@ -119,10 +119,9 @@ the stub-executable contract test possible.
   turn a cold build into an apparent hang.
 - `dylint.toml` exists, so the exclusion policy has a home. It declares no
   exclusions today, which the contract test holds.
-- The Netsuke lint-table alignment tracked by issue #98 remained separate work
-  at the time of this decision. This decision makes the existing
-  `[workspace.lints.*]` tables reach every member; it does not add rules to
-  them. ADR-0018 subsequently raised the tables to the Netsuke baseline.
+- The Netsuke lint-table alignment tracked by issue #98 remains separate work.
+  This decision makes the existing `[workspace.lints.*]` tables reach every
+  member; it does not add rules to them.
 
 ## Addendum (2026-11-23): private-item documentation reaches every package
 
@@ -154,6 +153,14 @@ serial 0013, and its serial is stable from this point.
 
 References to "ADR 012" or "ADR-012" in earlier discussions describe this
 decision. They are historical context only and do not name a current record.
+
+## Addendum (2026-12-11): Netsuke lint baseline
+
+ADR-0018 raised the three `[workspace.lints.*]` tables to the `leynos/netsuke`
+baseline. This record's decision is unchanged: the workspace-complete pipeline
+carries whatever the root tables declare to every member, target, and feature
+set. The alignment that was separate work when this decision was accepted is
+now recorded in ADR-0018, together with the deliberate divergences.
 
 ## Related documents
 

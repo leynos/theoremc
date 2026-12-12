@@ -745,6 +745,39 @@ suite.
   package lint policy. Note that `expect_used = "deny"` fires in integration
   tests but not in `#[cfg(test)]` modules.
 
+#### Theorem-file fixture consumers
+
+`tests/theorem_file_macro_bdd/fixture_crate.rs` builds temporary consumers for
+the generated Kani gate. `FixtureCrate::new` creates the default consumer,
+which does not register `cfg(kani)`. `FixtureCrate::new_for_consumer` takes a
+`ConsumerCfgRegistration`: `Registered` declares `check-cfg` for `cfg(kani)`
+and proves the generated `allow(unexpected_cfgs)` stays silent when the `cfg`
+is expected; `Unregistered` proves the same gate still suppresses the warning
+when it is unexpected.
+
+Consumer builds with warnings denied go through
+`cargo_runner::cargo_run_denying_warnings`, which replaces the old `cargo_run`.
+It composes the development build standard, the inherited flags, and the final
+`-D warnings` as one encoded argument list. Inherited `--cap-lints` entries are
+dropped in both their joined and separated spellings, because a cap would turn
+the denial back into a warning. The reader treats `CARGO_ENCODED_RUSTFLAGS` as
+authoritative whenever it is present, including an empty value, and falls back
+to the space-separated `RUSTFLAGS` only when it is absent; a non-Unicode value
+is an error naming the variable, so an unreadable flag set fails the scenario
+instead of weakening it.
+
+#### Lint-policy contract support
+
+`tests/lint_policy_contract_support/` holds the manifest reader and data used by
+`tests/lint_policy_contract.rs`. `baseline.rs` records the Netsuke baseline,
+the Clippy 1.89 category of every denial, and the group-membership resolvers;
+`policy.rs` parses `Cargo.toml` and `clippy.toml` and resolves effective lint
+levels; `precedence.rs` holds the named precedence cases; and
+`precedence_proptest.rs` holds the generated order-independence and
+`forbid`-preservation properties. The `toml` dev-dependency (upstream's 0.8.23)
+parses those documents, so changing the policy tables does not require editing
+a text fixture.
+
 `reference_provenance.rs` is a test-local child module of
 `reference_selection.rs`; its `pub(super)` `Provenance::assert_reported` helper
 is available only to the parent test module. It expands a fixture expected to

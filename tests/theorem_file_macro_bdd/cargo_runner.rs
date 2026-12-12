@@ -5,6 +5,7 @@
 //! invocations here so fixture builds and `cargo kani list` runs share one
 //! lock, target-directory policy, and error-reporting format.
 
+use std::env::VarError;
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -99,7 +100,8 @@ pub(crate) fn cargo_run_denying_warnings(
     subcommand: CargoSubcommand,
     _guard: &CargoGuard<'_>,
 ) -> Result<(), String> {
-    let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited_rustflags()).join("\u{1f}");
+    let inherited = inherited_rustflags()?;
+    let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
     let output = hermetic_cargo(manifest_dir, target_dir)
         .args(subcommand.args())
         .env_remove("RUSTFLAGS")
@@ -148,27 +150,40 @@ fn without_lint_caps(inherited: &[String]) -> Vec<String> {
     kept
 }
 
-/// Returns the flags inherited from the encoded and legacy variables.
+/// Resolves the inherited flags from the two environment reads.
 ///
 /// Cargo treats `CARGO_ENCODED_RUSTFLAGS` as authoritative whenever it is
 /// present, including when it is empty; only its absence falls back to the
-/// space-separated legacy variable. Treating an empty encoded value as absent
-/// would activate legacy flags Cargo had deliberately masked.
-fn inherited_rustflags_from(encoded: Option<String>, legacy: Option<String>) -> Vec<String> {
-    encoded.map_or_else(
-        || {
-            legacy
-                .map(|flags| flags.split_whitespace().map(str::to_owned).collect())
-                .unwrap_or_default()
+/// space-separated legacy variable. `NotPresent` means unset, while
+/// `NotUnicode` names the variable in an error, because silently dropping an
+/// unreadable flag set would weaken the scenario it exists to strengthen.
+fn inherited_rustflags_from(
+    encoded: Result<String, VarError>,
+    legacy: Result<String, VarError>,
+) -> Result<Vec<String>, String> {
+    match encoded {
+        Ok(flags) => Ok(split_encoded(&flags)),
+        Err(VarError::NotPresent) => match legacy {
+            Ok(flags) => Ok(flags.split_whitespace().map(str::to_owned).collect()),
+            Err(VarError::NotPresent) => Ok(Vec::new()),
+            Err(VarError::NotUnicode(_)) => Err(non_unicode("RUSTFLAGS")),
         },
-        |flags| {
-            flags
-                .split('\u{1f}')
-                .filter(|flag| !flag.is_empty())
-                .map(str::to_owned)
-                .collect()
-        },
-    )
+        Err(VarError::NotUnicode(_)) => Err(non_unicode("CARGO_ENCODED_RUSTFLAGS")),
+    }
+}
+
+/// Splits an encoded flag list on the unit separator.
+fn split_encoded(flags: &str) -> Vec<String> {
+    flags
+        .split('\u{1f}')
+        .filter(|flag| !flag.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Names an unreadable environment variable in an error.
+fn non_unicode(variable: &str) -> String {
+    format!("{variable} is not valid Unicode")
 }
 
 /// Returns the inherited compiler arguments, preserving encoded boundaries.
@@ -177,14 +192,19 @@ fn inherited_rustflags_from(encoded: Option<String>, legacy: Option<String>) -> 
 /// unit separator rather than whitespace, so an encoded value is read as
 /// distinct arguments. When neither variable is set the inherited list is empty
 /// rather than an error: most invocations run without one.
+///
+/// # Errors
+///
+/// Returns an error naming the variable when either read is not valid Unicode,
+/// so an unreadable flag set fails the scenario instead of weakening it.
 #[expect(
     clippy::disallowed_methods,
     reason = "the fixture build must inherit the host Cargo invocation's rustflags, so it composes them exactly as the Makefile recipes do"
 )]
-fn inherited_rustflags() -> Vec<String> {
+fn inherited_rustflags() -> Result<Vec<String>, String> {
     inherited_rustflags_from(
-        std::env::var("CARGO_ENCODED_RUSTFLAGS").ok(),
-        std::env::var("RUSTFLAGS").ok(),
+        std::env::var("CARGO_ENCODED_RUSTFLAGS"),
+        std::env::var("RUSTFLAGS"),
     )
 }
 

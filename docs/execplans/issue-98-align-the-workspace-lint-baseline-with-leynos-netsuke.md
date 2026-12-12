@@ -158,12 +158,15 @@ Acceptance commands: the full gate list above.
   clears `CARGO_ENCODED_RUSTFLAGS`, which Cargo would otherwise prefer. Two
   feature scenarios and their step bindings build independent consumers in both
   configurations. Unit tests cover the manifest builder in each mode.
-- 2026-11-23: Milestone 3 partly done. Divergence comments added to
-  `Cargo.toml` and `clippy.toml`; a TOML parser dev-dependency added, later
-  settled on upstream's `toml = "0.8.23"`; `tests/lint_policy_contract.rs` and
-  its baseline fixture module written; ADR-0018 written; ADR-0013's superseded
-  sentence and `docs/contents.md` updated; developers' guide and design
-  document corrected.
+- 2026-12-12: Milestone 3 complete. Divergence comments are in `Cargo.toml`
+  and `clippy.toml`; `tests/lint_policy_contract.rs` and its support modules
+  pin the baseline, the effective-level precedence and the property invariants;
+  ADR-0018 records the baseline; ADR-0013, `docs/contents.md`, the developers'
+  guide and the design document are updated. The rebase onto `17c19a6` and the
+  review-round repairs are recorded below. Two gates remain unverified: the
+  whole-suite `make test` run on this host (the hosted `build-test` job passes)
+  and the literal `cargo modules graph --acyclic` command (not applicable as
+  written; see the acyclicity section).
 - Lesson: `make check-fmt` runs `mdtablefix` over tracked Markdown, and
   `make fmt` regenerates `typos.toml`. Run both before committing documentation.
 
@@ -205,8 +208,8 @@ Acceptance commands: the full gate list above.
   `theorem_file_macro_bdd/steps.rs` (391 lines) and the root keeps the scenario
   declarations and shared theorem documents (224 lines). `cargo_runner.rs`
   (320) and `cargo_runner_tests.rs` (217) are likewise inside the limit, as are
-  the contract test (253), its precedence module (354), its policy reader (289)
-  and its baseline table (190).
+  the contract test (253), its precedence module (354), its property module
+  (162), its policy reader (289) and its baseline table (190).
 - The contract test first used `toml = "1.1"`, but the rebase onto `main` at
   `17c19a6` brought `tests/lint_manifest_contract.rs`, which parses documents
   through `toml::Value`'s `FromStr`. toml 1.x removed that document parse, so
@@ -394,3 +397,13 @@ the macro harness carry the Rustdoc comments AGENTS.md requires. The acyclicity
 section now calls the substitute checks alternative evidence and states that
 their equivalence to the approved gate is not established. The other two
 findings were already fixed by the documentation commit.
+
+A later pre-merge review raised four checks. The developers' guide now
+documents the fixture consumer API, `cargo_run_denying_warnings` and the
+lint-contract support modules. ADR-0013 keeps its original Consequences bullet
+and gains a dated addendum for ADR-0018. The PR description cites ADR-0018 and
+no longer links the companion behavioural-test work, which stays open. A
+property module covers precedence order-independence, `forbid` preservation and
+the reported levels. The inherited-flag reader is now fallible: a non-Unicode
+variable names itself and fails the scenario instead of weakening it. The
+contract suite passes 20 of 20 and the runner unit module 23 of 23.

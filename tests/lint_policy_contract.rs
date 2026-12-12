@@ -28,6 +28,9 @@ mod policy;
 #[path = "lint_policy_contract_support/precedence.rs"]
 mod precedence;
 
+#[path = "lint_policy_contract_support/precedence_proptest.rs"]
+mod precedence_proptest;
+
 use baseline::{
     BASELINE_CHECK_CFG, BASELINE_CLIPPY_DENIALS, BASELINE_DISALLOWED_METHODS,
     BASELINE_RUST_DENIALS, BASELINE_RUSTDOC_DENIALS, WORKSPACE_PACKAGES, clippy_groups,
