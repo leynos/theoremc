@@ -9,7 +9,7 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use camino::Utf8Path;
-use test_helpers::hermetic_cargo;
+use test_helpers::{hermetic_cargo, hermetic_cargo_build};
 
 #[derive(Clone, Copy)]
 pub(crate) enum CargoSubcommand {
@@ -96,11 +96,35 @@ pub(crate) fn cargo_run_output(
     subcommand: CargoSubcommand,
     _guard: &CargoGuard<'_>,
 ) -> Result<String, String> {
-    let output = hermetic_cargo(manifest_dir, target_dir)
+    let output = prepared_command(subcommand, manifest_dir, target_dir)?
         .args(subcommand.args())
         .output()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            format!(
+                "running `cargo {}` in {manifest_dir}: {error}",
+                subcommand.args().join(" "),
+            )
+        })?;
     command_result(subcommand, &output)
+}
+
+/// Builds the child command appropriate to `subcommand`.
+///
+/// A plain `cargo build` pins the build directory so build-script output lands
+/// where the fixture expects it. The Kani subcommands own their build directory
+/// and must not inherit one: an outer `CARGO_BUILD_BUILD_DIR` makes
+/// `cargo kani` fail with a bare "No such file or directory".
+fn prepared_command(
+    subcommand: CargoSubcommand,
+    manifest_dir: &Utf8Path,
+    target_dir: &Utf8Path,
+) -> Result<Command, String> {
+    match subcommand {
+        CargoSubcommand::Build => hermetic_cargo_build(manifest_dir, target_dir),
+        CargoSubcommand::KaniList | CargoSubcommand::Kani => {
+            hermetic_cargo(manifest_dir, target_dir)
+        }
+    }
 }
 
 pub(crate) fn recover_mutex_guard(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {
@@ -229,136 +253,6 @@ fn command_result(
         String::from_utf8_lossy(&output.stderr),
     ))
 }
-
 #[cfg(test)]
-mod tests {
-    //! Unit tests for the Kani probe-and-run policy.
-
-    use std::cell::Cell;
-    use std::ffi::OsStr;
-
-    use rstest::rstest;
-
-    use super::{KaniOutcome, classify_kani_run, run_kani_check};
-
-    /// The loader failure observed when Kani's toolchain cannot start.
-    const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
-
-    /// Builds a run closure that records whether it was invoked.
-    ///
-    /// Every failed-probe path must decide without starting a run, so the
-    /// tests assert the flag is still `false` afterwards. Recording the
-    /// invocation is stronger than relying on the outcome alone: a mutant that
-    /// called the closure and discarded its result would leave the outcome
-    /// correct but the flag set, and the assertion would fail.
-    fn recording_run(invoked: &Cell<bool>) -> impl FnOnce() -> Result<String, String> + '_ {
-        move || {
-            invoked.set(true);
-            Err("the Kani run must not start when the availability probe fails".to_owned())
-        }
-    }
-
-    /// Only the exact value `1` requires Kani.
-    ///
-    /// This drives the whole gate the scenarios use, so it fails if the
-    /// composition bypasses [`kani_required_from`] or replaces it with an
-    /// `is_some()` rule. Every case uses a failed availability probe, so the
-    /// run closure must never execute.
-    #[rstest]
-    #[case::unset(None, false)]
-    #[case::one(Some("1"), true)]
-    #[case::zero(Some("0"), false)]
-    #[case::empty(Some(""), false)]
-    #[case::true_word(Some("true"), false)]
-    #[case::leading_zero(Some("01"), false)]
-    fn only_the_exact_value_one_makes_the_failed_probe_fatal(
-        #[case] value: Option<&str>,
-        #[case] expected_failure: bool,
-    ) {
-        let os_value = value.map(OsStr::new);
-        let invoked = Cell::new(false);
-
-        let outcome = run_kani_check("listing", false, os_value, recording_run(&invoked));
-
-        assert!(
-            !invoked.get(),
-            "a failed probe must not start the Kani run (THEOREMC_REQUIRE_KANI={value:?})"
-        );
-        if expected_failure {
-            let error = outcome.expect_err("THEOREMC_REQUIRE_KANI=1 must fail a failed probe");
-            assert!(
-                error.contains("THEOREMC_REQUIRE_KANI=1"),
-                "the failure should name the requirement, got: {error}"
-            );
-        } else {
-            assert_eq!(
-                outcome,
-                Ok(KaniOutcome::Skipped(
-                    "the cargo kani --version probe failed".to_owned()
-                )),
-                "THEOREMC_REQUIRE_KANI={value:?} should leave Kani optional"
-            );
-        }
-    }
-
-    #[test]
-    fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
-        let invoked = Cell::new(false);
-
-        let outcome = classify_kani_run("listing", false, false, recording_run(&invoked))
-            .expect("an unavailable optional tool should skip rather than fail");
-
-        assert!(!invoked.get(), "a failed probe must not start the Kani run");
-        assert_eq!(
-            outcome,
-            KaniOutcome::Skipped("the cargo kani --version probe failed".to_owned()),
-            "a failed probe should report why the check was skipped"
-        );
-    }
-
-    #[test]
-    fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
-        let invoked = Cell::new(false);
-
-        let error = classify_kani_run("listing", false, true, recording_run(&invoked))
-            .expect_err("a required Kani must not skip when the probe fails");
-
-        assert!(!invoked.get(), "a failed probe must not start the Kani run");
-        assert!(
-            error.contains("THEOREMC_REQUIRE_KANI=1") && error.contains("listing"),
-            "the failure should name the requirement and the check, got: {error}"
-        );
-    }
-
-    #[test]
-    fn a_successful_probe_reports_the_run_output() {
-        let outcome = classify_kani_run("listing", true, false, || Ok("harnesses".to_owned()))
-            .expect("a successful run should report its output");
-
-        assert_eq!(outcome, KaniOutcome::Ran("harnesses".to_owned()));
-    }
-
-    /// Every failure after a successful probe is reported, whatever it says.
-    ///
-    /// The loader error is the case that previously passed as a skip, so it
-    /// must fail even when Kani is optional. The plain listing failure and the
-    /// fixture build failure sit on the same post-probe path and must reach
-    /// the caller too.
-    #[rstest]
-    #[case::loader_error("listing", LOADER_ERROR)]
-    #[case::listing_failure("listing", "cargo kani list failed with status exit status: 1")]
-    #[case::run_failure("verification", "cargo kani failed with status exit status: 1")]
-    #[case::fixture_build_failure("listing", "could not compile fixture crate")]
-    fn a_failure_after_a_successful_probe_fails_the_check(
-        #[case] check: &str,
-        #[case] error: &str,
-    ) {
-        let failure = classify_kani_run(check, true, false, || Err(error.to_owned()))
-            .expect_err("a failure after a successful probe must fail the check");
-
-        assert_eq!(
-            failure, error,
-            "the {check} error should propagate unchanged"
-        );
-    }
-}
+#[path = "cargo_runner_tests.rs"]
+mod tests;
