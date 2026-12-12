@@ -52,6 +52,15 @@ the existing discovery and suite-writing implementation. It does not make broad
 build-support extraction a project policy or reopen any other ADR-0011
 sequencing decision.
 
+## Addendum (2026-12-11): build-script environment seam
+
+The boundary now passes a context instead of reading the process inside
+`prepare_build_script`: the root build script calls
+`prepare_build_script(&context)`, and `BuildScriptContext::from_cargo_env` is
+the single annotated environment read. See
+[ADR-0018](adr-0018-environment-seam-boundaries.md). The decision above is
+unchanged; this note only records the seam shape.
+
 ## Consequences
 
 - The root build script, support crate, and fixture crates compile through the

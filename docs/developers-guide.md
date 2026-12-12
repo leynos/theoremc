@@ -336,7 +336,20 @@ The support crate exposes this API across a Cargo crate boundary to the root
 build script and fixture crates:
 
 ```rust
-pub fn prepare_build_script() -> Result<BuildScriptOutput, BuildScriptError>;
+pub fn prepare_build_script(
+    context: &BuildScriptContext,
+) -> Result<BuildScriptOutput, BuildScriptError>;
+
+pub struct BuildScriptContext {
+    // fields are private
+}
+
+impl BuildScriptContext {
+    pub const fn new(manifest_dir: Utf8PathBuf, out_dir: Utf8PathBuf) -> Self;
+    pub fn manifest_dir(&self) -> &Utf8Path;
+    pub fn out_dir(&self) -> &Utf8Path;
+    pub fn from_cargo_env() -> Result<Self, BuildScriptError>;
+}
 
 pub fn discover_theorem_inputs(
     manifest_dir: &Utf8Path,
@@ -347,6 +360,11 @@ pub fn write_theorem_suite(
     discovery: &BuildDiscovery,
 ) -> Result<(), BuildSuiteError>;
 ```
+
+`from_cargo_env` is the only environment read in the support crate: it captures
+`CARGO_MANIFEST_DIR` and `OUT_DIR` once, and every later step takes the
+resulting `BuildScriptContext`. A test builds a context directly with `new`, or
+through `from_lookup` with a stub reader.
 
 These items are `pub` in `theoremc-build-support` because callers are in
 separate crates. `BuildScriptOutput` also exposes `has_theorems()` and
@@ -777,11 +795,12 @@ suite.
   `theoremc-fixture-builds` inside `$CARGO_TARGET_DIR` (or the repository's
   `target`), so third-party dependencies compile once per run instead of once
   per fixture. The choice is
-  `fixture_target_dir(ambient_target_base().as_deref())` in
+  `ensure_fixture_target_dir(ambient_target_base().as_deref())` in
   `tests/common/fixture_isolation.rs`: `ambient_target_base` is the one
-  annotated read of `CARGO_TARGET_DIR`, and `fixture_target_dir` is a pure
-  selector that appends the directory name, creates it, and canonicalizes it. A
-  test exercises the selector from an explicit base rather than by exporting
+  annotated read of `CARGO_TARGET_DIR`. The selector is split by effect:
+  `fixture_target_path` is the pure query that appends the directory name, and
+  `ensure_fixture_target_dir` is the command that creates and canonicalizes it.
+  A test exercises either half from an explicit base rather than by exporting
   the variable. Each fixture's package gets a short unique name (`fx_` and a
   run-and-sequence suffix; short because Kani derives a file name from the
   crate name), which keeps its build artefacts apart in that directory;
