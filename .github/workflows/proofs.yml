@@ -54,7 +54,7 @@ jobs:
       # The shared action installs Kani through the pinned rust-prover-tools,
       # which owns the archive digests. tools/kani/VERSION names the release.
       - name: Install Kani
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@46fdc6895e463f3b4eb6f015cdb983ba4b4e705f
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@fe57299d77b1d02ebc0f7fff1bed76919c1b9a9f
         with:
           tools: kani
           runner-image: ubuntu2404
