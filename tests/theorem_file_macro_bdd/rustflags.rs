@@ -144,60 +144,20 @@ fn injecting_crate_attribute(inherited: &[String], index: usize) -> Option<Crate
 
 /// Reports whether `attribute` sets a lint level.
 ///
-/// The text is comments-stripped and split into identifier words, so a level
-/// inside a comment or behind punctuation is still found: rustc tokenizes the
-/// attribute, so `// note\n#[allow(...)]` and `/*c*/allow(...)` suppress the
-/// lint exactly as `allow(...)` does. An attribute naming no level word, such
-/// as `feature(foo)`, passes. The scan is deliberately generous — an
-/// identifier such as `allow_list` inside an attribute would also be rejected —
-/// because over-rejecting a rare attribute is safer than letting a suppression
-/// through.
+/// The original text is split into identifier words and every one is checked,
+/// which is deliberately conservative: a level behind punctuation, inside a
+/// comment, or nested in `cfg_attr(..., allow(...))` is still found, because
+/// rustc tokenizes those forms into the same suppression. Comment stripping is
+/// avoided on purpose — it would also strip a `//` inside a string literal and
+/// hide an `allow` that follows it — so the trade-off is that an identifier
+/// such as `allow_list` is rejected too. Over-rejecting a rare attribute is
+/// safer than letting a suppression through. An attribute naming no level word,
+/// such as `feature(foo)`, passes.
 fn attribute_mentions_a_lint_level(attribute: CrateAttribute<'_>) -> bool {
-    without_comments(attribute.0)
+    attribute
+        .0
         .split(|character: char| !(character.is_alphanumeric() || character == '_'))
         .any(|word| matches!(word, "allow" | "warn" | "expect" | "deny" | "forbid"))
-}
-
-/// Returns `text` with its line and block comments removed.
-///
-/// Only the two comment forms matter here: the attribute is a short command-line
-/// value, and an unterminated comment simply consumes the rest, which then names
-/// no level word.
-fn without_comments(text: &str) -> String {
-    let mut stripped = String::with_capacity(text.len());
-    let mut characters = text.chars().peekable();
-    while let Some(character) = characters.next() {
-        if character != '/' {
-            stripped.push(character);
-            continue;
-        }
-        match characters.peek() {
-            Some('/') => {
-                characters.by_ref().any(|next| next == '\n');
-            }
-            Some('*') => {
-                characters.next();
-                skip_block_comment(&mut characters);
-            }
-            _ => stripped.push(character),
-        }
-    }
-    stripped
-}
-
-/// Consumes the rest of a `/* ... */` comment from `characters`.
-///
-/// The opening `/*` has already been read. An unterminated comment consumes
-/// the rest of the text, so the result names no lint level and the attribute
-/// is rejected rather than treated as harmless.
-fn skip_block_comment(characters: &mut std::iter::Peekable<std::str::Chars<'_>>) {
-    let mut previous = '\0';
-    for next in characters.by_ref() {
-        if previous == '*' && next == '/' {
-            return;
-        }
-        previous = next;
-    }
 }
 
 /// Resolves the inherited flags from the two environment reads.
