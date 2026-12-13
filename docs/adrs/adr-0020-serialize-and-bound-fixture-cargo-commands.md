@@ -136,26 +136,28 @@ ordinary exit path is unchanged. Each generated manifest carries an empty
 `[workspace]` table: a fixture created inside the repository tree would
 otherwise be treated as a candidate member of the repository workspace.
 
-### Reuse
+### Reuse and build inputs
 
-Every generated manifest names the checkout's `crates/theoremc-build-support`
-by path instead of copying that crate into the fixture. A copy gave each
-fixture a different package identity, so the shared target recompiled it for
-every fixture; a stable checkout path gives it one identity, so it compiles
-once.
+This record originally had each fixture name the checkout's build-support crate
+by path instead of copying it.
+[ADR-0019](adr-0019-fetch-once-then-build-fixtures-frozen.md) landed after it
+and keeps the copy, instead giving each fixture a *committed template lock* and
+a dedicated Cargo home, and running every build `--frozen`. The two decisions
+are compatible on the point that matters here: the shared warm target still
+compiles third-party dependencies once, and the fixtures' own `fx_*` packages
+still keep their artefacts apart by unique name. Where this record and ADR-0019
+disagree on how a fixture obtains its dependencies, ADR-0019 is the later
+decision and governs: fixtures copy build-support, seed a template lock, and
+pass `--frozen` (which implies `--locked --offline`). What this record adds on
+top is that those frozen builds run **one at a time across processes** under
+the cross-process lock and a deadline, which is what ADR-0019's in-process
+mutex could not provide.
 
 The suites keep a real `cargo build`. `cargo check` runs build scripts and
 would produce the generated suite, and it would report the compile diagnostics
 the suite asserts, but the Kani scenarios need the artefacts a build produces,
 and one command keeps the suite honest. The warm shared target, not a weaker
 command, is what removes the cost that motivated the question.
-
-Fixtures do not pass `--locked`. The fixture's manifest differs from the
-workspace's — it has a different package and a different build-dependency path
-— so the copied `Cargo.lock` is a seed, not a contract; `--locked` would fail
-on the first fixture that resolves anything differently.
-`CARGO_NET_OFFLINE=true` already prevents index access, which is what the
-package-cache contention came from.
 
 ### What reuse is demonstrated, and what is configuration
 
@@ -280,8 +282,12 @@ one command keeps the suite's meaning uniform.
 
 ### `--locked` fixtures
 
-Rejected: the fixture manifest is not the workspace manifest, so the copied
-lock cannot describe it.
+Superseded by ADR-0019. This record rejected `--locked` because the fixture
+manifest differs from the workspace's, so a copied workspace lock could not
+describe it. ADR-0019 resolves that by giving each fixture its own committed
+template lock and running `--frozen`, which implies `--locked`. The lock is now
+a template per dependency graph rather than a copy of the workspace lock, so
+`--frozen` is correct.
 
 ## Amendments
 

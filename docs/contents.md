@@ -137,6 +137,10 @@
   - Decision record for treating the `leynos/netsuke` tables as a minimum,
     recording each divergence, and scoping the generated Kani gate to an
     `allow`.
+- [Architectural decision record (ADR) 0019: fetch once, then build fixtures
+  frozen](adrs/adr-0019-fetch-once-then-build-fixtures-frozen.md)
+  - Decision record for the dedicated fixture Cargo home, the committed
+    template locks and `--frozen` fixture builds, amending ADR 0012.
 - [Architectural decision record (ADR) 0020: serialize and bound fixture cargo
   commands](adrs/adr-0020-serialize-and-bound-fixture-cargo-commands.md)
   - Decision record for the cross-process fixture lock, the fixture command

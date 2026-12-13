@@ -504,7 +504,20 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       re-applies #197's cross-process `flock` entry point, the Linux `sh`
       supervisor, the `FixtureBudget`, and the fixture sources under the shared
       target on top of it, so the frozen builds still run one at a time across
-      processes. This is in progress.
+      processes.
+- [x] (2026-12-13T18:40Z) The merge is resolved semantically. #284's
+      `CargoInvocation` (with the fixture Cargo home), `--frozen` builds, seeded
+      template locks and injected `mockable::Env` are kept; #197's
+      `CargoGuard`/`FIXTURE_CARGO_LOCK` mutex is replaced by the cross-process
+      `run_fixture_command` (lock plus deadline) in `cargo_runner::run_bounded`,
+      the bounded Kani probe replaces the boolean `kani_is_installed`, and the
+      fixture build in `fixture_build.rs` routes through the same runner. The
+      `FixtureLock` name collided — #284's lock-template enum versus #197's lock
+      guard — so the enum is renamed `FixtureLockTemplate` and the guard keeps
+      `FixtureLock`. Superseded split Kani files were removed because #284's
+      unified `steps.rs` owns Kani now. ADR-0012's duplicate amendment heading
+      was merged, and ADR-0020's reuse and `--locked` sections were reconciled
+      with ADR-0019. The workspace type-checks with `-D warnings`.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries

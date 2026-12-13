@@ -7,9 +7,9 @@
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
+use super::super::fixture_build::build_log_outcome;
 use super::super::fixture_command::FixtureOutcome;
 use super::super::suite_layout::{package_directories, read_suite};
-use super::build_log_outcome;
 use crate::CommandOutput;
 
 /// A shared `target/debug/build` holding two builds of `fx_ab`, one of the

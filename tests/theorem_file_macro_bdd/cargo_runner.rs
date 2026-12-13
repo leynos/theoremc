@@ -2,19 +2,21 @@
 //!
 //! This module is the process boundary for `theorem_file_macro_bdd.rs`.
 //! `fixture_crate.rs` builds temporary crates, then delegates all Cargo
-//! invocations here so fixture builds and `cargo kani` runs share one lock, one
-//! deadline and one error-reporting format.
+//! invocations here so fixture builds and `cargo kani list` runs share one
+//! lock, one deadline and one error-reporting format.
 //!
-//! The lock is a lock *file*, not a mutex: `cargo nextest` runs every test in its
-//! own process, so an in-process mutex would serialize nothing and every fixture
-//! build would start at once. See `test_helpers::FixtureLock`.
+//! The lock is a lock *file*, not a mutex: `cargo nextest` runs every test in
+//! its own process, so an in-process mutex would serialize nothing and every
+//! fixture build would start at once. See `test_helpers::FixtureLock`. Each
+//! command also runs under a deadline, so a stall fails its own test with the
+//! command and its output rather than waiting for nextest to kill the run.
 
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use camino::Utf8Path;
 use test_helpers::{
-    CommandFailure, FixtureBudget, FixtureOutcome, hermetic_cargo, run_fixture_command,
+    CommandFailure, Env, FixtureBudget, FixtureOutcome, hermetic_cargo, run_fixture_command,
     run_fixture_command_within, run_within_deadline,
 };
 
@@ -22,20 +24,22 @@ use test_helpers::{
 ///
 /// Kani compiles the whole fixture graph with its own compiler into its own
 /// target directory, so its first run is a second cold build and is much slower
-/// than a fixture `cargo build`. Giving it the ordinary fixture deadline would
-/// fail a legitimate verification run on a slow or busy host. It is clamped to
-/// what remains of the test's fixture budget, so a build that ran first cannot
-/// push the Kani command past nextest's per-test allowance.
+/// than a fixture `cargo build`. It is clamped to what remains of the test's
+/// fixture budget, so a build that ran first cannot push the Kani command past
+/// nextest's per-test allowance.
 const KANI_COMMAND_DEADLINE: Duration = Duration::from_secs(1_080);
 
 /// How long the Kani probe may take before it is reported as a failure.
 ///
-/// `cargo kani --version` starts a toolchain lookup, not a build, so a probe that
-/// outlives a minute is a broken environment rather than a slow one. Bounding it
-/// separately keeps a hung probe from spending the whole fixture deadline. It
-/// also starts the test's fixture budget, so the later build is charged for the
-/// probe's time.
+/// `cargo kani --version` starts a toolchain lookup, not a build, so a probe
+/// that outlives a minute is a broken environment rather than a slow one.
+/// Bounding it separately keeps a hung probe from spending a whole build
+/// deadline, and a timeout is a failure rather than a skip.
 const KANI_PROBE_DEADLINE: Duration = Duration::from_secs(60);
+
+use super::rustflags::{
+    STANDARD_RUSTFLAGS, compose_rustflags, inherited_rustflags, reject_unfilterable_flags,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum CargoSubcommand {
@@ -48,7 +52,7 @@ pub(crate) enum CargoSubcommand {
 impl CargoSubcommand {
     const fn args(self) -> &'static [&'static str] {
         match self {
-            Self::Build => &["build", "--color", "never"],
+            Self::Build => &["build", "--color", "never", "--frozen"],
             Self::KaniList => &["kani", "list"],
             Self::Kani => &["kani"],
         }
@@ -63,106 +67,35 @@ impl CargoSubcommand {
     }
 }
 
-/// Why a fixture Cargo command did not complete successfully.
+/// Where one fixture Cargo invocation runs and against which home.
 ///
-/// The variants exist because the Kani scenarios skip when the *environment* is
-/// unusable but must fail when the command overran: a partial log that happens
-/// to contain a library-loader message must not turn a timeout into a skip.
-#[derive(Debug)]
-pub(crate) enum CargoRunFailure {
-    /// The command was never run, or the fixture lock could not be taken.
-    NotRun(String),
-    /// The command completed with a non-zero exit status.
-    Failed(String),
-    /// The command overran its deadline.
-    TimedOut(String),
+/// The three directories always travel together — a fixture's manifest
+/// directory, the shared target, and the fixture Cargo home — so grouping them
+/// keeps every call site stating the same three values in one place. The home
+/// is supplied by the caller rather than read here, so a test can drive an
+/// invocation against its own environment.
+pub(crate) struct CargoInvocation<'a> {
+    /// The fixture's own directory, where Cargo finds its manifest.
+    pub(crate) manifest_dir: &'a Utf8Path,
+    /// The warm target directory every fixture shares.
+    pub(crate) target_dir: &'a Utf8Path,
+    /// The resolved fixture Cargo home, whose package cache the run takes.
+    pub(crate) cargo_home: &'a Utf8Path,
+    /// The Cargo subcommand and its fixed arguments.
+    pub(crate) subcommand: CargoSubcommand,
 }
 
-impl std::fmt::Display for CargoRunFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotRun(reason) | Self::Failed(reason) | Self::TimedOut(reason) => {
-                formatter.write_str(reason)
-            }
-        }
-    }
-}
-
-pub(crate) fn cargo_run_output(
-    manifest_dir: &Utf8Path,
-    target_dir: &Utf8Path,
-    subcommand: CargoSubcommand,
-    budget: &FixtureBudget,
-) -> Result<String, CargoRunFailure> {
-    let mut command = hermetic_cargo(manifest_dir, target_dir);
-    command.args(subcommand.args());
-    run_locked_command(command, subcommand, budget)
-}
-
-/// The deadline a Kani command is given, given the test's remaining budget.
+/// Runs a Cargo subcommand in the fixture crate directory.
 ///
-/// Pure so a test can prove it never exceeds either bound: the Kani command
-/// compiles the whole graph, so it gets more than a plain build, but it must
-/// still fit inside the test's per-test allowance.
-fn kani_deadline(remaining: Duration) -> Duration {
-    KANI_COMMAND_DEADLINE.min(remaining)
-}
-
-/// Runs `command` under the fixture lock and maps the outcome to a failure.
-///
-/// Every fixture Cargo command — plain build, Kani, and the warnings-denied
-/// build — shares this boundary, so each holds the lock for its whole lifetime
-/// and is bounded by the deadline.
-fn run_locked_command(
-    command: Command,
-    subcommand: CargoSubcommand,
-    budget: &FixtureBudget,
-) -> Result<String, CargoRunFailure> {
-    let outcome = match subcommand {
-        CargoSubcommand::Build => run_fixture_command(command, budget)
-            .map_err(|reason| CargoRunFailure::NotRun(reason.to_string()))?,
-        CargoSubcommand::KaniList | CargoSubcommand::Kani => {
-            let deadline = kani_deadline(budget.remaining(Instant::now()));
-            run_fixture_command_within(command, deadline)
-                .map_err(|error| CargoRunFailure::NotRun(error.to_string()))?
-        }
-    };
-    outcome_to_result(outcome, subcommand)
-}
-
-/// Maps a fixture outcome onto a Cargo run result.
-///
-/// Pure, so a test can prove an overrun is a `TimedOut` failure and never a
-/// `Failed` one: the Kani scenarios skip only for an unusable environment, and a
-/// timeout must not be read as that.
-fn outcome_to_result(
-    outcome: FixtureOutcome,
-    subcommand: CargoSubcommand,
-) -> Result<String, CargoRunFailure> {
-    match outcome {
-        FixtureOutcome::Completed(output) if output.is_success() => Ok(output.combined()),
-        FixtureOutcome::Completed(output) => Err(CargoRunFailure::Failed(format!(
-            "cargo {} failed with status {}\nstdout:\n{}\nstderr:\n{}",
-            subcommand.label(),
-            output.status,
-            output.stdout,
-            output.stderr,
-        ))),
-        FixtureOutcome::TimedOut {
-            deadline,
-            elapsed,
-            output,
-        } => Err(CargoRunFailure::TimedOut(format!(
-            concat!(
-                "cargo {} did not finish within {deadline:?} ",
-                "(ran for {elapsed:?}); it printed:\n{output}",
-            ),
-            subcommand.label(),
-            deadline = deadline,
-            elapsed = elapsed,
-            output = output,
-        ))),
-    }
+/// `CARGO_TARGET_DIR` is set to the target directory every fixture shares, so
+/// third-party dependencies compile once per run; fixtures keep their own
+/// artefacts apart through unique package names. `CARGO_HOME` is the dedicated
+/// fixture home, so a build never waits on the caller's package-cache lock. The
+/// run holds the cross-process fixture lock for its whole lifetime and is
+/// bounded by the shared fixture deadline, so two fixtures cannot build at once
+/// on the shared target and a stall fails its own test.
+pub(crate) fn cargo_run_output(invocation: &CargoInvocation<'_>) -> Result<String, String> {
+    run_bounded(run_cargo(invocation), invocation.subcommand)
 }
 
 /// Runs a Cargo subcommand in the fixture crate with warnings denied.
@@ -174,22 +107,37 @@ fn outcome_to_result(
 /// set that this helper cannot read safely would silently weaken the very
 /// check the scenario exists to perform.
 pub(crate) fn cargo_run_denying_warnings(
-    manifest_dir: &Utf8Path,
-    target_dir: &Utf8Path,
-    subcommand: CargoSubcommand,
-    budget: &FixtureBudget,
-) -> Result<(), CargoRunFailure> {
-    let inherited = super::rustflags::inherited_rustflags().map_err(CargoRunFailure::NotRun)?;
-    super::rustflags::reject_unfilterable_flags(&inherited).map_err(CargoRunFailure::NotRun)?;
-    let encoded =
-        super::rustflags::compose_rustflags(super::rustflags::STANDARD_RUSTFLAGS, &inherited)
-            .join("\u{1f}");
-    let mut command = hermetic_cargo(manifest_dir, target_dir);
+    invocation: &CargoInvocation<'_>,
+    environment: &impl Env,
+) -> Result<(), String> {
+    let inherited = inherited_rustflags(environment)?;
+    reject_unfilterable_flags(&inherited)?;
+    let composed = compose_rustflags(STANDARD_RUSTFLAGS, &inherited);
+    // Filtering can create a suppression the raw list did not show — a bare
+    // `-Z` followed by `crate-attr=...` is harmless until an `-A` between them
+    // is dropped — so the composed list carries the same rejection.
+    reject_unfilterable_flags(&composed)?;
+    let encoded = composed.join("\u{1f}");
+    let mut command = run_cargo(invocation);
     command
-        .args(subcommand.args())
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", encoded);
-    run_locked_command(command, subcommand, budget).map(|_| ())
+    run_bounded(command, invocation.subcommand).map(|_| ())
+}
+
+/// Builds the child command shared by every fixture invocation.
+///
+/// The directories and the subcommand come from `invocation`, so a caller that
+/// states them once cannot pass the manifest directory to one place and a
+/// different home to another.
+fn run_cargo(invocation: &CargoInvocation<'_>) -> Command {
+    let mut command = hermetic_cargo(
+        invocation.manifest_dir,
+        invocation.target_dir,
+        invocation.cargo_home,
+    );
+    command.args(invocation.subcommand.args());
+    command
 }
 
 /// Whether a usable `cargo kani` is available, and why not when it is not.
@@ -203,39 +151,38 @@ pub(crate) enum KaniAvailability {
     TimedOut(Duration),
 }
 
-/// Probes for a usable `cargo kani`.
+/// Probes for a usable `cargo kani` against the fixture Cargo home.
+///
+/// The probe uses the fixture home, the same one the fixture's own `cargo kani`
+/// run uses, so both find an external subcommand by one rule: Cargo searches
+/// `$CARGO_HOME/bin` before `PATH`, so a probe inheriting the caller's home
+/// could succeed where the fixture run then fails.
 ///
 /// The probe runs under its own short deadline but **not** under the fixture
 /// lock: `cargo kani --version` only queries the toolchain, and taking the lock
-/// would let an unrelated fixture build's 540-second hold be reported as Kani
+/// would let an unrelated fixture build's multi-minute hold be reported as Kani
 /// being unavailable. A timeout is distinguished from unavailability: the first
-/// is a failure of the environment this run must report, the second is a reason
-/// to skip.
-pub(crate) fn kani_is_available(budget: &FixtureBudget) -> Result<KaniAvailability, String> {
-    probe_kani("cargo", budget)
-}
-
-/// Probes `program kani --version`, using the production deadline.
+/// is a failure of the environment this run must report, the second a reason to
+/// skip.
 ///
-/// Asking for the remaining budget here starts the test's clock, so the probe's
-/// own time is charged to the test rather than being free.
-fn probe_kani(
-    program: impl AsRef<std::ffi::OsStr>,
+/// # Errors
+///
+/// Returns an error when the probe cannot be started at all, which is a broken
+/// environment rather than a missing tool.
+pub(crate) fn kani_is_available(
+    cargo_home: &Utf8Path,
     budget: &FixtureBudget,
 ) -> Result<KaniAvailability, String> {
-    probe_kani_within(
-        program,
-        KANI_PROBE_DEADLINE.min(budget.remaining(Instant::now())),
-    )
+    let deadline = KANI_PROBE_DEADLINE.min(budget.remaining(Instant::now()));
+    let mut command = Command::new("cargo");
+    command
+        .args(["kani", "--version"])
+        .env("CARGO_HOME", cargo_home.as_str());
+    probe_kani_within(command, deadline)
 }
 
-/// Probes `program kani --version` with an explicit deadline.
-fn probe_kani_within(
-    program: impl AsRef<std::ffi::OsStr>,
-    deadline: Duration,
-) -> Result<KaniAvailability, String> {
-    let mut command = Command::new(program);
-    command.args(["kani", "--version"]);
+/// Probes `command kani --version` with an explicit deadline.
+fn probe_kani_within(command: Command, deadline: Duration) -> Result<KaniAvailability, String> {
     match run_within_deadline(command, deadline) {
         Ok(output) if output.is_success() => Ok(KaniAvailability::Available),
         Ok(output) => {
@@ -281,11 +228,9 @@ pub(crate) enum KaniOutcome {
 /// Classifies one availability probe and the Kani run that follows it.
 ///
 /// The probe and the run have different meanings, and so do their failures. A
-/// failed availability probe — a missing `cargo-kani`, a launch failure, or any
+/// failed availability probe — a missing `cargo-kani`, a launch failure, or a
 /// non-zero `--version` exit — means Kani is unavailable: a skip when the suite
-/// runs without `require_kani`, and a failure when it is required. The probe
-/// carries its own reason, so the skip and the refusal both name the observed
-/// failure rather than a generic message.
+/// runs without `require_kani`, and a failure when it is required.
 ///
 /// Everything after a successful probe is a failure, whatever the error says.
 /// A toolchain that answers `cargo kani --version` is installed, so a run that
@@ -345,10 +290,60 @@ where
     classify_kani_run(check, probe, kani_required_from(require_kani), run)
 }
 
+/// Runs `command` under the fixture lock and deadline, mapping the outcome.
+///
+/// The lock is taken before the command starts and held for its whole lifetime,
+/// so the shared target and Cargo home are guarded end to end; the deadline
+/// fails a stall with the command and whatever it printed. Every fixture Cargo
+/// command goes through here, so no call site can bypass either.
+fn run_bounded(command: Command, subcommand: CargoSubcommand) -> Result<String, String> {
+    let budget = FixtureBudget::start(Instant::now());
+    let outcome = match subcommand {
+        CargoSubcommand::Build => run_fixture_command(command, &budget),
+        CargoSubcommand::KaniList | CargoSubcommand::Kani => {
+            let deadline = KANI_COMMAND_DEADLINE.min(budget.remaining(Instant::now()));
+            run_fixture_command_within(command, deadline)
+        }
+    }
+    .map_err(|error| error.to_string())?;
+    outcome_to_result(outcome, subcommand)
+}
+
+/// Maps a bounded fixture outcome onto a Cargo run result.
+///
+/// Pure, so a test can prove a timeout is reported as one, not as a completed
+/// failure. A killed command's partial output could contain the very diagnostic
+/// a caller asserts, so its identity must be explicit rather than implied.
+fn outcome_to_result(
+    outcome: FixtureOutcome,
+    subcommand: CargoSubcommand,
+) -> Result<String, String> {
+    match outcome {
+        FixtureOutcome::Completed(output) if output.is_success() => Ok(output.combined()),
+        FixtureOutcome::Completed(output) => Err(format!(
+            "cargo {} failed with status {}\nstdout:\n{}\nstderr:\n{}",
+            subcommand.label(),
+            output.status,
+            output.stdout,
+            output.stderr,
+        )),
+        FixtureOutcome::TimedOut {
+            deadline,
+            elapsed,
+            output,
+        } => Err(format!(
+            concat!(
+                "cargo {} did not finish within {deadline:?} ",
+                "(ran for {elapsed:?}); it printed:\n{output}",
+            ),
+            subcommand.label(),
+            deadline = deadline,
+            elapsed = elapsed,
+            output = output,
+        )),
+    }
+}
+
 #[cfg(test)]
 #[path = "cargo_runner_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "kani_policy_tests.rs"]
-mod kani_policy_tests;

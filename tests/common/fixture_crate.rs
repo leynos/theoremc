@@ -1,22 +1,41 @@
 //! Capability-scoped build-fixture helpers for integration tests.
 
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use filetime::FileTime;
 
-use super::BuildLog;
-use super::fixture_command::{FixtureBudget, FixtureOutcome, run_fixture_command};
 use super::fixture_inspection::{find_suite_in_build_root, path_is_present};
 use super::fixture_isolation::{
-    WORKSPACE_LOCK, ensure_shared_target_dir, ensure_shared_target_sources_dir,
-    first_unused_suffix, suffix_is_taken, unique_suffix, with_unique_package_name,
+    Env, FixtureLockTemplate, ensure_shared_target_dir, ensure_shared_target_sources_dir,
+    first_unused_suffix, fixture_cargo_home, seeded_lock, suffix_is_taken, unique_suffix,
+    with_unique_package_name,
 };
-use super::hermetic_cargo::hermetic_cargo;
+use super::lock_file::PackageName;
 
 /// Source for the repository build script copied into fixture crates.
 pub const BUILD_SCRIPT_SOURCE: &str = include_str!("../../build.rs");
+
+/// Manifest for the internal build-support crate copied into fixture crates.
+pub const BUILD_SUPPORT_CARGO_TOML: &str =
+    include_str!("../../crates/theoremc-build-support/Cargo.toml");
+
+/// Root source for the internal build-support crate copied into fixture crates.
+pub const BUILD_SUPPORT_LIB_SOURCE: &str =
+    include_str!("../../crates/theoremc-build-support/src/lib.rs");
+
+/// Build-script source for the internal build-support crate copied into fixtures.
+pub const BUILD_SUPPORT_BUILD_SCRIPT_SOURCE: &str =
+    include_str!("../../crates/theoremc-build-support/src/build_script.rs");
+
+/// Discovery source for the internal build-support crate copied into fixtures.
+pub const BUILD_DISCOVERY_SOURCE: &str =
+    include_str!("../../crates/theoremc-build-support/src/discovery.rs");
+
+/// Suite source for the internal build-support crate copied into fixtures.
+pub const BUILD_SUITE_SOURCE: &str =
+    include_str!("../../crates/theoremc-build-support/src/suite.rs");
 
 /// Minimal valid theorem document used by build-script fixture crates.
 pub const TRIVIAL_THEOREM: &str = concat!(
@@ -42,6 +61,8 @@ pub struct FixtureCrate {
     manifest_dir: Utf8PathBuf,
     /// Shared target directory used by all fixture builds.
     target_dir: Utf8PathBuf,
+    /// Cargo home every fixture build resolves from.
+    cargo_home: Utf8PathBuf,
     /// Package name used in generated manifests and lookups.
     package_name: String,
     /// Capability-scoped handle to the fixture's manifest directory.
@@ -52,23 +73,40 @@ impl FixtureCrate {
     /// Creates a fixture crate with the supplied manifest and library source.
     ///
     /// The crate builds into a target directory shared by every fixture, so
-    /// third-party dependencies compile once per warm target rather than once
-    /// per fixture; a `cargo clean` or a different `CARGO_TARGET_DIR` starts a
-    /// new one. Its package gets a short unique name, which keeps each fixture's
-    /// build artefacts apart inside that directory, and the workspace lock is
-    /// copied in so every fixture resolves the same versions. The sources live
-    /// under that target too, so an interrupted run cannot leave them in
-    /// `$TMPDIR`.
+    /// third-party dependencies compile once per run rather than once per
+    /// fixture, and resolves from the fixture Cargo home, so it never waits on
+    /// the caller's package-cache lock. Its package gets a short unique name,
+    /// which keeps each fixture's build artefacts apart inside that directory.
+    /// The sources live under the shared target too, so an interrupted run
+    /// cannot leave them in `$TMPDIR`; a `cargo clean` removes them with the
+    /// artefacts they produced.
+    ///
+    /// `lock` names the committed template whose versions the fixture starts
+    /// from, so it must describe exactly the manifest's dependency graph: the
+    /// build runs `--frozen` and would rather fail than re-resolve.
+    ///
+    /// `environment` supplies the fixture Cargo home. A test binary passes
+    /// [`PROCESS_ENVIRONMENT`](super::fixture_isolation::PROCESS_ENVIRONMENT);
+    /// a test passes its own [`Env`], so no fixture helper reads ambient
+    /// state.
     ///
     /// # Errors
     ///
     /// Returns an error when the temporary directory cannot be created, when
-    /// the manifest names no package, or when fixture files cannot be written.
-    pub fn new(cargo_toml: &str, lib_rs: &str) -> Result<Self, String> {
+    /// the manifest names no package, when the template lock cannot be seeded,
+    /// or when fixture files cannot be written.
+    pub fn new(
+        cargo_toml: &str,
+        lib_rs: &str,
+        lock: FixtureLockTemplate,
+        environment: &impl Env,
+    ) -> Result<Self, String> {
         let target_dir = ensure_shared_target_dir()?;
+        let cargo_home = fixture_cargo_home(environment)?;
         let suffix =
             first_unused_suffix(unique_suffix, |taken| suffix_is_taken(&target_dir, taken))?;
         let (manifest, package_name) = with_unique_package_name(cargo_toml, &suffix)?;
+        let seed = seeded_lock(lock, PackageName(&package_name))?;
         let sources_dir = ensure_shared_target_sources_dir()?;
         let temp_dir = tempfile::Builder::new()
             .prefix("fixture-")
@@ -83,27 +121,33 @@ impl FixtureCrate {
             _temp_dir: temp_dir,
             manifest_dir,
             target_dir,
+            cargo_home,
             package_name,
             dir,
         };
 
-        fixture.write_scaffold(&manifest, lib_rs)?;
+        fixture.write_scaffold(&manifest, lib_rs, &seed)?;
 
         Ok(fixture)
     }
 
-    /// Writes the manifest, lock, build script and library source into the
-    /// fixture directory.
-    ///
-    /// The build-support crate is not copied: the manifest names the checkout's
-    /// copy by path, so every fixture resolves it to the same unit in the shared
-    /// target and reuses the compiled artefact.
-    fn write_scaffold(&self, manifest: &str, lib_rs: &str) -> Result<(), String> {
+    /// Writes the manifest, seeded lock, build script, library source and the
+    /// build-support crate into the fixture directory.
+    fn write_scaffold(&self, manifest: &str, lib_rs: &str, seed: &str) -> Result<(), String> {
+        let build_support_manifest = fixture_build_support_cargo_toml(BUILD_SUPPORT_CARGO_TOML)?;
         let files = [
             ("Cargo.toml", manifest),
-            ("Cargo.lock", WORKSPACE_LOCK),
+            ("Cargo.lock", seed),
             ("build.rs", BUILD_SCRIPT_SOURCE),
             ("src/lib.rs", lib_rs),
+            ("build-support/Cargo.toml", build_support_manifest.as_str()),
+            ("build-support/src/lib.rs", BUILD_SUPPORT_LIB_SOURCE),
+            (
+                "build-support/src/build_script.rs",
+                BUILD_SUPPORT_BUILD_SCRIPT_SOURCE,
+            ),
+            ("build-support/src/discovery.rs", BUILD_DISCOVERY_SOURCE),
+            ("build-support/src/suite.rs", BUILD_SUITE_SOURCE),
         ];
         for (path, contents) in files {
             self.write(Utf8Path::new(path), contents)?;
@@ -245,34 +289,10 @@ impl FixtureCrate {
         &self.package_name
     }
 
-    /// Runs `cargo build` in the fixture crate.
-    ///
-    /// # Errors
-    ///
-    /// Returns the combined Cargo output when the command fails or cannot be
-    /// executed.
-    pub fn cargo_build(&self) -> Result<(), String> {
-        self.cargo_build_log().map(|_| ())
-    }
-
-    /// Runs `cargo build -vv --color never` and returns the combined log.
-    ///
-    /// The command runs under the fixture lock and a deadline: it is a real
-    /// Cargo invocation that shares the fixture target and Cargo's package cache
-    /// with every other fixture, and it can stall on either. An overrun fails the
-    /// test with the command, the deadline and whatever the build printed,
-    /// instead of waiting for nextest to kill the whole run.
-    ///
-    /// # Errors
-    ///
-    /// Returns the combined Cargo output when the command fails, overruns, or
-    /// cannot be executed.
-    pub fn cargo_build_log(&self) -> Result<BuildLog, String> {
-        let mut command = hermetic_cargo(&self.manifest_dir, &self.target_dir);
-        command.args(["build", "-vv", "--color", "never"]);
-        let budget = FixtureBudget::start(Instant::now());
-        let outcome = run_fixture_command(command, &budget).map_err(|error| error.to_string())?;
-        build_log_outcome(outcome)
+    /// Returns the Cargo home the fixture's builds resolve from.
+    #[must_use]
+    pub fn cargo_home(&self) -> &Utf8Path {
+        &self.cargo_home
     }
 
     /// Finds the theorem suite generated by a fixture build.
@@ -320,27 +340,32 @@ impl FixtureCrate {
     }
 }
 
-/// Maps a fixture build's outcome onto its log.
-///
-/// Pure, so a test can prove an overrun is a timeout and never a success: a
-/// killed build's partial log could contain the very diagnostic a caller is
-/// asserting, so its `Failed`/`Completed` identity must be explicit rather than
-/// implied by the output.
-fn build_log_outcome(outcome: FixtureOutcome) -> Result<BuildLog, String> {
-    match outcome {
-        FixtureOutcome::Completed(output) if output.is_success() => Ok(BuildLog(output.combined())),
-        FixtureOutcome::Completed(output) => Err(format!(
-            "cargo build failed with status {}\n{}",
-            output.status,
-            output.combined()
-        )),
-        FixtureOutcome::TimedOut {
-            deadline,
-            elapsed,
-            output,
-        } => Err(format!(
-            "cargo build did not finish within {deadline:?} (ran for {elapsed:?})\n{output}"
-        )),
+/// Builds a fixture manifest with lints disabled for build-script tests.
+fn fixture_build_support_cargo_toml(manifest: &str) -> Result<String, String> {
+    let mut removed_lints = false;
+    let mut inside_lints = false;
+    let mut retained_lines = Vec::new();
+
+    for line in manifest.lines() {
+        let trimmed_line = line.trim();
+        let is_section_header = trimmed_line.starts_with('[') && trimmed_line.ends_with(']');
+        if is_section_header {
+            inside_lints = false;
+            if trimmed_line == "[lints]" {
+                removed_lints = true;
+                inside_lints = true;
+                continue;
+            }
+        }
+        if !inside_lints {
+            retained_lines.push(line);
+        }
+    }
+
+    if removed_lints {
+        Ok(format!("{}\n", retained_lines.join("\n")))
+    } else {
+        Err("build-support manifest must contain a [lints] table".to_owned())
     }
 }
 

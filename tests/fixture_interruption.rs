@@ -23,7 +23,10 @@ use std::time::{Duration, Instant};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
-use test_helpers::{FixtureCrate, FixtureLock, build_support_fixture_manifest};
+use test_helpers::{
+    FixtureCrate, FixtureLock, FixtureLockTemplate, PROCESS_ENVIRONMENT,
+    build_support_fixture_manifest,
+};
 
 /// Set for the owner half only; its presence selects owner behaviour.
 const OWNER_ENV: &str = "THEOREMC_FIXTURE_INTERRUPTION_OWNER";
@@ -62,6 +65,8 @@ fn owner_creates_a_fixture_and_holds_the_lock() -> Result<(), String> {
     let fixture = FixtureCrate::new(
         &build_support_fixture_manifest("interruption_fixture"),
         "//! Fixture crate for the interruption test.\n",
+        FixtureLockTemplate::BuildSupport,
+        &PROCESS_ENVIRONMENT,
     )?;
     let lock = FixtureLock::acquire_for(Duration::from_secs(30))?;
     // Serial libtest prints its running-test prefix without a newline, so the

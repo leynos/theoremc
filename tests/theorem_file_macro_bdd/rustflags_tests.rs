@@ -1,30 +1,62 @@
-//! Tests for the rustflag policy a strict-warning fixture build uses.
+//! Unit tests for the child build's inherited-flag composition.
+//!
+//! An inherited flag set can weaken or bypass the warning denial, so the
+//! composition is covered independently of the process it feeds.
 
 use std::env::VarError;
 use std::ffi::OsString;
 
 use rstest::rstest;
 
+use test_helpers::MockEnv;
+
+use super::{
+    StandardFlags, compose_rustflags, inherited_rustflags, inherited_rustflags_from,
+    reject_unfilterable_flags,
+};
+
 /// Builds the argument list a caller would pass in.
 fn flags(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
 
-/// Composing drops inherited lint overrides, keeps the standard flags, and
-/// appends the warning denial.
+/// Composition keeps the standard and the denial and drops lint overrides.
 ///
-/// A `--cap-lints` or `--allow` inherited from the host would otherwise
-/// neutralize `-D warnings`, which is the whole point of the strict build.
+/// Lint caps and allow flags survive the appended `-D warnings`, so every
+/// spelling is dropped while ordinary inherited flags pass through.
 #[rstest]
-#[case::drops_cap_lints(&["--cap-lints", "warn"], &["-Zthreads=8", "-D", "warnings"])]
-#[case::drops_joined_allow(&["--allow=unused"], &["-Zthreads=8", "-D", "warnings"])]
-#[case::keeps_ordinary(&["-Copt-level=1"], &["-Zthreads=8", "-Copt-level=1", "-D", "warnings"])]
+#[case::no_inherited(&[], &["-Zthreads=8", "-D", "warnings"])]
+#[case::inherited(&["-Cdebuginfo=1"], &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"])]
+#[case::joined_cap(
+    &["--cap-lints=warn", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::separated_cap(
+    &["--cap-lints", "warn", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::joined_short_allow(
+    &["-Aunused_variables", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::separated_short_allow(
+    &["-A", "unused_variables", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::joined_long_allow(
+    &["--allow=unused_variables", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
+#[case::separated_long_allow(
+    &["--allow", "unused_variables", "-Cdebuginfo=1"],
+    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
+)]
 fn compose_rustflags_keeps_the_standard_and_drops_lint_overrides(
     #[case] inherited: &[&str],
     #[case] expected: &[&str],
 ) {
     assert_eq!(
-        super::compose_rustflags("-Zthreads=8", &flags(inherited)),
+        compose_rustflags(StandardFlags("-Zthreads=8"), &flags(inherited)),
         flags(expected),
         "composed flags for inherited {inherited:?}"
     );
@@ -35,7 +67,7 @@ fn compose_rustflags_keeps_the_standard_and_drops_lint_overrides(
 #[test]
 fn compose_rustflags_preserves_an_argument_containing_spaces() {
     let spaced = "-Clink-arg=-fuse-ld=my linker";
-    let composed = super::compose_rustflags("-Zthreads=8", &flags(&[spaced]));
+    let composed = compose_rustflags(StandardFlags("-Zthreads=8"), &flags(&[spaced]));
 
     assert!(
         composed.iter().any(|flag| flag == spaced),
@@ -71,7 +103,7 @@ fn inherited_flags_prefer_the_encoded_variable(
     #[case] expected: &[&str],
 ) {
     assert_eq!(
-        super::inherited_rustflags_from(encoded, legacy),
+        inherited_rustflags_from(encoded, legacy),
         Ok(flags(expected)),
         "the encoded variable must be authoritative whenever it is present"
     );
@@ -84,7 +116,7 @@ fn inherited_flags_prefer_the_encoded_variable(
 /// intended.
 #[test]
 fn an_unreadable_flag_variable_names_the_variable() {
-    let encoded = super::inherited_rustflags_from(
+    let encoded = inherited_rustflags_from(
         Err(VarError::NotUnicode(OsString::from("bad"))),
         Ok(String::new()),
     )
@@ -95,7 +127,7 @@ fn an_unreadable_flag_variable_names_the_variable() {
         "the error must name the encoded variable, got: {encoded}"
     );
 
-    let legacy = super::inherited_rustflags_from(
+    let legacy = inherited_rustflags_from(
         Err(VarError::NotPresent),
         Err(VarError::NotUnicode(OsString::from("bad"))),
     )
@@ -110,7 +142,7 @@ fn an_unreadable_flag_variable_names_the_variable() {
 /// Checks that a joined `--force-warn` cannot bypass the warning denial.
 #[test]
 fn a_joined_force_warn_is_rejected() {
-    let error = super::reject_unfilterable_flags(&flags(&["--force-warn=unexpected_cfgs"]))
+    let error = reject_unfilterable_flags(&flags(&["--force-warn=unexpected_cfgs"]))
         .expect_err("a joined --force-warn must fail the strict build");
     assert!(
         error.contains("--force-warn"),
@@ -121,7 +153,7 @@ fn a_joined_force_warn_is_rejected() {
 /// Checks that a separated `--force-warn` cannot bypass the warning denial.
 #[test]
 fn a_separated_force_warn_is_rejected() {
-    let error = super::reject_unfilterable_flags(&flags(&["--force-warn", "unexpected_cfgs"]))
+    let error = reject_unfilterable_flags(&flags(&["--force-warn", "unexpected_cfgs"]))
         .expect_err("a separated --force-warn must fail the strict build");
     assert!(
         error.contains("--force-warn"),
@@ -132,7 +164,7 @@ fn a_separated_force_warn_is_rejected() {
 /// Checks that an inherited response file cannot hide a weakening flag.
 #[test]
 fn an_inherited_response_file_is_rejected() {
-    let error = super::reject_unfilterable_flags(&flags(&["@/tmp/flags.rsp"]))
+    let error = reject_unfilterable_flags(&flags(&["@/tmp/flags.rsp"]))
         .expect_err("an inherited response file must fail the strict build");
     assert!(
         error.contains("response file"),
@@ -140,36 +172,131 @@ fn an_inherited_response_file_is_rejected() {
     );
 }
 
+/// Checks that filtering cannot create a suppression the raw list hid.
+///
+/// `-Z`, `-Awarnings`, `crate-attr=allow(...)` is harmless raw: the `-A`
+/// sits between `-Z` and the attribute, so neither is read as a crate
+/// attribute. Filtering drops the `-A`, leaving `-Z crate-attr=allow(...)`,
+/// which injects the suppression; the composed list must be checked too.
+#[test]
+fn filtering_cannot_create_a_suppression() {
+    let inherited = flags(&["-Z", "-Awarnings", "crate-attr=allow(unexpected_cfgs)"]);
+
+    assert_eq!(
+        reject_unfilterable_flags(&inherited),
+        Ok(()),
+        "the raw list has the -A between -Z and the attribute"
+    );
+
+    let composed = compose_rustflags(StandardFlags("-Zthreads=8"), &inherited);
+
+    assert!(
+        reject_unfilterable_flags(&composed).is_err(),
+        "the filtered list must be rejected once the -A is gone: {composed:?}"
+    );
+}
+
 /// Checks that ordinary inherited flags pass the bypass check unchanged.
 #[test]
 fn ordinary_inherited_flags_pass_the_bypass_check() {
     assert_eq!(
-        super::reject_unfilterable_flags(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
+        reject_unfilterable_flags(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
         Ok(()),
         "flags without --force-warn must be accepted"
     );
 }
 
-/// The injectable reader sees the real precedence rules without an environment
-/// mutation.
+/// Checks that an injected lint-suppressing crate attribute is rejected in
+/// every spelling, including behind a comment.
 ///
-/// The closure stands in for `std::env::var`, so this test can prove that an
-/// encoded value wins over the legacy one even when both are present, which is
-/// Cargo's own rule.
-#[test]
-fn the_injected_reader_keeps_the_encoded_variable_authoritative() {
-    let read = |variable: &str| match variable {
-        "CARGO_ENCODED_RUSTFLAGS" => Ok("-Zthreads=8\u{1f}-Dwarnings".to_owned()),
-        "RUSTFLAGS" => Ok("--cfg=kani".to_owned()),
-        _ => Err(VarError::NotPresent),
-    };
+/// A crate attribute is passed to rustc verbatim, so a comment does not change
+/// what it reads, and `-Zcrate-attr` takes its value joined, separated or split
+/// across a bare `-Z`. A check that only looked at the joined form, or only the
+/// first token, would let one of these through.
+#[rstest]
+#[case::joined(&["-Zcrate-attr=allow(unexpected_cfgs)"], "crate attribute")]
+#[case::separated(
+    &["-Zcrate-attr", "allow(unexpected_cfgs)"],
+    "allow(unexpected_cfgs)"
+)]
+#[case::split_after_z(&["-Z", "crate-attr=allow(unexpected_cfgs)"], "crate attribute")]
+#[case::commented(
+    &["-Zcrate-attr=// note\n#[allow(unexpected_cfgs)]"],
+    "crate attribute"
+)]
+#[case::underscore_joined(&["-Zcrate_attr=allow(unexpected_cfgs)"], "crate attribute")]
+#[case::separated_hyphen(&["-Zcrate-attr", "allow(unexpected_cfgs)"], "crate attribute")]
+#[case::separated_underscore(
+    &["-Zcrate_attr", "allow(unexpected_cfgs)"],
+    "crate attribute"
+)]
+#[case::underscore_split(&["-Z", "crate_attr=allow(unexpected_cfgs)"], "crate attribute")]
+#[case::behind_a_string_literal(
+    &["-Zcrate-attr=cfg_attr(all(), doc = \"https://example.invalid\", allow(unexpected_cfgs))"],
+    "crate attribute"
+)]
+fn a_lint_suppressing_crate_attribute_is_rejected(
+    #[case] inherited: &[&str],
+    #[case] expected: &str,
+) {
+    let error = reject_unfilterable_flags(&flags(inherited))
+        .expect_err("an injected suppression must fail the strict build");
+    assert!(
+        error.contains(expected),
+        "the error must name the injected attribute, got: {error}"
+    );
+}
 
-    let inherited =
-        super::inherited_rustflags_with(read).expect("a readable pair of variables must compose");
+/// Checks that a crate attribute which sets no lint level is allowed.
+///
+/// Rejecting every crate attribute would break an inherited `feature(...)`,
+/// which cannot hide a warning.
+#[test]
+fn a_crate_attribute_without_a_lint_level_is_accepted() {
+    assert_eq!(
+        reject_unfilterable_flags(&flags(&["-Zcrate-attr=feature(nightly)"])),
+        Ok(()),
+        "a crate attribute that sets no lint level must be accepted"
+    );
+}
+
+/// Checks that the inherited flags are read through the injected environment.
+///
+/// A test cannot set the process's flag variables safely, so the values come
+/// from `MockEnv`; a reader that still consulted the process would return the
+/// empty list and fail the assertion.
+#[test]
+fn the_inherited_flags_are_read_through_the_environment() {
+    let mut environment = MockEnv::new();
+    environment
+        .expect_raw()
+        .withf(|key| key == "CARGO_ENCODED_RUSTFLAGS")
+        .returning(|_| Ok("-Zthreads=8\u{1f}-D".to_owned()));
+    environment
+        .expect_raw()
+        .withf(|key| key == "RUSTFLAGS")
+        .returning(|_| Err(VarError::NotPresent));
 
     assert_eq!(
-        inherited,
-        flags(&["-Zthreads=8", "-Dwarnings"]),
-        "an encoded value must hide the legacy variable",
+        inherited_rustflags(&environment),
+        Ok(flags(&["-Zthreads=8", "-D"])),
+        "the encoded value must come from the injected environment"
+    );
+}
+
+/// Checks that a `--cfg` value is not mistaken for an injected attribute.
+///
+/// A conditional-compilation key may name anything, including text that looks
+/// like the crate attribute; only a `-Z` option injects one, so a plain value
+/// must pass the bypass check — both a `key=value` pair and a bare key whose
+/// next argument happens to be a lint flag.
+#[rstest]
+#[case::cfg_key_value(&["--cfg", "crate_attr=allow(unexpected_cfgs)"])]
+#[case::cfg_bare_key_before_a_denial(&["--cfg", "crate_attr", "--deny=unused_variables"])]
+fn a_cfg_value_resembling_a_crate_attribute_is_accepted(#[case] inherited: &[&str]) {
+    assert_eq!(
+        reject_unfilterable_flags(&flags(inherited)),
+        Ok(()),
+        "a cfg value with no -Z prefix must be accepted"
     );
 }
