@@ -50,29 +50,67 @@ fn the_supervisor_ends_a_command_that_outlives_its_bound() -> Result<(), String>
     if started.elapsed() >= Duration::from_secs(10) {
         return Err("the supervisor must end the command by its own bound".to_owned());
     }
-    let pid = read_text(&pid_file)?.trim().to_owned();
-    if !process_stops_within(&pid, Duration::from_secs(10)) {
+    let descendant = Descendant::recorded_in(&pid_file)?;
+    if !descendant.stops_within(Duration::from_secs(10)) {
         return Err(format!(
-            "the descendant {pid} must be killed with the supervisor's group"
+            "the descendant {} must be killed with the supervisor's group",
+            descendant.0
         ));
     }
     Ok(())
 }
 
-/// Polls `pid` until it has stopped, for at most `budget`.
+/// A process the test started and must see stop.
 ///
-/// The group kill is a signal, so a single immediate probe can still see the
-/// descendant alive even when the kill worked.
+/// Owning the id as a value keeps every probe's argument a `Descendant` rather
+/// than a bare string, and holds the `kill -0`/`ps` logic in one place.
 #[cfg(target_os = "linux")]
-fn process_stops_within(pid: &str, budget: Duration) -> bool {
-    let started = std::time::Instant::now();
-    while started.elapsed() < budget {
-        if !process_is_alive(pid) {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(25));
+struct Descendant(String);
+
+#[cfg(target_os = "linux")]
+impl Descendant {
+    /// Reads the id the command wrote to `path`.
+    fn recorded_in(path: &camino::Utf8Path) -> Result<Self, String> {
+        read_text(path).map(|text| Self(text.trim().to_owned()))
     }
-    !process_is_alive(pid)
+
+    /// Returns whether the process is still live and not a zombie.
+    ///
+    /// A killed orphan is reaped by whatever inherits it, which can be a PID 1
+    /// that never calls `wait`; such a process has stopped, so it counts as
+    /// gone. The probe is the same distinction `bounded_command_tests` makes.
+    fn is_alive(&self) -> bool {
+        let exists = Command::new("kill")
+            .args(["-0", &self.0])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        let zombie = Command::new("ps")
+            .args(["-o", "stat=", "-p", &self.0])
+            .stderr(std::process::Stdio::null())
+            .output()
+            .is_ok_and(|output| {
+                String::from_utf8_lossy(&output.stdout)
+                    .trim()
+                    .starts_with('Z')
+            });
+        exists && !zombie
+    }
+
+    /// Polls until the process has stopped, for at most `budget`.
+    ///
+    /// The group kill is a signal, so a single immediate probe can still see the
+    /// descendant alive even when the kill worked.
+    fn stops_within(&self, budget: Duration) -> bool {
+        let started = std::time::Instant::now();
+        while started.elapsed() < budget {
+            if !self.is_alive() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        !self.is_alive()
+    }
 }
 
 /// A background descendant is killed with the supervisor's group.
@@ -106,41 +144,15 @@ fn a_background_descendant_is_killed_after_the_command_completes() -> Result<(),
         return Err(format!("the command must succeed, got {}", output.status));
     }
 
-    let pid = read_text(&pid_file)?.trim().to_owned();
-    let started = std::time::Instant::now();
-    while started.elapsed() < Duration::from_secs(5) {
-        if !process_is_alive(&pid) {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(25));
+    let descendant = Descendant::recorded_in(&pid_file)?;
+    if descendant.stops_within(Duration::from_secs(5)) {
+        Ok(())
+    } else {
+        Err(format!(
+            "the background descendant {} must be killed with the supervisor's group",
+            descendant.0
+        ))
     }
-    Err(format!(
-        "the background descendant {pid} must be killed with the supervisor's group"
-    ))
-}
-
-/// Returns whether `pid` names a live, non-zombie process.
-///
-/// A killed orphan is reaped by whatever inherits it, which can be a PID 1 that
-/// never calls `wait`; such a process has stopped, so it counts as gone. The
-/// probe is the same distinction `bounded_command_tests` makes.
-#[cfg(target_os = "linux")]
-fn process_is_alive(pid: &str) -> bool {
-    let exists = Command::new("kill")
-        .args(["-0", pid])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
-    let zombie = Command::new("ps")
-        .args(["-o", "stat=", "-p", pid])
-        .stderr(std::process::Stdio::null())
-        .output()
-        .is_ok_and(|output| {
-            String::from_utf8_lossy(&output.stdout)
-                .trim()
-                .starts_with('Z')
-        });
-    exists && !zombie
 }
 
 /// Writes `contents` to a status file in `directory` and returns its path.

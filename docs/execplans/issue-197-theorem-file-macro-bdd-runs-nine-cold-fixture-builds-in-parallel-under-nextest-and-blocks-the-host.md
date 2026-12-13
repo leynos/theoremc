@@ -482,6 +482,18 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       the two probe tests; the overflow proptest range uses `1 << 60` instead of
       integer division; and `kani_outcome_with` takes `Option<&OsStr>` while the
       environment read keeps its documented `#[expect(clippy::disallowed_methods)]`.
+- [x] (2026-12-13T17:30Z) The first hosted run of the review commit found two
+      regressions that local gates could not: the coverage job ran
+      `the_manifest_normalizes_windows_path_separators` and it failed, because
+      `toml_path` no longer rewrites separators on a Unix host; and CodeScene
+      New-code failed on `command_supervisor_tests.rs` with String Heavy
+      Function Arguments, because the added `process_stops_within(pid: &str, ..)`
+      raised the module's share of string-typed parameters. The separator test
+      was rewritten to assert the Windows branch through a new
+      `toml_path_on_windows`, keeping the host rule testable everywhere, and the
+      supervisor's pid probe became a typed `Descendant` value that owns the id,
+      so no probe takes a string argument and the duplicated polling loop is
+      gone. Both changes are covered by passing tests.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries

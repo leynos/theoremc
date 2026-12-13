@@ -45,25 +45,26 @@ pub fn checkout_root() -> Utf8PathBuf {
 /// ```
 #[must_use]
 pub fn toml_path(path: &Utf8Path) -> String {
-    format!(
-        "\"{}\"",
-        toml_basic_string_value(&normalized_for_toml(path))
-    )
+    if cfg!(windows) {
+        toml_path_on_windows(path)
+    } else {
+        quote_for_toml(path.as_str())
+    }
 }
 
-/// Returns `path` with native separators replaced by forward slashes.
+/// Formats a Windows path as a quoted TOML basic string with forward slashes.
 ///
 /// Only Windows uses a backslash as a separator. On a Unix host a backslash is
-/// an ordinary filename character, so replacing it there would silently point
-/// the dependency at a different directory. `toml_basic_string_value` escapes
-/// whatever remains, so a Windows path still produces a valid, resolvable TOML
-/// value.
-fn normalized_for_toml(path: &Utf8Path) -> String {
-    if cfg!(windows) {
-        normalize_path_separators(path.as_str())
-    } else {
-        path.as_str().to_owned()
-    }
+/// an ordinary filename character, so [`toml_path`] must not rewrite it there;
+/// this Windows rule is split out so a test on any host can assert it.
+#[must_use]
+pub fn toml_path_on_windows(path: &Utf8Path) -> String {
+    quote_for_toml(&normalize_path_separators(path.as_str()))
+}
+
+/// Wraps `value` in a TOML basic string, escaping its contents.
+fn quote_for_toml(value: &str) -> String {
+    format!("\"{}\"", toml_basic_string_value(value))
 }
 
 /// Returns the dependency line that points a fixture at the checkout's build

@@ -1422,7 +1422,11 @@ String-level path formatting that feeds proc-macro expansion or fixture Cargo
 manifests belongs in `theoremc_core::path_format`. Use
 `normalize_path_separators` instead of open-coded `replace('\\', "/")`, and use
 `toml_basic_string_value` when writing a normalized path into a TOML basic
-string. Keep filesystem validation in `theorem_file.rs` behind the named path
+string. `test_helpers::toml_path` rewrites separators only on a Windows host:
+on Unix a backslash is an ordinary filename character, so replacing it there
+would point a fixture dependency at a different directory.
+`toml_path_on_windows` exposes the Windows rule so it can be tested on any
+host. Keep filesystem validation in `theorem_file.rs` behind the named path
 violation classifier so tests can assert the rejected path class rather than a
 single opaque invalid-path boolean.
 

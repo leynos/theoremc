@@ -31,6 +31,7 @@ pub use fixture_lock::{DEFAULT_LOCK_WAIT, FixtureLock};
 pub use hermetic_cargo::hermetic_cargo;
 pub use manifest_paths::{
     build_support_dependency, build_support_dependency_for, checkout_root, toml_path,
+    toml_path_on_windows,
 };
 pub use schema_fixtures::{
     FIXTURES_DIR, assert_diagnostic_failure, assert_fixture_error_contains, assert_fixture_fails,

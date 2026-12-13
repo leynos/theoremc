@@ -47,17 +47,20 @@ fn the_manifest_names_the_checkout_root_by_path() {
     );
 }
 
+/// A Windows path is written with forward slashes and no raw backslash.
+///
+/// Only a Windows host may rewrite separators: on a Unix host a backslash is an
+/// ordinary filename character, so rewriting it there would point the dependency
+/// at a different directory. This test asserts the Windows branch directly, so
+/// it does not depend on where it runs.
 #[test]
-fn the_manifest_normalizes_windows_path_separators() {
-    let manifest = fixture_cargo_toml_for(Utf8Path::new(r"C:\Users\user\projects\theoremc"));
+fn a_windows_path_is_written_with_forward_slashes() {
+    let path = Utf8Path::new(r"C:\Users\user\projects\theoremc");
 
-    assert!(
-        !manifest.contains('\\'),
-        "a manifest must not carry backslashes; got:\n{manifest}",
-    );
-    assert!(
-        manifest.contains("path = \"C:/Users/user/projects/theoremc\""),
-        "the path must be normalized to forward slashes; got:\n{manifest}",
+    assert_eq!(
+        test_helpers::toml_path_on_windows(path),
+        "\"C:/Users/user/projects/theoremc\"",
+        "a Windows path must be written with forward slashes and no raw backslash",
     );
 }
 

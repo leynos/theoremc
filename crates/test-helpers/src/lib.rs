@@ -14,6 +14,6 @@ pub use integration::{
     fixture_command_timeout, fixture_error_message, fixture_source_id, hermetic_cargo,
     load_fixture, load_fixture_docs, load_fixture_text, run_fixture_command,
     run_fixture_command_in, run_fixture_command_within, run_within_deadline, toml_path,
-    toml_section,
+    toml_path_on_windows, toml_section,
 };
 pub use theoremc_core::schema::StrNewtype;
