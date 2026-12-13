@@ -5,6 +5,7 @@
 //! holds both files inside the 400-line limit.
 
 use rstest_bdd_macros::{given, then};
+use test_helpers::{PROCESS_ENVIRONMENT, fixture_cargo_home};
 use theoremc::mangle::mangle_theorem_harness;
 
 use super::cargo_runner;
@@ -117,9 +118,10 @@ where
     F: FnOnce() -> Result<String, String>,
 {
     let require_kani = std::env::var_os(cargo_runner::REQUIRE_KANI_VARIABLE);
+    let cargo_home = fixture_cargo_home(&PROCESS_ENVIRONMENT)?;
     cargo_runner::run_kani_check(
         check,
-        cargo_runner::kani_is_installed(),
+        cargo_runner::kani_is_installed(&cargo_home),
         require_kani.as_deref(),
         run,
     )

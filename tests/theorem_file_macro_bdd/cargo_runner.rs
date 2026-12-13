@@ -9,7 +9,7 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use camino::Utf8Path;
-use test_helpers::{PROCESS_ENVIRONMENT, fixture_cargo_home, hermetic_cargo};
+use test_helpers::hermetic_cargo;
 
 use super::rustflags::{
     STANDARD_RUSTFLAGS, compose_rustflags, inherited_rustflags, reject_unfilterable_flags,
@@ -77,6 +77,20 @@ impl CargoGuard<'_> {
 /// these builds to seconds.
 pub(crate) static FIXTURE_CARGO_LOCK: Mutex<()> = Mutex::new(());
 
+/// Where one fixture Cargo invocation runs and against which home.
+///
+/// The three directories always travel together — a fixture's manifest
+/// directory, the shared target, and the fixture Cargo home — so grouping them
+/// keeps every call site stating the same three values in one place. The home
+/// is supplied by the caller rather than read here, so a test can drive an
+/// invocation against its own environment.
+pub(crate) struct CargoInvocation<'a> {
+    pub(crate) manifest_dir: &'a Utf8Path,
+    pub(crate) target_dir: &'a Utf8Path,
+    pub(crate) cargo_home: &'a Utf8Path,
+    pub(crate) subcommand: CargoSubcommand,
+}
+
 /// Runs a Cargo subcommand in the fixture crate directory.
 ///
 /// `CARGO_TARGET_DIR` is set to the target directory every fixture shares, so
@@ -87,20 +101,13 @@ pub(crate) static FIXTURE_CARGO_LOCK: Mutex<()> = Mutex::new(());
 /// held, because the target, the home, and workspace-level lock files are
 /// still shared across invocations.
 pub(crate) fn cargo_run_output(
-    manifest_dir: &Utf8Path,
-    target_dir: &Utf8Path,
-    subcommand: CargoSubcommand,
+    invocation: &CargoInvocation<'_>,
     _guard: &CargoGuard<'_>,
 ) -> Result<String, String> {
-    let output = hermetic_cargo(
-        manifest_dir,
-        target_dir,
-        &fixture_cargo_home(&PROCESS_ENVIRONMENT)?,
-    )
-    .args(subcommand.args())
-    .output()
-    .map_err(|error| error.to_string())?;
-    command_result(subcommand, &output)
+    let output = run_cargo(invocation)
+        .output()
+        .map_err(|error| error.to_string())?;
+    command_result(invocation.subcommand, &output)
 }
 
 /// Runs a Cargo subcommand in the fixture crate with warnings denied.
@@ -112,25 +119,33 @@ pub(crate) fn cargo_run_output(
 /// set that this helper cannot read safely would silently weaken the very
 /// check the scenario exists to perform.
 pub(crate) fn cargo_run_denying_warnings(
-    manifest_dir: &Utf8Path,
-    target_dir: &Utf8Path,
-    subcommand: CargoSubcommand,
+    invocation: &CargoInvocation<'_>,
     _guard: &CargoGuard<'_>,
 ) -> Result<(), String> {
     let inherited = inherited_rustflags()?;
     reject_unfilterable_flags(&inherited)?;
     let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
-    let output = hermetic_cargo(
-        manifest_dir,
-        target_dir,
-        &fixture_cargo_home(&PROCESS_ENVIRONMENT)?,
-    )
-    .args(subcommand.args())
-    .env_remove("RUSTFLAGS")
-    .env("CARGO_ENCODED_RUSTFLAGS", encoded)
-    .output()
-    .map_err(|error| error.to_string())?;
-    command_result(subcommand, &output).map(|_| ())
+    let output = run_cargo(invocation)
+        .env_remove("RUSTFLAGS")
+        .env("CARGO_ENCODED_RUSTFLAGS", encoded)
+        .output()
+        .map_err(|error| error.to_string())?;
+    command_result(invocation.subcommand, &output).map(|_| ())
+}
+
+/// Builds the child command shared by every fixture invocation.
+///
+/// The directories and the subcommand come from `invocation`, so a caller that
+/// states them once cannot pass the manifest directory to one place and a
+/// different home to another.
+fn run_cargo(invocation: &CargoInvocation<'_>) -> Command {
+    let mut command = hermetic_cargo(
+        invocation.manifest_dir,
+        invocation.target_dir,
+        invocation.cargo_home,
+    );
+    command.args(invocation.subcommand.args());
+    command
 }
 
 pub(crate) fn recover_mutex_guard(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {
@@ -157,14 +172,15 @@ pub(crate) fn recover_mutex_guard(mutex: &Mutex<()>) -> MutexGuard<'_, ()> {
 ///
 /// Using the fixture home costs nothing here: a version probe never opens the
 /// package cache, so it cannot contend for the lock the fixture builds avoid.
-pub(crate) fn kani_is_installed() -> bool {
-    fixture_cargo_home(&PROCESS_ENVIRONMENT).is_ok_and(|home| {
-        Command::new("cargo")
-            .args(["kani", "--version"])
-            .env("CARGO_HOME", home.as_str())
-            .output()
-            .is_ok_and(|output| output.status.success())
-    })
+///
+/// `cargo_home` is the same resolved home the fixture builds receive, so the
+/// probe and the run look for `cargo-kani` in one place.
+pub(crate) fn kani_is_installed(cargo_home: &Utf8Path) -> bool {
+    Command::new("cargo")
+        .args(["kani", "--version"])
+        .env("CARGO_HOME", cargo_home.as_str())
+        .output()
+        .is_ok_and(|output| output.status.success())
 }
 
 /// The name of the variable that makes a missing Kani a failure.

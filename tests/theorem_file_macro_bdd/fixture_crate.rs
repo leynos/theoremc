@@ -10,7 +10,7 @@ use camino::Utf8Path;
 use theoremc_core::path_format::{normalize_path_separators, toml_basic_string_value};
 
 use super::cargo_runner::{
-    CargoGuard, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
+    CargoGuard, CargoInvocation, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
 };
 use test_helpers::{FixtureCrate as CommonFixtureCrate, FixtureLock, PROCESS_ENVIRONMENT};
 
@@ -101,14 +101,17 @@ impl FixtureCrate {
         denial: DenyWarnings,
         guard: &CargoGuard<'_>,
     ) -> Result<String, String> {
-        let manifest_dir = self.inner.manifest_dir();
-        let target_dir = self.inner.target_dir();
+        let invocation = CargoInvocation {
+            manifest_dir: self.inner.manifest_dir(),
+            target_dir: self.inner.target_dir(),
+            cargo_home: self.inner.cargo_home(),
+            subcommand,
+        };
         match denial {
             DenyWarnings::Yes => {
-                cargo_run_denying_warnings(manifest_dir, target_dir, subcommand, guard)
-                    .map(|()| String::new())
+                cargo_run_denying_warnings(&invocation, guard).map(|()| String::new())
             }
-            DenyWarnings::No => cargo_run_output(manifest_dir, target_dir, subcommand, guard),
+            DenyWarnings::No => cargo_run_output(&invocation, guard),
         }
     }
 }

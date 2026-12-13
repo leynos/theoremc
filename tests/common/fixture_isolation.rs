@@ -321,7 +321,7 @@ impl FixtureEnvironment for ProcessEnvironment {
 ///
 /// Returns an error when the directory cannot be created or its absolute path
 /// cannot be resolved.
-fn prepared_cargo_home(configured: Option<Utf8PathBuf>) -> Result<Utf8PathBuf, String> {
+pub(super) fn prepared_cargo_home(configured: Option<Utf8PathBuf>) -> Result<Utf8PathBuf, String> {
     let directory = resolved_cargo_home(configured);
     Dir::create_ambient_dir_all(&directory, ambient_authority())
         .map_err(|error| error.to_string())?;
@@ -336,10 +336,14 @@ fn prepared_cargo_home(configured: Option<Utf8PathBuf>) -> Result<Utf8PathBuf, S
 /// on a second run and `cargo clean` removes it with the rest of the build
 /// output. A configured value is taken as given; [`fixture_cargo_home`] makes
 /// the result absolute.
-fn resolved_cargo_home(configured: Option<Utf8PathBuf>) -> Utf8PathBuf {
+pub(super) fn resolved_cargo_home(configured: Option<Utf8PathBuf>) -> Utf8PathBuf {
     configured.unwrap_or_else(|| repository_root().join("target/theoremc-fixture-cargo-home"))
 }
 
 #[cfg(test)]
 #[path = "fixture_isolation_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "fixture_home_tests.rs"]
+mod home_tests;

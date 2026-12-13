@@ -1,12 +1,12 @@
 //! Regression tests for fixture package naming.
 
-use camino::{Utf8Path, Utf8PathBuf};
+use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use proptest::prelude::*;
 
 use super::{
-    FixtureLock, LockText, PackageName, first_unused_suffix, resolved_cargo_home, seeded_lock,
-    suffix_is_taken, unique_suffix, with_unique_package_name,
+    FixtureLock, LockText, PackageName, first_unused_suffix, seeded_lock, suffix_is_taken,
+    unique_suffix, with_unique_package_name,
 };
 
 #[test]
@@ -288,85 +288,4 @@ fn a_registry_package_sharing_the_root_name_is_not_renamed() {
         seeded.contains("name = \"fx_a\"\nversion = \"0.2.0\""),
         "the source-less entry is the root:\n{seeded}",
     );
-}
-
-#[test]
-fn the_fixture_home_falls_back_beside_the_shared_target() {
-    let home = resolved_cargo_home(None);
-
-    assert!(
-        home.as_str()
-            .ends_with("target/theoremc-fixture-cargo-home"),
-        "{home} must sit beside the shared target directory",
-    );
-}
-
-#[test]
-fn an_exported_fixture_home_wins() {
-    let home = resolved_cargo_home(Some(Utf8PathBuf::from("/elsewhere/fixture-home")));
-
-    assert_eq!(
-        home,
-        Utf8Path::new("/elsewhere/fixture-home"),
-        "the fetch step exports the home it populated",
-    );
-}
-
-/// A relative configured home must come back absolute.
-///
-/// Cargo resolves a relative `CARGO_HOME` against its own working directory,
-/// and every fixture build runs in the fixture's temporary directory. A
-/// relative home would therefore send each fixture to a different, empty
-/// cache, and every frozen build would fail. The value is injected rather than
-/// exported, so the test mutates no process state.
-#[test]
-fn a_relative_fixture_home_is_resolved_to_an_absolute_path() -> Result<(), String> {
-    // A unique directory in the working directory, so a relative name can be
-    // handed over without two runs sharing one path. Keeping the `TempDir` in
-    // scope removes the directory when the test ends.
-    let temp = tempfile::Builder::new()
-        .prefix("relative-fixture-home-")
-        .tempdir_in(".")
-        .map_err(|error| error.to_string())?;
-    let name = temp
-        .path()
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| "temp dir name is not valid UTF-8".to_owned())?
-        .to_owned();
-
-    let home = super::prepared_cargo_home(Some(Utf8PathBuf::from(&name)))?;
-    let expected_name = Utf8Path::new(&name);
-
-    if home.is_absolute() && home.file_name() == Some(expected_name.as_str()) {
-        Ok(())
-    } else {
-        Err(format!(
-            "{home} must be absolute and keep the configured name \
-             so a build cannot resolve it from its own directory"
-        ))
-    }
-}
-
-/// An absolute configured home is kept as it is.
-#[test]
-fn an_absolute_fixture_home_is_unchanged() -> Result<(), String> {
-    let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
-    // Compare against the canonical spelling: the helper canonicalizes, and a
-    // temporary root containing a symlink would otherwise compare unequal.
-    let root = Utf8Path::from_path(temp.path())
-        .ok_or_else(|| "temp dir path is not valid UTF-8".to_owned())?
-        .canonicalize_utf8()
-        .map_err(|error| error.to_string())?;
-    let configured = root.join("fixture-home");
-
-    let home = super::prepared_cargo_home(Some(configured.clone()))?;
-
-    if home == configured {
-        Ok(())
-    } else {
-        Err(format!(
-            "an absolute configuration must survive unchanged, expected {configured}, got {home}"
-        ))
-    }
 }
