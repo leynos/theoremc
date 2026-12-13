@@ -527,7 +527,7 @@ Measured against `21314426`, the candidate changes 26 non-ExecPlan files, adds
 outside the ExecPlan. The later count includes the review repairs that bounded
 every fixture build and routed spawn and log failures through one diagnostic:
 they extend the plan's diagnostic requirement rather than adding scope. The
-tolerance breach reported above therefore stands unchanged in kind: the file and
-code counts remain over the plan's thresholds for the same reason, and the
+tolerance breach reported above therefore stands unchanged in kind: the file
+and code counts remain over the plan's thresholds for the same reason, and the
 documentation count stays inside its 250-line threshold. No escalation record
 exists for this second rebase either.
