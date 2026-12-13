@@ -3,8 +3,10 @@
 //! Fixture crates share one warm target directory so third-party dependencies
 //! compile once per run, keep their own artefacts apart through unique package
 //! names, and seed their lock from a committed template. These helpers decide
-//! the target directory, the Cargo home, the package name and the lock a
-//! fixture starts from; `fixture_crate` owns everything else.
+//! the target directory, the sources directory, the Cargo home, the package
+//! name and the lock a fixture starts from; `fixture_crate` owns everything
+//! else. A `cargo clean`, or a different `CARGO_TARGET_DIR`, starts a new
+//! target; that is the unit the reuse is measured over.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -12,15 +14,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
-use super::io_context::path_error;
 use super::lock_file::{LockText, PackageName, with_renamed_root};
+
 /// Counts fixtures in this process, so package names stay unique within it.
 static FIXTURE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// The variable that names the Cargo home every fixture build shares.
 pub const FIXTURE_CARGO_HOME_VARIABLE: &str = "THEOREMC_FIXTURE_CARGO_HOME";
 
-/// The lock a generated fixture crate seeds before its first build.
+/// The committed lock template a generated fixture crate seeds before its first
+/// build.
+///
+/// Named a template rather than a lock so it is not confused with
+/// [`super::fixture_lock::FixtureLock`], the cross-process guard a fixture
+/// command holds. This type chooses *which* lock text to seed; that type guards
+/// the command's execution.
 ///
 /// Each variant names one committed template under `tests/fixtures/`. A
 /// fixture's lock must describe exactly the dependency graph its generated
@@ -29,7 +37,7 @@ pub const FIXTURE_CARGO_HOME_VARIABLE: &str = "THEOREMC_FIXTURE_CARGO_HOME";
 /// than rewritten. Selecting the wrong template therefore fails the build
 /// instead of silently re-resolving against the network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FixtureLock {
+pub enum FixtureLockTemplate {
     /// The fixture declares no dependencies, so its lock names only its root.
     DependencyFree,
     /// The fixture resolves the build-support crate and its registry graph.
@@ -38,7 +46,7 @@ pub enum FixtureLock {
     TheoremFileMacro,
 }
 
-impl FixtureLock {
+impl FixtureLockTemplate {
     /// Returns the template this lock seeds from.
     const fn template(self) -> FixtureTemplate {
         match self {
@@ -98,7 +106,10 @@ const THEOREM_FILE_MACRO_TEMPLATE: FixtureTemplate = FixtureTemplate {
 ///
 /// Returns an error when the template names no root entry, or names one that
 /// records a source, which a registry package would.
-pub fn seeded_lock(lock: FixtureLock, package_name: PackageName<'_>) -> Result<String, String> {
+pub fn seeded_lock(
+    lock: FixtureLockTemplate,
+    package_name: PackageName<'_>,
+) -> Result<String, String> {
     let template = lock.template();
     with_renamed_root(
         LockText(template.lock),
@@ -107,144 +118,41 @@ pub fn seeded_lock(lock: FixtureLock, package_name: PackageName<'_>) -> Result<S
     )
 }
 
-/// The distinguishing part of a fixture's package name.
-///
-/// A suffix travels with every allocation step -- generated, scanned for,
-/// formatted into a package name and reserved -- so it is one value here rather
-/// than a bare string each helper reinterprets. It is deliberately opaque: the
-/// only way to build one is [`Suffix::new`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) struct Suffix(String);
-
-impl Suffix {
-    /// Wraps an already-generated suffix.
-    pub(super) fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-
-    /// Returns the package name this suffix gives its fixture.
-    pub(super) fn package_name(&self) -> String {
-        format!("fx_{}", self.as_str())
-    }
-
-    /// Returns the suffix as a string slice.
-    pub(super) fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for Suffix {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
 /// Returns a short suffix that is unlikely to clash with any other fixture's.
 ///
 /// Three parts make a clash unlikely: the process id separates processes that
 /// run at once, the sequence number separates fixtures within a process, and
 /// the clock's low 16 bits separate runs that reuse a process id. They do not
 /// make it impossible, because the clock bits wrap; `first_unused_suffix`
-/// closes that gap by claiming a suffix the shared target has not already
-/// allocated.
-pub(super) fn unique_suffix() -> Suffix {
+/// closes that gap by refusing a suffix the shared target already holds build
+/// directories for.
+pub(super) fn unique_suffix() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     let clock = u32::try_from(nanos & 0xffff).unwrap_or(0);
     let sequence = FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    Suffix::new(format!("{:x}_{sequence:x}_{clock:04x}", std::process::id()))
+    format!("{:x}_{sequence:x}_{clock:04x}", std::process::id())
 }
 
-/// Whether a candidate suffix could be claimed for a fixture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Claim {
-    /// No other allocator or stale build holds the suffix.
-    Reserved,
-    /// Another allocator or an earlier run already holds the suffix.
-    Taken,
-}
-
-/// Returns the first suffix `claim` reports as reserved.
+/// Returns the first suffix `in_use` does not report as taken.
 ///
-/// A name is claimed, not merely checked: the claim is an atomic `create_dir`
-/// that loses to any other allocator racing for the same name. A scan that
-/// failed, by contrast, cannot say a name is free, so its error stops the
-/// allocation.
+/// A name is taken when the shared target already holds build directories for
+/// it, left by an earlier process whose id was reused. Checking the directory
+/// makes a name safe by construction instead of by probability.
 ///
 /// # Errors
 ///
-/// Returns the first error `claim` reports.
+/// Returns the first error `in_use` reports: a scan that failed cannot say a
+/// name is free.
 pub(super) fn first_unused_suffix(
-    mut next: impl FnMut() -> Suffix,
-    mut claim: impl FnMut(&Suffix) -> Result<Claim, String>,
-) -> Result<Suffix, String> {
+    mut next: impl FnMut() -> String,
+    mut in_use: impl FnMut(&str) -> Result<bool, String>,
+) -> Result<String, String> {
     loop {
         let suffix = next();
-        if claim(&suffix)? == Claim::Reserved {
+        if !in_use(&suffix)? {
             return Ok(suffix);
-        }
-    }
-}
-
-/// Names the reservation root inside a shared target directory.
-const RESERVATIONS: &str = "fixture-reservations";
-
-/// The marker directory names every allocated fixture suffix.
-///
-/// Markers are directories rather than files because `create_dir` fails with
-/// `AlreadyExists` instead of silently succeeding, which is what makes a claim
-/// atomic across processes. A file created with `create_new` would give the
-/// same signal; a directory simply matches the build directories it stands for.
-/// `cargo clean` removes markers with the rest of the target.
-pub(super) struct Reservations {
-    /// The shared target the markers live in, used in error context.
-    target_dir: Utf8PathBuf,
-    /// Capability-scoped handle to the marker root.
-    root: Dir,
-}
-
-impl Reservations {
-    /// Opens (creating if needed) the marker root inside `target_dir`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the root cannot be created or opened.
-    pub(super) fn open_or_create(target_dir: &Utf8Path) -> Result<Self, String> {
-        let root_path = target_dir.join(RESERVATIONS);
-        Dir::create_ambient_dir_all(&root_path, ambient_authority())
-            .map_err(|error| path_error("creating", &root_path, &error))?;
-        let root = Dir::open_ambient_dir(&root_path, ambient_authority())
-            .map_err(|error| path_error("opening", &root_path, &error))?;
-        Ok(Self {
-            target_dir: target_dir.to_path_buf(),
-            root,
-        })
-    }
-
-    /// Claims `suffix` for the fixture, or reports that another holder has it.
-    ///
-    /// The stale-output scan runs first so a name left by an earlier process is
-    /// skipped without leaving a marker, and the marker then settles any race
-    /// between allocators that both scanned before either had written anything.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the scan fails, or when a marker cannot be created
-    /// for any reason other than already existing.
-    pub(super) fn claim(&self, suffix: &Suffix) -> Result<Claim, String> {
-        if suffix_is_taken(&self.target_dir, suffix)? {
-            return Ok(Claim::Taken);
-        }
-        let marker = suffix.package_name();
-        match self.root.create_dir(&marker) {
-            Ok(()) => Ok(Claim::Reserved),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(Claim::Taken),
-            Err(error) => Err(path_error(
-                "reserving",
-                &self.target_dir.join(RESERVATIONS).join(&marker),
-                &error,
-            )),
         }
     }
 }
@@ -257,53 +165,23 @@ impl Reservations {
 ///
 /// Returns an error when the build directory exists but cannot be read; a build
 /// directory that does not exist yet holds nothing.
-pub(super) fn suffix_is_taken(target_dir: &Utf8Path, suffix: &Suffix) -> Result<bool, String> {
-    let package = suffix.package_name();
+pub(super) fn suffix_is_taken(target_dir: &Utf8Path, suffix: &str) -> Result<bool, String> {
+    let package = format!("fx_{suffix}");
     let prefix = format!("{package}-");
-    let build_path = target_dir.join("debug/build");
-    let build = match Dir::open_ambient_dir(&build_path, ambient_authority()) {
+    let build = match Dir::open_ambient_dir(target_dir.join("debug/build"), ambient_authority()) {
         Ok(build) => build,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(path_error("opening", &build_path, &error)),
+        Err(error) => return Err(error.to_string()),
     };
-    let entries = build
-        .entries()
-        .map_err(|error| path_error("listing", &build_path, &error))?;
-    for listing in entries {
-        if entry_matches(listing, &package, &prefix, &build_path)? == Some(true) {
+    for listing in build.entries().map_err(|error| error.to_string())? {
+        let name = listing
+            .and_then(|found| found.file_name())
+            .map_err(|error| error.to_string())?;
+        if name.starts_with(&prefix) || name == package {
             return Ok(true);
         }
     }
     Ok(false)
-}
-
-/// Classifies one entry yielded by a scan of a shared build directory.
-///
-/// Returns `Some(true)` when the entry names the package, `Some(false)` when it
-/// does not, and `None` when the entry vanished between the listing and the
-/// read. A directory can be removed by Cargo or a sibling fixture during the
-/// scan, and that is absence rather than failure; every other I/O error is
-/// fail-closed, because a scan that could not run must not report a name free.
-///
-/// # Errors
-///
-/// Returns the operation, the build path and the underlying error when the
-/// entry cannot be read for a reason other than having vanished.
-fn entry_matches(
-    entry: std::io::Result<cap_std::fs_utf8::DirEntry>,
-    package: &str,
-    prefix: &str,
-    build_path: &Utf8Path,
-) -> Result<Option<bool>, String> {
-    let found = match entry {
-        Ok(found) => found,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(path_error("reading an entry of", build_path, &error)),
-    };
-    let name = found
-        .file_name()
-        .map_err(|error| path_error("reading an entry of", build_path, &error))?;
-    Ok(Some(name.starts_with(prefix) || name == package))
 }
 
 /// Reads the value of a `name = "..."` line.
@@ -327,7 +205,7 @@ fn quoted_name(line: &str) -> Option<&str> {
 /// `[package]` changes.
 pub(super) fn with_unique_package_name(
     manifest: &str,
-    suffix: &Suffix,
+    suffix: &str,
 ) -> Result<(String, String), String> {
     let mut in_package = false;
     let mut unique = None;
@@ -339,7 +217,7 @@ pub(super) fn with_unique_package_name(
         }
         match quoted_name(line).filter(|_| in_package && unique.is_none()) {
             Some(_) => {
-                let name = suffix.package_name();
+                let name = format!("fx_{suffix}");
                 lines.push(format!("name = \"{name}\""));
                 unique = Some(name);
             }
@@ -360,26 +238,55 @@ fn repository_root() -> Utf8PathBuf {
         .to_path_buf()
 }
 
-/// Creates and returns the absolute target directory shared by every fixture.
+/// Creates and returns the absolute target directory shared by every fixture
+/// crate.
 ///
-/// The creation is deliberate: the directory must exist before any fixture
-/// resolves a suffix or writes a log, so this is a create-and-return command,
-/// not a query. It sits inside the caller's `CARGO_TARGET_DIR` when one is
-/// exported, else inside the repository's `target`, so it is warm on a second
-/// run and `cargo clean` removes it.
+/// It sits inside the caller's `CARGO_TARGET_DIR` when one is exported, else
+/// inside the repository's `target`, so it is warm on a second run and `cargo
+/// clean` removes it. The name says "ensure" because the call creates the
+/// directory as well as resolving it.
+///
+/// # Errors
+///
+/// Returns an error when the directory cannot be created or its path resolved.
 #[expect(
     clippy::disallowed_methods,
     reason = "fixture crates must share the target directory the host Cargo invocation is using, so the helper reads the ambient CARGO_TARGET_DIR"
 )]
-pub(super) fn shared_target_dir() -> Result<Utf8PathBuf, String> {
+pub fn ensure_shared_target_dir() -> Result<Utf8PathBuf, String> {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map_or_else(|_| repository_root().join("target"), Utf8PathBuf::from);
     let directory = base.join("theoremc-fixture-builds");
     Dir::create_ambient_dir_all(&directory, ambient_authority())
-        .map_err(|error| path_error("creating", &directory, &error))?;
+        .map_err(|error| error.to_string())?;
     directory
         .canonicalize_utf8()
-        .map_err(|error| path_error("canonicalizing", &directory, &error))
+        .map_err(|error| error.to_string())
+}
+
+/// The directory name, under the shared target, that holds fixture sources.
+///
+/// `suffix_is_taken` scans exactly this layout's sibling `debug/build`, so the
+/// sources directory cannot be mistaken for a generated build directory.
+const SOURCES_DIR_NAME: &str = "sources";
+
+/// Creates and returns the directory every fixture crate's sources live in.
+///
+/// The sources live inside the shared target rather than in `$TMPDIR` so that
+/// `cargo clean` removes them with the artefacts they produced, and so that an
+/// interrupted run cannot leave fixture crates behind in a directory the build
+/// tool never cleans.
+///
+/// # Errors
+///
+/// Returns an error when the directory cannot be created or its path resolved.
+pub fn ensure_shared_target_sources_dir() -> Result<Utf8PathBuf, String> {
+    let directory = ensure_shared_target_dir()?.join(SOURCES_DIR_NAME);
+    Dir::create_ambient_dir_all(&directory, ambient_authority())
+        .map_err(|error| error.to_string())?;
+    directory
+        .canonicalize_utf8()
+        .map_err(|error| error.to_string())
 }
 
 /// Returns the absolute Cargo home every fixture build shares, creating it if

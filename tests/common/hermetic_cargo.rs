@@ -50,12 +50,12 @@ pub fn hermetic_cargo(
 /// Returns the plain-build command, pinning build-script output to the target.
 ///
 /// A plain `cargo build` writes the generated suite to
-/// `<target_dir>/debug/build`, which is exactly where [`super::fixture_build`]
-/// looks; an inherited or configured `build.build-dir` would move it. Pinning
-/// `CARGO_BUILD_BUILD_DIR` to the target reproduces Cargo's default layout and
-/// defeats that override. The pin is deliberately limited to builds: `cargo
-/// kani` keeps its own build directory under `<target_dir>/kani` and fails with
-/// a bare "No such file or directory" if one is imposed.
+/// `<target_dir>/debug/build`, which is exactly where a fixture's generated
+/// suite is read from; an inherited or configured `build.build-dir` would move
+/// it. Pinning `CARGO_BUILD_BUILD_DIR` to the target reproduces Cargo's default
+/// layout and defeats that override. The pin is deliberately limited to builds:
+/// `cargo kani` keeps its own build directory under `<target_dir>/kani` and
+/// fails with a bare "No such file or directory" if one is imposed.
 #[must_use]
 pub fn hermetic_cargo_build(
     manifest_dir: &Utf8Path,

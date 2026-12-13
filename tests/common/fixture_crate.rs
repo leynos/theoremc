@@ -1,22 +1,17 @@
 //! Capability-scoped build-fixture helpers for integration tests.
 
-use std::io;
 use std::time::{Duration, SystemTime};
 
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use filetime::FileTime;
 
-use super::BuildLog;
-use super::build_support_manifest::fixture_build_support_cargo_toml;
-use super::fixture_build::{self, FixtureIdentity};
-use super::fixture_inspection::{find_suite_in_build_root, path_is_present};
+use super::fixture_inspection::{candidate_suite_paths, find_suite_in_build_root, path_is_present};
 use super::fixture_isolation::{
-    Env, FixtureLock, Reservations, first_unused_suffix, fixture_cargo_home, seeded_lock,
-    shared_target_dir, unique_suffix, with_unique_package_name,
+    Env, FixtureLockTemplate, ensure_shared_target_dir, ensure_shared_target_sources_dir,
+    first_unused_suffix, fixture_cargo_home, seeded_lock, unique_suffix, with_unique_package_name,
 };
-use super::fixture_running_build::RunningBuild;
-use super::io_context::path_error;
+use super::fixture_reservation::Reservations;
 use super::lock_file::PackageName;
 
 /// Source for the repository build script copied into fixture crates.
@@ -82,9 +77,9 @@ impl FixtureCrate {
     /// fixture, and resolves from the fixture Cargo home, so it never waits on
     /// the caller's package-cache lock. Its package gets a short unique name,
     /// which keeps each fixture's build artefacts apart inside that directory.
-    ///
-    /// The suffix is claimed atomically (see [`Reservations`]) rather than only
-    /// scanned for, so two fixtures racing for the same name cannot both win.
+    /// The sources live under the shared target too, so an interrupted run
+    /// cannot leave them in `$TMPDIR`; a `cargo clean` removes them with the
+    /// artefacts they produced.
     ///
     /// `lock` names the committed template whose versions the fixture starts
     /// from, so it must describe exactly the manifest's dependency graph: the
@@ -103,30 +98,31 @@ impl FixtureCrate {
     pub fn new(
         cargo_toml: &str,
         lib_rs: &str,
-        lock: FixtureLock,
+        lock: FixtureLockTemplate,
         environment: &impl Env,
     ) -> Result<Self, String> {
-        let target_dir = shared_target_dir()?;
+        let target_dir = ensure_shared_target_dir()?;
         let cargo_home = fixture_cargo_home(environment)?;
+        // Allocation happens before any fixture command runs, so ADR-0020's
+        // command lock is not held here. The claim itself is atomic instead,
+        // which is what stops two processes that scanned the same instant from
+        // taking one suffix.
         let reservations = Reservations::open_or_create(&target_dir)?;
-        let suffix = first_unused_suffix(unique_suffix, |candidate| reservations.claim(candidate))?;
+        let suffix = first_unused_suffix(unique_suffix, |taken| {
+            reservations.claim(taken).map(|claimed| !claimed)
+        })?;
         let (manifest, package_name) = with_unique_package_name(cargo_toml, &suffix)?;
         let seed = seeded_lock(lock, PackageName(&package_name))?;
-        let temp_dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let sources_dir = ensure_shared_target_sources_dir()?;
+        let temp_dir = tempfile::Builder::new()
+            .prefix("fixture-")
+            .tempdir_in(&sources_dir)
+            .map_err(|error| error.to_string())?;
         let manifest_dir = Utf8Path::from_path(temp_dir.path())
-            .ok_or_else(|| {
-                format!(
-                    "temporary fixture root {} is not valid UTF-8 (package {package_name})",
-                    temp_dir.path().display(),
-                )
-            })?
+            .ok_or_else(|| "temp dir path is not valid UTF-8".to_owned())?
             .to_path_buf();
-        let dir = Dir::open_ambient_dir(&manifest_dir, ambient_authority()).map_err(|error| {
-            format!(
-                "{} (package {package_name}, shared target {target_dir})",
-                path_error("opening the fixture root", &manifest_dir, &error),
-            )
-        })?;
+        let dir = Dir::open_ambient_dir(&manifest_dir, ambient_authority())
+            .map_err(|error| error.to_string())?;
         let fixture = Self {
             _temp_dir: temp_dir,
             manifest_dir,
@@ -143,8 +139,6 @@ impl FixtureCrate {
 
     /// Writes the manifest, seeded lock, build script, library source and the
     /// build-support crate into the fixture directory.
-    /// `seed` is the seeded lock; a test that needs a barrier build replaces
-    /// `build.rs` afterwards with `install_barrier`, which is not this seam.
     fn write_scaffold(&self, manifest: &str, lib_rs: &str, seed: &str) -> Result<(), String> {
         let build_support_manifest = fixture_build_support_cargo_toml(BUILD_SUPPORT_CARGO_TOML)?;
         let files = [
@@ -175,7 +169,7 @@ impl FixtureCrate {
     pub fn read_to_string(&self, path: &Utf8Path) -> Result<String, String> {
         self.dir
             .read_to_string(path.as_str())
-            .map_err(|error| self.io_error("reading", &self.absolute(path), &error))
+            .map_err(|error| error.to_string())
     }
 
     /// Writes `contents` to a path relative to the fixture crate root.
@@ -190,11 +184,11 @@ impl FixtureCrate {
         {
             self.dir
                 .create_dir_all(parent)
-                .map_err(|error| self.io_error("creating", &self.absolute(parent), &error))?;
+                .map_err(|error| error.to_string())?;
         }
         self.dir
             .write(path.as_str(), contents)
-            .map_err(|error| self.io_error("writing", &self.absolute(path), &error))
+            .map_err(|error| error.to_string())
     }
 
     /// Creates a directory relative to the fixture crate root.
@@ -205,19 +199,17 @@ impl FixtureCrate {
     pub fn create_dir(&self, path: &Utf8Path) -> Result<(), String> {
         self.dir
             .create_dir_all(path)
-            .map_err(|error| self.io_error("creating", &self.absolute(path), &error))
+            .map_err(|error| error.to_string())
     }
 
     /// Reports whether a fixture path exists.
     ///
     /// # Errors
     ///
-    /// Returns an error, naming the resolved path and fixture, for any
-    /// inspection failure other than a missing path.
+    /// Returns an error for any inspection failure other than a missing path,
+    /// so a caller cannot mistake an unreadable path for an absent one.
     pub fn path_exists(&self, path: &Utf8Path) -> Result<bool, String> {
-        let absolute = self.absolute(path);
         path_is_present(&self.dir, path)
-            .map_err(|error| format!("{error}; inspecting {absolute} ({})", self.context()))
     }
 
     /// Returns a fixture path's modification time.
@@ -231,13 +223,7 @@ impl FixtureCrate {
             .metadata(path)
             .and_then(|metadata| metadata.modified())
             .map(cap_std::time::SystemTime::into_std)
-            .map_err(|error| {
-                self.io_error(
-                    "reading the modification time of",
-                    &self.absolute(path),
-                    &error,
-                )
-            })
+            .map_err(|error| error.to_string())
     }
 
     /// Writes `contents` and advances the target and parent mtimes.
@@ -264,12 +250,12 @@ impl FixtureCrate {
     /// Returns an error when the target file does not exist or cannot be
     /// written.
     pub fn overwrite_in_place(&self, path: &Utf8Path, contents: &str) -> Result<(), String> {
-        self.dir.metadata(path.as_str()).map_err(|error| {
-            self.io_error("reading the metadata of", &self.absolute(path), &error)
-        })?;
+        self.dir
+            .metadata(path.as_str())
+            .map_err(|error| error.to_string())?;
         self.dir
             .write(path.as_str(), contents)
-            .map_err(|error| self.io_error("overwriting", &self.absolute(path), &error))
+            .map_err(|error| error.to_string())
     }
 
     /// Overwrites an existing fixture file and advances its mtime.
@@ -303,72 +289,29 @@ impl FixtureCrate {
         &self.target_dir
     }
 
+    /// Returns the unique package name this fixture builds under.
+    #[must_use]
+    pub fn package_name(&self) -> &str {
+        &self.package_name
+    }
+
     /// Returns the Cargo home the fixture's builds resolve from.
     #[must_use]
     pub fn cargo_home(&self) -> &Utf8Path {
         &self.cargo_home
     }
 
-    /// Returns the generated package name, which the seeded lock's root uses.
-    #[must_use]
-    pub fn package_name(&self) -> &str {
-        &self.package_name
-    }
-
-    /// Runs `cargo build` in the fixture crate.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same diagnostic as [`Self::cargo_build_log`].
-    pub fn cargo_build(&self) -> Result<(), String> {
-        self.cargo_build_log().map(|_| ())
-    }
-
-    /// Runs `cargo build -vv --color never` and returns the combined log.
-    ///
-    /// # Errors
-    ///
-    /// Returns the command and working directory with the underlying error when
-    /// Cargo cannot start, or the exit status with separately labelled stdout
-    /// and stderr when Cargo runs and fails.
-    pub fn cargo_build_log(&self) -> Result<BuildLog, String> {
-        fixture_build::build_log(&self.identity())
-    }
-
-    /// Runs the frozen build against `cargo_home` instead of the fixture's own.
-    ///
-    /// This is the narrow seam the offline-failure regression needs: a build
-    /// pointed at a Cargo home the fetch step never populated must fail at once.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same diagnostic as [`Self::cargo_build_log`].
-    pub fn cargo_build_log_in(&self, cargo_home: &Utf8Path) -> Result<BuildLog, String> {
-        fixture_build::build_log_in(&self.identity(), cargo_home)
-    }
-
     /// Finds the theorem suite generated by a fixture build.
     ///
-    /// Returns `Ok(None)` for an unbuilt fixture or a build that wrote no
-    /// `theorem_suite.rs`, so absence is distinct from failed inspection.
+    /// Returns `Ok(None)` when the fixture has not been built, or its build
+    /// wrote no `theorem_suite.rs`, so a caller can distinguish an unbuilt
+    /// fixture from a failed inspection.
     ///
     /// # Errors
     ///
     /// Returns an error when the build output cannot be inspected.
     pub fn find_generated_suite(&self) -> Result<Option<String>, String> {
         find_suite_in_build_root(&self.target_dir.join("debug/build"), &self.package_name)
-    }
-
-    /// Starts `cargo build -vv --color never` without waiting for it.
-    ///
-    /// Concurrency tests use this to observe a build while it runs; every other
-    /// caller should prefer [`Self::cargo_build`].
-    ///
-    /// # Errors
-    ///
-    /// Returns the command and working directory when Cargo cannot start.
-    pub fn spawn_cargo_build(&self) -> Result<RunningBuild, String> {
-        fixture_build::spawn_build(&self.identity())
     }
 
     /// Reads the theorem suite generated by a fixture build.
@@ -378,39 +321,9 @@ impl FixtureCrate {
     /// Returns an error when the build output cannot be inspected or no
     /// generated theorem suite is present.
     pub fn generated_suite_contents(&self) -> Result<String, String> {
-        fixture_build::generated_suite_contents(&self.identity())
-    }
-
-    /// Returns the fixture's resolved absolute path for a relative path.
-    fn absolute(&self, path: &Utf8Path) -> Utf8PathBuf {
-        self.manifest_dir.join(path)
-    }
-
-    /// Describes the fixture identity for build and lookup errors.
-    fn identity(&self) -> FixtureIdentity {
-        FixtureIdentity::new(
-            &self.package_name,
-            &self.manifest_dir,
-            &self.target_dir,
-            &self.cargo_home,
-        )
-    }
-
-    /// Formats an I/O error with the operation, path and fixture identity.
-    fn io_error(&self, operation: &str, path: &Utf8Path, error: &io::Error) -> String {
-        format!(
-            "{} ({})",
-            path_error(operation, path, error),
-            self.context()
-        )
-    }
-
-    /// Describes the fixture for interpolation into an error message.
-    fn context(&self) -> String {
-        format!(
-            "fixture package {} at {}, shared target {}",
-            self.package_name, self.manifest_dir, self.target_dir,
-        )
+        self.find_generated_suite()?.ok_or_else(|| {
+            suite_not_found_message(&self.package_name, &self.manifest_dir, &self.target_dir)
+        })
     }
 
     /// Advances the modification time of `path`'s parent directory.
@@ -425,14 +338,60 @@ impl FixtureCrate {
 
     /// Advances `path`'s modification time to defeat Cargo caching.
     fn advance_mtime(&self, path: &Utf8Path) -> Result<(), String> {
-        let absolute_path = self.absolute(path);
+        let absolute_path = self.manifest_dir.join(path);
         let advanced_mtime = SystemTime::now()
             .checked_add(Duration::from_secs(2))
             .ok_or_else(|| "advanced modification time overflowed".to_owned())?;
         filetime::set_file_mtime(&absolute_path, FileTime::from_system_time(advanced_mtime))
-            .map_err(|error| {
-                self.io_error("advancing the modification time of", &absolute_path, &error)
-            })
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// Describes a suite lookup that found nothing, naming what it searched.
+///
+/// A bare "not found" cannot distinguish an unbuilt fixture from one whose
+/// build wrote its suite somewhere else, so the message carries the package,
+/// the fixture root, the shared target and every candidate path tried. Pure, so
+/// the diagnostic is tested without provoking a real missing-suite state.
+fn suite_not_found_message(
+    package_name: &str,
+    manifest_dir: &Utf8Path,
+    target_dir: &Utf8Path,
+) -> String {
+    let build_root = target_dir.join("debug/build");
+    let attempted = candidate_suite_paths(&build_root, package_name);
+    format!(
+        "no generated theorem_suite.rs was found for fixture package {package_name} at \
+         {manifest_dir} (shared target {target_dir}); attempted under {build_root}: [{attempted}]",
+    )
+}
+
+/// Builds a fixture manifest with lints disabled for build-script tests.
+fn fixture_build_support_cargo_toml(manifest: &str) -> Result<String, String> {
+    let mut removed_lints = false;
+    let mut inside_lints = false;
+    let mut retained_lines = Vec::new();
+
+    for line in manifest.lines() {
+        let trimmed_line = line.trim();
+        let is_section_header = trimmed_line.starts_with('[') && trimmed_line.ends_with(']');
+        if is_section_header {
+            inside_lints = false;
+            if trimmed_line == "[lints]" {
+                removed_lints = true;
+                inside_lints = true;
+                continue;
+            }
+        }
+        if !inside_lints {
+            retained_lines.push(line);
+        }
+    }
+
+    if removed_lints {
+        Ok(format!("{}\n", retained_lines.join("\n")))
+    } else {
+        Err("build-support manifest must contain a [lints] table".to_owned())
     }
 }
 

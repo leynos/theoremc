@@ -555,6 +555,56 @@ reconciliation adds no feature scope, only the conflict resolution and the
 `build_log_in` seam that #284's own offline-failure test requires. No
 escalation record exists for this reconciliation either.
 
+## Fourth reconciliation: merge of #281/#197 (2026-12-13)
+
+`main` advanced once more, from `a9334791` to `0945f96c` (the squash of
+[#281][^pr281], "Serialize and bound the fixture cargo builds behind the BDD
+suites"). That change implemented [ADR-0020][^adr20] and therefore superseded
+most of this plan's concurrency machinery by *deciding against its premise*:
+fixture commands are now serialized across processes behind
+`<shared-target>/fixture-cargo.lock` and bounded by a 540-second deadline, a
+1140-second per-test budget, a Linux `sh` supervisor, a process-group kill, a 4
+MiB per-stream output cap, and fixture sources under
+`theoremc-fixture-builds/sources` instead of `$TMPDIR`. This plan's own barrier,
+`RunningBuild`, bounded cleanup, process-group kill and concurrent two-build
+regressions all existed to make *concurrent* nested builds safe. ADR-0020 makes
+them serial instead, so those modules are dropped rather than re-merged;
+keeping both would leave two contradictory answers to the same question in the
+tree.
+
+What remains genuinely distinct, and is re-laid on ADR-0020's foundation:
+
+- **Atomic suffix allocation.** ADR-0020's lock covers fixture *commands*, but
+  `FixtureCrate::new` chooses the suffix before any command runs and holds no
+  lock. Two processes can still scan the shared target at the same instant and
+  both take one suffix — precisely the artefact-sharing path issue #143
+  describes. Allocation now claims the suffix with an atomic `create_dir`
+  marker under `<shared-target>/fixture-reservations`
+  (`tests/common/fixture_reservation.rs`), and the stale-build scan still runs
+  first so a name an earlier process left is skipped without a marker.
+- **Diagnostics.** A spawn failure now names the command, its arguments and its
+  working directory, because a bare `ENOENT` cannot. A suite lookup that finds
+  nothing reports the package, the fixture root, the shared target and every
+  candidate suite path, instead of the previous bare "not found".
+- **The plain-build pin.** `hermetic_cargo_build` re-adds the
+  `CARGO_BUILD_BUILD_DIR` pin for `cargo build` only, so a configured
+  `build.build-dir` cannot move the generated suite away from where the fixture
+  reads it. ADR-0020 removed the variable from the environment but did not pin
+  it, which leaves a configured value free to move the output.
+
+Dropped with the concurrency premise: `fixture_barrier`, `RunningBuild` and its
+bounded cleanup, `fixture_logs`, the two real-concurrent-build regressions in
+`build_suite_bdd`, `fixture_isolation_proptests`, `command_run`, and the
+duplicate `build_support_manifest` (which ADR-0020 now owns inside
+`fixture_crate`). The tolerances remain exceeded for the reasons already
+recorded; this reconciliation is smaller than the third, because it removes
+more than it adds. No escalation record exists for it either.
+
+[^pr281]: GitHub pull request #281,
+    <https://github.com/leynos/theoremc/pull/281>.
+[^adr20]: ADR-0020, "Serialize and bound fixture cargo commands",
+    <https://github.com/leynos/theoremc/blob/main/docs/adrs/adr-0020-serialize-and-bound-fixture-cargo-commands.md>.
+
 [^issue]: GitHub issue #143,
     <https://github.com/leynos/theoremc/issues/143>.
 [^pull]: GitHub pull request #289,

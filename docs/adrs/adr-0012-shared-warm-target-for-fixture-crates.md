@@ -11,10 +11,10 @@ a committed template lock from a dedicated Cargo home and builds `--frozen`.
 The original decision text is preserved here as history; see
 [Amendments](#amendments).
 
-**Amended by ADR-0012 (2026-11-06), (2026-11-12), (2026-11-23) and
-(2026-12-13).** Each date is a targeted correction that preserves the accepted
-decision rather than replacing it. The corrections are listed under
-[Amendments](#amendments); the 2026-12-13 entry adds the bounded fixture build.
+Amended by [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md)
+(2026-11-23), which serializes every fixture command across processes, bounds
+it with a deadline, moves fixture sources under the shared target and stops
+copying the build-support crate into each fixture.
 
 ## Date
 
@@ -81,72 +81,6 @@ carries serial 0012, and its serial is stable from this point.
 References to "ADR 011" or "ADR-011" in earlier discussions describe this
 decision. They are historical context only and do not name a current record.
 
-## Addendum (2026-11-23): atomic reservation and pinned build layout
-
-The 2026-11-06 addendum called a name clash impossible because the allocator
-refused any suffix the shared target already held build directories for. That
-scan is a check, not a reservation: two processes could both scan a free name
-before either had written anything, and both would take it. The guarantee is
-now an atomic one.
-
-- Each allocated suffix is reserved by creating
-  `<shared-target>/fixture-reservations/fx_<suffix>` with `create_dir`. A
-  `create_dir` that fails with `AlreadyExists` loses the race and the allocator
-  retries with the next candidate; any other error fails the fixture with the
-  operation and path. The reservation, not the scan, is the authority for
-  uniqueness. Markers are left behind after a fixture is dropped: they are
-  inert in the same way as stale build directories, and `cargo clean` removes
-  them.
-- A directory that vanishes between a listing and a read of `debug/build` is
-  treated as absent rather than as an error. That race is expected in a shared
-  target; every other I/O error stays fail-closed, because a scan that cannot
-  run must not report a name free.
-- The child `cargo` is pinned to the layout the lookup expects. A plain
-  `cargo build` receives `CARGO_BUILD_BUILD_DIR` equal to its
-  `CARGO_TARGET_DIR`, so an inherited or configured `build.build-dir` cannot
-  move build-script output away from `<target>/debug/build`. The pin is
-  deliberately limited to builds: `cargo kani` keeps its own build directory
-  under `<target>/kani`, and imposing an outer one makes it fail with a bare
-  "No such file or directory". `CARGO_BUILD_TARGET` is removed alongside
-  `CARGO_BUILD_TARGET_DIR`, so an exported build target cannot retarget the
-  build. `hermetic_cargo` rejects a relative target directory rather than
-  letting it mean something different in the child's working directory.
-  Inherited `RUSTFLAGS` are deliberately left in place: the fixture must
-  compile with the same flags as the gate that started it.
-- Removing `CARGO_BUILD_TARGET` clears the environment override only. A
-  `build.target` set in an ancestor or `CARGO_HOME` `config.toml` still
-  applies, and it moves build-script output below
-  `<target>/<triple>/debug/build`, which the lookup does not read. Cargo offers
-  no supported way to unset a configured target from the command line, so this
-  remains a known limitation: a host whose Cargo configuration sets
-  `build.target` cannot run the fixture suites until that configuration is
-  removed or the lookup learns the target layout.
-- Cleaning the shared target while builds are active is unsupported.
-  `cargo clean`, or any external removal of `theoremc-fixture-builds`, can
-  delete a build directory a live fixture is reading. The helpers report the
-  missing operation and path when that happens, but they do not lock the target
-  against it.
-
-## Addendum (2026-12-13): bounded fixture builds
-
-A shared warm target means a fixture build can be blocked on the target's
-build-directory lock by another build, so a wait that never returns would hang
-the suite rather than fail it. Nextest bounds each test, but a direct
-`cargo test` run does not, so the helpers carry their own deadline.
-
-- Every blocking fixture build waits with `RunningBuild::wait_within` under
-  `FIXTURE_BUILD_BOUND`, one hour, in `tests/common/fixture_build.rs`. The
-  bound covers the barrier warm-up and the measured builds alike.
-- A child that overruns is killed and reaped, and the failure reports the
-  deadline and the fixture identity. A spawn failure and a completed failure
-  keep their own labelled shapes. No path leaves a child holding the shared
-  lock after the wait returns.
-- The concurrency regression treats a build-directory lock notice as evidence
-  only when the child's stderr matches Cargo's full "Blocking waiting for file
-  lock on build directory" text; a package-cache wait is a different lock and
-  is rejected. The developer's guide records the helpers that start and hold
-  these builds.
-
 ## Amendments
 
 - **2026-11-06, unique names.** The clock and sequence number alone could
@@ -160,13 +94,27 @@ the suite rather than fail it. Nextest bounds each test, but a direct
   fixture seeds a committed template lock with only its root entry renamed,
   resolves from a dedicated Cargo home, and runs `--frozen`. The original
   decision text above stays as history.
-- **2026-11-23, atomic reservation and pinned build layout.** Suffix uniqueness
-  is now an atomic `create_dir` reservation, not only a scan; a plain build pins
-  `CARGO_BUILD_BUILD_DIR` so build-script output stays where the lookup reads
-  it.
-- **2026-12-13, bounded fixture builds.** Every blocking fixture build carries
-  `FIXTURE_BUILD_BOUND`; an overrun is killed and reaped, and the concurrency
-  regression requires the full build-directory lock notice.
+- **2026-12-13, cross-process lock and a deadline.** Amended by
+  [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md): the
+  nextest group is not by itself a serialization guarantee, because under
+  nextest every test is a process and an in-process mutex serializes nothing.
+  Each fixture command now holds a cross-process advisory lock for its whole
+  lifetime and runs under a deadline, so the frozen builds added by ADR-0019
+  still run one at a time across processes. Fixture sources move under
+  `theoremc-fixture-builds/sources` so `cargo clean` removes them, and each
+  generated manifest is its own `[workspace]` root. Where this record says
+  third-party dependencies "compile once per run", read: once per warm target,
+  and a `cargo clean` or a different `CARGO_TARGET_DIR` starts a new one.
+- **2026-12-13, atomic suffix reservation.** ADR-0020 serializes fixture
+  *commands*, but a fixture's suffix is allocated in `FixtureCrate::new`,
+  before any command runs and while no lock is held. Two processes could
+  therefore scan the shared target at the same instant, both find a candidate
+  free, and both take it, which is the artefact-sharing path issue #143
+  describes. Allocation now claims the suffix with an atomic `create_dir`
+  marker under `<shared-target>/fixture-reservations`, so the loser of a race
+  is told `AlreadyExists` and asks for the next candidate. The stale-build scan
+  still runs first, so a name left by an earlier process is skipped without
+  leaving a marker.
 
 ## Addendum (2026-11-23): fetch once, then build frozen
 

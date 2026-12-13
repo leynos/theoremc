@@ -141,6 +141,11 @@
   frozen](adrs/adr-0019-fetch-once-then-build-fixtures-frozen.md)
   - Decision record for the dedicated fixture Cargo home, the committed
     template locks and `--frozen` fixture builds, amending ADR 0012.
+- [Architectural decision record (ADR) 0020: serialize and bound fixture cargo
+  commands](adrs/adr-0020-serialize-and-bound-fixture-cargo-commands.md)
+  - Decision record for the cross-process fixture lock, the fixture command
+    deadline, fixture sources under the shared target, and the amendment to
+    ADR-0012.
 
 ## Requests for comments
 
@@ -256,3 +261,7 @@
   - [Align the workspace lint baseline with `leynos/netsuke`](execplans/issue-98-align-the-workspace-lint-baseline-with-leynos-netsuke.md)
     - ExecPlan for the baseline comparison, divergences, generated Kani gate,
       and policy contract.
+  - [Serialize and warm the fixture cargo builds behind the BDD
+    suites](execplans/issue-197-theorem-file-macro-bdd-runs-nine-cold-fixture-builds-in-parallel-under-nextest-and-blocks-the-host.md)
+    - ExecPlan for the fixture lock, the command deadline, source placement and
+      the nextest contract for issue #197.

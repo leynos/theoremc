@@ -10,10 +10,6 @@ mod build_script;
 mod discovery;
 mod suite;
 
-// Re-exported for the fixture build scripts that must use capability-scoped
-// filesystem types without adding their own dependency lines.
 pub use build_script::{BuildScriptError, BuildScriptOutput, prepare_build_script};
-pub use camino;
-pub use cap_std;
 pub use discovery::{BuildDiscovery, BuildDiscoveryError, discover_theorem_inputs};
 pub use suite::{BuildSuiteError, write_theorem_suite};

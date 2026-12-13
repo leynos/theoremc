@@ -1,13 +1,17 @@
-//! Regression tests for adapting fixture manifests to standalone crates and for
-//! the lifetime of a fixture's temporary source root.
+//! Regression tests for shared fixture crate layout and build outcomes.
+//!
+//! The layout tests prove a fixture reads only its own build directories. The
+//! outcome tests prove a killed build is never reported as a success, whatever
+//! its partial log happens to contain.
 
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
-use super::super::build_support_manifest::fixture_build_support_cargo_toml;
-use super::super::fixture_isolation::{FixtureLock, PROCESS_ENVIRONMENT};
+use super::super::fixture_build::build_log_outcome;
+use super::super::fixture_command::FixtureOutcome;
+use super::super::fixture_crate::suite_not_found_message;
 use super::super::suite_layout::{package_directories, read_suite};
-use super::{BUILD_SUPPORT_CARGO_TOML, FixtureCrate};
+use crate::CommandOutput;
 
 /// A shared `target/debug/build` holding two builds of `fx_ab`, one of the
 /// similarly named `fx_abc`, and a generated suite for the first `fx_ab` only.
@@ -53,6 +57,32 @@ fn a_generated_suite_is_read_from_its_build_directory() {
     );
 }
 
+/// A suite-not-found message names the fixture identity and the target.
+///
+/// The bare `ENOENT` in issue #143 could not be diagnosed because nothing in it
+/// identified the fixture. This message must, so a captured CI failure says
+/// which fixture was looked for and where.
+#[test]
+fn a_suite_not_found_message_names_the_fixture_and_the_target() {
+    let message = suite_not_found_message(
+        "fx_ab",
+        Utf8Path::new("/fixtures/fx_ab"),
+        Utf8Path::new("/targets/theoremc-fixture-builds"),
+    );
+
+    for fragment in [
+        "fx_ab",
+        "/fixtures/fx_ab",
+        "/targets/theoremc-fixture-builds",
+        "debug/build",
+    ] {
+        assert!(
+            message.contains(fragment),
+            "the diagnostic must name {fragment:?}, got: {message}"
+        );
+    }
+}
+
 #[test]
 fn a_build_directory_without_a_suite_reads_as_none() {
     let (_temp, dir) = shared_build_directory();
@@ -61,138 +91,69 @@ fn a_build_directory_without_a_suite_reads_as_none() {
     assert_eq!(read_suite(&dir, "fx_abc-222"), Ok(None));
 }
 
-#[test]
-fn removes_the_repository_workspace_lints_table() {
-    let fixture_manifest = fixture_build_support_cargo_toml(BUILD_SUPPORT_CARGO_TOML)
-        .expect("repository build-support manifest should have workspace lints");
-
-    assert!(!fixture_manifest.contains("[lints]"));
-    assert!(fixture_manifest.contains("[dev-dependencies]"));
-}
-
-#[test]
-fn preserves_sections_after_workspace_lints() {
-    let manifest = concat!(
-        "[package]\nname = \"fixture\"\n\n",
-        "[lints]\nworkspace = true\n\n",
-        "[dependencies]\nexample = \"1.0.0\"\n",
-    );
-
-    let fixture_manifest = fixture_build_support_cargo_toml(manifest)
-        .expect("fixture manifest should have workspace lints");
-
-    assert!(!fixture_manifest.contains("[lints]"));
-    assert!(fixture_manifest.contains("[dependencies]\nexample = \"1.0.0\""));
-}
-
-#[test]
-fn rejects_a_manifest_without_workspace_lints() {
-    let result = fixture_build_support_cargo_toml("[package]\nname = \"fixture\"\n");
-
-    assert_eq!(
-        result,
-        Err("build-support manifest must contain a [lints] table".to_owned())
-    );
-}
-
-/// A non-`NotFound` inspection failure names the fixture and resolved path.
+/// Builds a completed outcome with `status` and `stdout`.
 ///
-/// A relative path alone cannot say which fixture failed; a file used as a
-/// directory gives a deterministic `NotADirectory` error on every platform that
-/// the integration suite runs on.
+/// `ExitStatus::from_raw` is Unix-only, so the three outcome tests that use it
+/// are gated the same way; the layout tests above run everywhere.
+#[cfg(unix)]
+fn completed(code: i32, stdout: &str) -> FixtureOutcome {
+    use std::os::unix::process::ExitStatusExt;
+
+    FixtureOutcome::Completed(CommandOutput {
+        status: std::process::ExitStatus::from_raw(code << 8),
+        stdout: stdout.to_owned(),
+        stderr: String::new(),
+    })
+}
+
+/// A successful build returns its log.
+#[cfg(unix)]
 #[test]
-fn a_failed_inspection_names_the_fixture_and_the_resolved_path() {
-    let manifest = "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-    let fixture = FixtureCrate::new(
-        manifest,
-        "//! fixture\n",
-        FixtureLock::BuildSupport,
-        &PROCESS_ENVIRONMENT,
-    )
-    .expect("create the fixture");
-    fixture
-        .write(Utf8Path::new("blocker"), "not a directory")
-        .expect("write the blocking file");
+fn a_successful_build_returns_its_log() -> Result<(), String> {
+    let log = build_log_outcome(completed(0, "Compiling fx_1 v0.1.0"))?;
 
-    let error = fixture
-        .path_exists(Utf8Path::new("blocker/child"))
-        .expect_err("a file used as a directory must fail inspection");
+    if !log.as_str().contains("Compiling fx_1") {
+        return Err(format!("the log must be returned, got: {}", log.as_str()));
+    }
+    Ok(())
+}
+
+/// A completed failing build is an error naming its status and log.
+#[cfg(unix)]
+#[test]
+fn a_completed_failing_build_is_an_error() {
+    let error = build_log_outcome(completed(101, "error[E0308]: mismatched types"))
+        .err()
+        .expect("a non-zero status must fail");
 
     assert!(
-        error.contains("blocker/child"),
-        "the error must name the inspected path: {error}",
-    );
-    let resolved = fixture.manifest_dir().join("blocker/child");
-    assert!(
-        error.contains(resolved.as_str()),
-        "the error must name the resolved path {resolved}: {error}",
-    );
-    assert!(
-        error.contains("fixture package"),
-        "the error must name the fixture identity: {error}",
+        error.contains("cargo build failed") && error.contains("E0308"),
+        "the failure must name the status and carry the log, got: {error}",
     );
 }
 
-/// Two fixtures share a warm target and keep their source roots apart, so
-/// dropping one must not disturb the other or the target.
+/// A killed build is a timeout, even when its partial log contains the
+/// diagnostic a caller expects.
 ///
-/// This is the deterministic half of issue #143: a sibling that cleans up
-/// during a build cannot be the cause if the clean-up is scoped to the fixture
-/// that performed it.
+/// `build_suite_bdd` asserts diagnostics against the log of a *completed*
+/// failing build; if an overrun were accepted, text printed before the kill
+/// could stand in for the real result.
 #[test]
-fn dropping_one_fixture_removes_only_its_own_source_root() {
-    let manifest = "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-    let first = FixtureCrate::new(
-        manifest,
-        "//! first\n",
-        FixtureLock::BuildSupport,
-        &PROCESS_ENVIRONMENT,
-    )
-    .expect("create the first fixture");
-    let second = FixtureCrate::new(
-        manifest,
-        "//! second\n",
-        FixtureLock::BuildSupport,
-        &PROCESS_ENVIRONMENT,
-    )
-    .expect("create the second fixture");
-    let first_root = first.manifest_dir().to_path_buf();
-    let second_root = second.manifest_dir().to_path_buf();
-    let shared = first.target_dir().to_path_buf();
-    second
-        .write(Utf8Path::new("theorems/second.theorem"), "Theorem: Two\n")
-        .expect("write the sibling's theorem");
-
-    let probe_root = |path: &Utf8Path| Dir::open_ambient_dir(path, ambient_authority()).is_ok();
+fn a_timed_out_build_is_reported_as_a_timeout() {
+    let error = build_log_outcome(FixtureOutcome::TimedOut {
+        deadline: std::time::Duration::from_secs(5),
+        elapsed: std::time::Duration::from_secs(6),
+        output: "error[E0308]: mismatched types".to_owned(),
+    })
+    .err()
+    .expect("an overrun must fail");
 
     assert!(
-        probe_root(&first_root),
-        "the first fixture root {first_root} must exist before the drop",
+        error.contains("did not finish within"),
+        "an overrun must be reported as a timeout, got: {error}",
     );
     assert!(
-        probe_root(&second_root),
-        "the second fixture root {second_root} must exist before the drop",
-    );
-
-    drop(first);
-
-    assert!(
-        !probe_root(&first_root),
-        "dropping a fixture must remove its own root {first_root}",
-    );
-    assert!(
-        probe_root(&second_root),
-        "the sibling root {second_root} must survive the drop",
-    );
-    assert!(
-        Dir::open_ambient_dir(&second_root, ambient_authority())
-            .expect("open the surviving sibling root")
-            .metadata("theorems/second.theorem")
-            .is_ok(),
-        "the sibling's files must survive the drop",
-    );
-    assert!(
-        probe_root(&shared),
-        "the shared target {shared} must survive a fixture drop",
+        !error.contains("cargo build failed"),
+        "an overrun must never be reported as a completed failure",
     );
 }
