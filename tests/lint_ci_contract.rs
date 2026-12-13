@@ -106,7 +106,15 @@ impl<'a> Line<'a> {
         COVERAGE_VARIABLES
             .into_iter()
             .chain(MAKEFLAGS_VARIABLES)
-            .find(|name| code.contains(&format!("{name}:")) || code.contains(&format!("{name}=")))
+            .find(|name| {
+                let single = format!("{name}:");
+                let equals = format!("{name}=");
+                let basic = format!("\"{name}\":");
+                let literal = format!("'{name}':");
+                [single, equals, basic, literal]
+                    .iter()
+                    .any(|form| code.contains(form))
+            })
     }
 
     /// Reports whether this line is a pinned Whitaker install step.
@@ -342,6 +350,11 @@ fn runner_overrides_and_shell_masks_are_rejected() {
     assert!(
         verify_workflow(Workflow(&runner)).is_err(),
         "a CARGO override must be rejected, because every stage runs through it"
+    );
+    let quoted = format!("env:\n  \"CARGO\": /usr/bin/true\n{PROTECTED}");
+    assert!(
+        verify_workflow(Workflow(&quoted)).is_err(),
+        "a quoted CARGO key must be rejected"
     );
     let masked = format!("{PROTECTED}  second:\n    steps:\n      - run: make lint||true\n");
     assert!(

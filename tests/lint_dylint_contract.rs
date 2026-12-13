@@ -30,10 +30,17 @@ fn parse_configuration(document: &str) -> Result<TomlValue, String> {
 
 /// Returns the configured `excluded_paths` entries.
 fn exclusions(configuration: &TomlValue) -> Vec<String> {
-    configuration
-        .get("no_std_fs_operations")
-        .and_then(|table| table.get("excluded_paths"))
-        .or_else(|| configuration.get("excluded_paths"))
+    let table = configuration.get("no_std_fs_operations");
+    let nested = table.and_then(|table| table.get("excluded_paths"));
+    // A root key is read only when the Whitaker table is absent; a table that
+    // simply has no exclusions must not fall through to an inactive root value.
+    let root = if table.is_none() {
+        configuration.get("excluded_paths")
+    } else {
+        None
+    };
+    nested
+        .or(root)
         .and_then(TomlValue::as_array)
         .map(|entries| {
             entries
@@ -130,6 +137,35 @@ fn exclusions_are_read_from_the_whitaker_table() -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Verifies that a root key is ignored when the Whitaker table exists.
+#[test]
+fn the_root_key_is_ignored_when_the_table_exists() -> Result<(), String> {
+    let configuration =
+        parse_configuration("excluded_paths = [\"crate::root\"]\n[no_std_fs_operations]\n")?;
+    let found = exclusions(&configuration);
+    if !found.is_empty() {
+        return Err(format!(
+            "an inactive root exclusion must not be read when the table exists; found {found:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// Verifies that an escaped entry cannot be verified and so is rejected.
+#[test]
+fn an_escaped_entry_is_rejected() {
+    let document = concat!(
+        "excluded_paths = [\n",
+        "    # The ambient probe cannot be capability-scoped.\n",
+        "    \"crate::legacy_\\u0069o\",\n",
+        "]\n",
+    );
+    assert!(
+        !is_justified(document, "crate::legacy_io"),
+        "an escaped spelling cannot be matched to its source, so it must fail closed"
+    );
 }
 
 /// Verifies that a mention outside the array does not stand in for an entry.
