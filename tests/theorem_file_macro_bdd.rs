@@ -142,6 +142,9 @@ const PARTIAL_KANI_EVIDENCE_THEOREM: &str = concat!(
     "  verus: \"future backend\"\n",
 );
 
+/// Kani-dependent steps and their skip policy.
+#[path = "theorem_file_macro_bdd/kani_steps.rs"]
+mod kani_steps;
 /// Step bindings that build and assert against real fixture crates.
 #[path = "theorem_file_macro_bdd/steps.rs"]
 mod steps;

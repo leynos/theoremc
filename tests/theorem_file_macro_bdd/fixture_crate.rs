@@ -135,6 +135,7 @@ pub(crate) fn fixture_cargo_toml_for_consumer(
             "name = \"theorem_file_macro_fixture\"\n",
             "version = \"0.1.0\"\n",
             "edition = \"2024\"\n\n",
+            "[workspace]\n\n",
             "[dependencies]\n",
             "theoremc = {{ path = \"{root_manifest_dir}\", features = [\"test-support\"] }}\n\n",
             "[dev-dependencies]\n",
@@ -263,6 +264,24 @@ mod tests {
             expected,
             "consumer manifest should {}a cfg(kani) registration",
             if expected { "carry " } else { "omit " },
+        );
+    }
+
+    /// The manifest is its own workspace root.
+    ///
+    /// Fixture sources live under `<shared-target>/sources`, inside the
+    /// repository tree, so without an empty `[workspace]` table Cargo would
+    /// treat the fixture as a candidate member of the repository workspace and
+    /// refuse to resolve it. This is what the hosted Kani job caught: the
+    /// manifest must declare the empty table.
+    #[test]
+    fn the_manifest_is_its_own_workspace_root() {
+        let manifest = fixture_cargo_toml_for("/repo");
+
+        assert!(
+            manifest.contains("\n[workspace]\n"),
+            "a fixture inside the repository must not join the repository \
+             workspace; got:\n{manifest}",
         );
     }
 }
