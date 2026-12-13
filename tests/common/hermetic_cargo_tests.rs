@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 
 use camino::Utf8Path;
+use rstest::{fixture, rstest};
 
 use super::hermetic_cargo;
 
@@ -30,10 +31,22 @@ fn environment(command: &std::process::Command, name: &str) -> EnvState {
     })
 }
 
-#[test]
-fn builds_into_the_target_directory_it_was_given() {
-    let command = hermetic_cargo(Utf8Path::new("/fixture"), Utf8Path::new("/fixture/target"));
+/// A prepared command for a fixture whose target and home are both its own.
+///
+/// Every case inspects the same command, so it is a shared `rstest` fixture
+/// rather than a call each test repeats.
+#[fixture]
+fn command() -> std::process::Command {
+    hermetic_cargo(
+        Utf8Path::new("/fixture"),
+        Utf8Path::new("/fixture/target"),
+        Utf8Path::new("/fixture/cargo-home"),
+    )
+}
 
+/// Checks that a fixture build writes into the target it was given.
+#[rstest]
+fn builds_into_the_target_directory_it_was_given(command: std::process::Command) {
     assert_eq!(
         environment(&command, "CARGO_TARGET_DIR"),
         EnvState::Exported("/fixture/target".to_owned()),
@@ -41,10 +54,9 @@ fn builds_into_the_target_directory_it_was_given() {
     );
 }
 
-#[test]
-fn removes_the_variables_that_would_move_or_share_the_build() {
-    let command = hermetic_cargo(Utf8Path::new("/fixture"), Utf8Path::new("/fixture/target"));
-
+/// Checks that the variables that would move or share the build are removed.
+#[rstest]
+fn removes_the_variables_that_would_move_or_share_the_build(command: std::process::Command) {
     for variable in ["CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
         assert_eq!(
             environment(&command, variable),
@@ -54,22 +66,30 @@ fn removes_the_variables_that_would_move_or_share_the_build() {
     }
 }
 
-#[test]
-fn runs_in_the_fixture_directory() {
-    let command = hermetic_cargo(Utf8Path::new("/fixture"), Utf8Path::new("/fixture/target"));
+/// Checks that a fixture build exports its own Cargo home.
+#[rstest]
+fn resolves_from_the_fixture_cargo_home(command: std::process::Command) {
+    assert_eq!(
+        environment(&command, "CARGO_HOME"),
+        EnvState::Exported("/fixture/cargo-home".to_owned()),
+        "a fixture build must take its own package-cache lock, not the caller's",
+    );
+}
 
+/// Checks that a fixture build runs in the fixture's manifest directory.
+#[rstest]
+fn runs_in_the_fixture_directory(command: std::process::Command) {
     assert_eq!(
         command.get_current_dir(),
-        Some(std::path::Path::new("/fixture"))
+        Some(std::path::Path::new("/fixture")),
+        "a fixture build must run in the fixture's manifest directory",
     );
 }
 
 #[test]
 fn runs_offline() {
-    let command = hermetic_cargo(Utf8Path::new("/fixture"), Utf8Path::new("/fixture/target"));
-
     assert_eq!(
-        environment(&command, "CARGO_NET_OFFLINE"),
+        environment(&command(), "CARGO_NET_OFFLINE"),
         EnvState::Exported("true".to_owned()),
         "a fixture build must not wait on the registry index",
     );

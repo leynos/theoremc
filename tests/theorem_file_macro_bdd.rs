@@ -11,6 +11,9 @@ mod fixture_crate;
 /// Fixture inputs for referenced-type macro scenarios.
 #[path = "theorem_file_macro_bdd/referenced_type_fixtures.rs"]
 mod referenced_type_fixtures;
+/// Composition of the child build's inherited `rustc` flags.
+#[path = "theorem_file_macro_bdd/rustflags.rs"]
+mod rustflags;
 
 const VALID_SINGLE_THEOREM: &str = concat!(
     "Theorem: SmokeMacro\n",

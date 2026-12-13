@@ -3,8 +3,34 @@
 use std::time::SystemTime;
 
 use camino::Utf8Path;
-use rstest::rstest;
-use test_helpers::{FixtureCrate, toml_section};
+use rstest::{fixture, rstest};
+use test_helpers::{Env, FixtureCrate, FixtureLock, MockEnv, toml_section};
+
+/// A fixture environment with nothing configured.
+///
+/// These tests only write files, so they take the repository-target fallback
+/// explicitly rather than reading the process environment. `MockEnv` panics on
+/// a call with no recorded expectation, so the expectation is declared and
+/// answers `None`, which is how an unset variable reads.
+fn no_environment() -> impl Env {
+    let mut environment = MockEnv::new();
+    environment.expect_string().returning(|_| None);
+    environment
+}
+
+/// A fixture crate with the minimal manifest and library root.
+///
+/// The three tests that write files share this construction, so it is a
+/// fallible `rstest` fixture they take by name and propagate with `?`.
+#[fixture]
+fn fixture_crate() -> Result<FixtureCrate, String> {
+    FixtureCrate::new(
+        MINIMAL_CARGO_TOML,
+        MINIMAL_LIB_RS,
+        FixtureLock::DependencyFree,
+        &no_environment(),
+    )
+}
 
 const MINIMAL_CARGO_TOML: &str = concat!(
     "[package]\n",
@@ -60,9 +86,12 @@ fn toml_section_extracts_expected_section_body(
     assert_eq!(toml_section(document, section_name).as_deref(), expected);
 }
 
-#[test]
-fn write_with_advanced_mtime_marks_created_file_and_parent_newer() -> Result<(), String> {
-    let fixture = FixtureCrate::new(MINIMAL_CARGO_TOML, MINIMAL_LIB_RS)?;
+/// Checks that creating a file marks it and its parent newer than the start.
+#[rstest]
+fn write_with_advanced_mtime_marks_created_file_and_parent_newer(
+    fixture_crate: Result<FixtureCrate, String>,
+) -> Result<(), String> {
+    let fixture = fixture_crate?;
     let write_started = SystemTime::now();
 
     fixture.write_with_advanced_mtime(Utf8Path::new("theorems/created.theorem"), "created")?;
@@ -78,9 +107,12 @@ fn write_with_advanced_mtime_marks_created_file_and_parent_newer() -> Result<(),
     Ok(())
 }
 
-#[test]
-fn overwrite_in_place_with_advanced_mtime_marks_file_newer() -> Result<(), String> {
-    let fixture = FixtureCrate::new(MINIMAL_CARGO_TOML, MINIMAL_LIB_RS)?;
+/// Checks that an in-place overwrite marks the file and parent newer.
+#[rstest]
+fn overwrite_in_place_with_advanced_mtime_marks_file_newer(
+    fixture_crate: Result<FixtureCrate, String>,
+) -> Result<(), String> {
+    let fixture = fixture_crate?;
     let theorem_path = Utf8Path::new("theorems/existing.theorem");
     fixture.write(theorem_path, "before")?;
     let previous_mtime = fixture.modified_time(theorem_path)?;
@@ -99,9 +131,12 @@ fn overwrite_in_place_with_advanced_mtime_marks_file_newer() -> Result<(), Strin
     Ok(())
 }
 
-#[test]
-fn overwrite_in_place_rejects_missing_files() -> Result<(), String> {
-    let fixture = FixtureCrate::new(MINIMAL_CARGO_TOML, "//! fixture\n")?;
+/// Checks that an in-place overwrite never creates a missing file.
+#[rstest]
+fn overwrite_in_place_rejects_missing_files(
+    fixture_crate: Result<FixtureCrate, String>,
+) -> Result<(), String> {
+    let fixture = fixture_crate?;
     fixture.create_dir(Utf8Path::new("theorems"))?;
 
     let result = fixture.overwrite_in_place(Utf8Path::new("theorems/missing.theorem"), "after");
