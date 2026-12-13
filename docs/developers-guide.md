@@ -801,9 +801,9 @@ suite.
   the test process, so the two always agree. A bare invocation exports nothing,
   and the fixtures then fall back to `<repository>/target/…`; that is the same
   directory only when `make fetch` ran with `CURDIR` at the repository root,
-  which is the normal case. If you do run one suite directly and the fixture
-  builds report `no matching package named`, export
-  `THEOREMC_FIXTURE_CARGO_HOME` with the path `make fetch` populated.
+  which is the normal case. For a direct suite invocation whose fixture builds
+  report `no matching package named`, export `THEOREMC_FIXTURE_CARGO_HOME` with
+  the path `make fetch` populated.
 - Each fixture dependency graph has a committed template under
   `tests/fixtures/`, holding a manifest, an empty `src/lib.rs` and a
   `Cargo.lock`. Nothing builds a template; the lock is what a fixture seeds
