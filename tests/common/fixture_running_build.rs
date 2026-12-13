@@ -15,6 +15,7 @@ use camino::Utf8PathBuf;
 use super::BuildLog;
 use super::command_run;
 use super::fixture_build::FixtureIdentity;
+use super::fixture_cleanup::{append_notes, reap_within, terminate_process_group};
 pub(super) use super::fixture_logs::create_log;
 use super::fixture_logs::{read_log, read_log_or_record};
 
@@ -232,10 +233,16 @@ impl RunningBuild {
         };
         // Killing Cargo alone leaves its build script and rustc alive; the
         // process group started for this build lets one signal reach all of
-        // them. Then reap the direct child as usual.
-        terminate_process_group(child.id());
-        drop(child.kill());
-        match child.wait() {
+        // them. Then reap the direct child, recording any failure so the
+        // diagnostic keeps the reason the process tree may still be running.
+        let mut cleanup = Vec::new();
+        if let Err(error) = terminate_process_group(child.id()) {
+            cleanup.push(error);
+        }
+        if let Err(error) = child.kill() {
+            cleanup.push(format!("could not signal the direct child: {error}"));
+        }
+        match reap_within(&mut child) {
             Ok(status) => {
                 // A log that vanished is itself diagnostic, so name it instead
                 // of presenting the stream as empty; whichever log survives is
@@ -250,13 +257,13 @@ impl RunningBuild {
                     "{reason}\n{}",
                     command_run::completed_failure(&self.command, &output),
                 );
-                if unreadable.is_empty() {
-                    report
-                } else {
-                    format!("{report}\nunreadable logs: {}", unreadable.join("; "))
-                }
+                let with_logs = append_notes(report, &unreadable, "unreadable logs");
+                append_notes(with_logs, &cleanup, "cleanup problems")
             }
-            Err(error) => format!("{reason}; also could not reap the child: {error}"),
+            Err(error) => {
+                let report = format!("{reason}; also could not reap the child: {error}");
+                append_notes(report, &cleanup, "cleanup problems")
+            }
         }
     }
 
@@ -312,46 +319,17 @@ impl Drop for RunningBuild {
     ///
     /// A test that returns early must not leave a child holding the shared
     /// build-directory lock, because every later fixture in the run would wait
-    /// on it. Cleanup is best effort: the child may already have exited.
+    /// on it. Cleanup is best effort: the child may already have exited. A
+    /// `Drop` cannot report, so a signalling failure is discarded here; the
+    /// explicit `abort` path reports the same failures in its diagnostic.
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            terminate_process_group(child.id());
+            drop(terminate_process_group(child.id()));
             drop(child.kill());
-            drop(child.wait());
+            drop(reap_within(&mut child));
         }
     }
 }
-
-/// Terminates every process in the build's process group, best effort.
-///
-/// A fixture build starts in its own group (see `spawn_redirected`), so this
-/// reaches Cargo and everything it spawned: the build script, which otherwise
-/// keeps polling for its barrier, and any rustc. It sends `SIGTERM` first so a
-/// fixture build script can exit cleanly, then `SIGKILL` so a descendant that
-/// ignores the first signal still stops before the caller reaps the child. A
-/// group that is already gone, or a host without `pkill`, leaves nothing to
-/// signal; the direct child's own kill and reap follow regardless.
-#[cfg(unix)]
-fn terminate_process_group(pid: u32) {
-    let group = pid.to_string();
-    for signal in ["-TERM", "-KILL"] {
-        drop(
-            std::process::Command::new("pkill")
-                .args([signal, "-g", &group])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status(),
-        );
-    }
-}
-
-/// Leaves descendants alone on non-Unix platforms.
-///
-/// `std` exposes no process-group API on Windows, so a fixture build there is
-/// reaped directly and its descendants exit on their own. Keeping the no-op
-/// here lets the shared helpers compile on every platform.
-#[cfg(not(unix))]
-fn terminate_process_group(_pid: u32) {}
 
 #[cfg(test)]
 #[path = "fixture_running_build_tests.rs"]

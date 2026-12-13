@@ -86,20 +86,6 @@ pub enum BuildScriptError {
     /// The generated theorem suite could not be written.
     #[error(transparent)]
     Suite(#[from] BuildSuiteError),
-    /// A fixture barrier script could not create or observe its marker files.
-    ///
-    /// Only the fixture barrier build script produced by tests constructs this;
-    /// a production build never does.
-    #[error("fixture barrier {operation} '{path}': {source}")]
-    Barrier {
-        /// The operation that failed, such as "writing" or "reading".
-        operation: &'static str,
-        /// The marker file involved.
-        path: String,
-        /// The filesystem failure.
-        #[source]
-        source: io::Error,
-    },
 }
 
 /// Prepares theorem discovery, generated-suite output, and Cargo rerun metadata.

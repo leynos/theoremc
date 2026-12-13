@@ -8,6 +8,7 @@ mod build_support_manifest;
 mod command_run;
 mod fixture_barrier;
 mod fixture_build;
+mod fixture_cleanup;
 mod fixture_crate;
 mod fixture_inspection;
 mod fixture_isolation;

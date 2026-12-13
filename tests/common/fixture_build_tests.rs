@@ -215,35 +215,48 @@ fn dropping_an_unwaited_build_kills_its_child() {
 
 /// A timed-out build's descendants are terminated, not merely Cargo.
 ///
-/// The stub starts a grandchild that writes a marker after a delay and then
-/// keeps the shell alive. Killing only the shell would leave the grandchild to
-/// write the marker; terminating the process group stops both.
-#[cfg(unix)]
+/// The stub starts a grandchild that records its own pid at once, ignores
+/// `SIGTERM` so only `SIGKILL` can stop it, and would write a marker after a
+/// delay. The test first waits for the pid file, so the descendant has provably
+/// started before the bound elapses; otherwise the marker's absence would be
+/// vacuous. After the timeout it asserts the delayed marker never appears.
+#[cfg(all(unix, target_os = "linux"))]
 #[test]
 fn a_timed_out_build_terminates_its_descendants() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");
     let base = utf8_path(&scratch);
+    let started = base.join("descendant-pid");
     let marker = base.join("descendant-marker");
     let fixture = identity("fx_ab_1_0001", &base, &base);
     let mut command = std::process::Command::new("sh");
     command
         .args([
             "-c",
-            "( sleep 1; printf done > descendant-marker ) & sleep 30",
+            "(trap '' TERM; printf '%d' $$ > descendant-pid; \
+             sleep 2; printf done > descendant-marker) & sleep 30",
         ])
         .current_dir(&base);
 
     let build = spawn_redirected(&fixture, command).expect("the stub command should start");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !started.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the descendant never started, so the test cannot prove it was killed",
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
     let _error = match build.wait_within(std::time::Duration::from_millis(200)) {
         Ok(log) => panic!("the shell outlives the bound, got:\n{}", log.as_str()),
         Err(error) => error,
     };
-    // The grandchild would write here after one second if it survived.
-    std::thread::sleep(std::time::Duration::from_millis(2_000));
+    // The grandchild would write here two seconds after it started, if it lived.
+    std::thread::sleep(std::time::Duration::from_millis(3_000));
 
     assert!(
         !marker.exists(),
-        "a descendant of the killed build must not survive to write {marker}",
+        "a descendant that ignores SIGTERM must still be killed before writing {marker}",
     );
 }
 

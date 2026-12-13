@@ -1,0 +1,84 @@
+//! Terminating a fixture build's process tree and reaping it within a bound.
+//!
+//! A fixture build starts in its own process group, so cleanup can reach Cargo
+//! and the processes it spawned: the build script, which otherwise keeps
+//! polling for its barrier, and any rustc. The direct child is then reaped
+//! under a grace period, so a descendant that ignores a signal cannot hang the
+//! suite. Failures are reported to the caller's diagnostic rather than
+//! discarded, except in `Drop`, which cannot report.
+
+use std::process::{Child, ExitStatus};
+use std::time::{Duration, Instant};
+
+/// Reaps a child that has already been signalled, bounded in time.
+///
+/// After a kill the child normally exits at once, but one that ignores both
+/// signals could otherwise block cleanup forever. Poll instead of waiting
+/// without a bound, and report a child that outlives the grace period rather
+/// than hanging the test.
+pub(super) fn reap_within(child: &mut Child) -> std::io::Result<ExitStatus> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match child.try_wait()? {
+            Some(status) => return Ok(status),
+            None if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            None => {
+                return Err(std::io::Error::other(format!(
+                    "still running after the signal grace period, pid {}",
+                    child.id(),
+                )));
+            }
+        }
+    }
+}
+
+/// Appends a labelled list of notes to a report when the list is non-empty.
+pub(super) fn append_notes(report: String, notes: &[String], label: &str) -> String {
+    if notes.is_empty() {
+        report
+    } else {
+        format!("{report}\n{label}: {}", notes.join("; "))
+    }
+}
+
+/// Terminates every process in the build's process group, best effort.
+///
+/// A fixture build starts in its own group (see `spawn_redirected`), so this
+/// reaches Cargo and everything it spawned: the build script, which otherwise
+/// keeps polling for its barrier, and any rustc. It sends `SIGTERM` first so a
+/// fixture build script can exit cleanly, then `SIGKILL` so a descendant that
+/// ignores the first signal still stops before the caller reaps the child. A
+/// group that is already gone, or a host without `pkill`, leaves nothing to
+/// signal; the direct child's own kill and reap follow regardless.
+#[cfg(unix)]
+pub(super) fn terminate_process_group(pid: u32) -> Result<(), String> {
+    let group = pid.to_string();
+    let mut failure = None;
+    for signal in ["-TERM", "-KILL"] {
+        let outcome = std::process::Command::new("pkill")
+            .args([signal, "-g", &group])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        match outcome {
+            // `pkill` exits 1 when it matched nothing, which for a group
+            // already gone is success, not failure.
+            Ok(status) if status.success() || status.code() == Some(1) => {}
+            Ok(status) => failure = Some(format!("pkill {signal} exited with {status}")),
+            Err(error) => failure = Some(format!("could not run pkill {signal}: {error}")),
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+
+/// Leaves descendants alone on non-Unix platforms.
+///
+/// `std` exposes no process-group API on Windows, so a fixture build there is
+/// reaped directly and its descendants exit on their own. Keeping the no-op
+/// here lets the shared helpers compile on every platform.
+#[cfg(not(unix))]
+fn terminate_process_group(_pid: u32) -> Result<(), String> {
+    Ok(())
+}

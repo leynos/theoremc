@@ -226,6 +226,22 @@ mod tests {
         assert_eq!(read_suite(&build_dir, "none-0123abcd").expect("read"), None);
     }
 
+    /// A missing package directory reads as having no hashed children.
+    ///
+    /// The newer layout puts `build/<package>/<hash>/out`; when the package
+    /// directory is absent, its hashed children are absent too, not an error.
+    #[test]
+    fn a_missing_package_directory_yields_no_hashed_children() {
+        let (_scratch, _root, build_dir) = scratch_build_dir();
+
+        let names = package_directories(&build_dir, "pkg").expect("list the package directories");
+
+        assert!(
+            names.is_empty(),
+            "a missing package directory must yield no children, got {names:?}",
+        );
+    }
+
     /// A listing entry that vanished mid-scan is skipped, not failed.
     ///
     /// A sibling fixture may remove a build directory between the listing and
