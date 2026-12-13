@@ -549,6 +549,13 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       And `steps.rs` reached 402 lines once both branches' steps combined, over
       Whitaker's 400-line limit; the Kani steps moved to a new `kani_steps.rs`.
       Both are fixed and pushed.
+- [x] (2026-12-13T19:42Z) On the fixed head the hosted CI build-test and
+      coverage jobs and the Proofs Kani job all pass (CI=success,
+      Proofs=success), so the merge is validated end to end. CodeScene's
+      advisory rule then flagged `build_suite_bdd.rs` for string-heavy
+      arguments, which the merge introduced; the two shared-target helpers were
+      grouped into `SuiteReader` and `FixturePair` typed values so each takes one
+      argument. CodeScene is advisory, not the required check (`build-test`).
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
