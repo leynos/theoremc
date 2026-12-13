@@ -231,6 +231,10 @@ impl RunningBuild {
                 self.identity.describe()
             );
         };
+        // Killing Cargo alone leaves its build script and rustc alive; the
+        // process group started for this build lets one signal reach all of
+        // them. Then reap the direct child as usual.
+        terminate_process_group(child.id());
         drop(child.kill());
         match child.wait() {
             Ok(status) => {
@@ -312,10 +316,28 @@ impl Drop for RunningBuild {
     /// on it. Cleanup is best effort: the child may already have exited.
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
+            terminate_process_group(child.id());
             drop(child.kill());
             drop(child.wait());
         }
     }
+}
+
+/// Terminates every process in the build's process group.
+///
+/// A fixture build starts in its own group (see `spawn_redirected`), so this
+/// reaches Cargo and everything it spawned: the build script, which otherwise
+/// keeps polling for its barrier, and any rustc. Best effort, because the group
+/// may already be gone; the caller reaps the direct child next.
+fn terminate_process_group(pid: u32) {
+    let group = pid.to_string();
+    drop(
+        std::process::Command::new("pkill")
+            .args(["-TERM", "-g", &group])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status(),
+    );
 }
 
 /// Reads one build log, recording the failure instead of hiding it.

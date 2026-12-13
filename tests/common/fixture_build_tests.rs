@@ -213,6 +213,40 @@ fn dropping_an_unwaited_build_kills_its_child() {
     );
 }
 
+/// A timed-out build's descendants are terminated, not merely Cargo.
+///
+/// The stub starts a grandchild that writes a marker after a delay and then
+/// keeps the shell alive. Killing only the shell would leave the grandchild to
+/// write the marker; terminating the process group stops both.
+#[cfg(unix)]
+#[test]
+fn a_timed_out_build_terminates_its_descendants() {
+    let scratch = tempfile::tempdir().expect("create a scratch directory");
+    let base = utf8_path(&scratch);
+    let marker = base.join("descendant-marker");
+    let fixture = identity("fx_ab_1_0001", &base, &base);
+    let mut command = std::process::Command::new("sh");
+    command
+        .args([
+            "-c",
+            "( sleep 1; printf done > descendant-marker ) & sleep 30",
+        ])
+        .current_dir(&base);
+
+    let build = spawn_redirected(&fixture, command).expect("the stub command should start");
+    let _error = match build.wait_within(std::time::Duration::from_millis(200)) {
+        Ok(log) => panic!("the shell outlives the bound, got:\n{}", log.as_str()),
+        Err(error) => error,
+    };
+    // The grandchild would write here after one second if it survived.
+    std::thread::sleep(std::time::Duration::from_millis(2_000));
+
+    assert!(
+        !marker.exists(),
+        "a descendant of the killed build must not survive to write {marker}",
+    );
+}
+
 /// A completed build whose stdout log has vanished keeps its status, identity
 /// and the surviving stderr.
 ///
