@@ -118,6 +118,90 @@ fn an_isolated_child_receives_only_the_values_it_is_given() -> Result<(), Box<dy
     Ok(())
 }
 
+/// The sentinel variable the outer child exports for the isolation check.
+#[cfg(unix)]
+const SENTINEL: &str = "THEOREMC_SENTINEL";
+
+/// The shell script both children run to report the sentinel.
+#[cfg(unix)]
+fn sentinel_script() -> String {
+    format!("printf %s \"${{{SENTINEL}:-absent}}\"")
+}
+
+/// Reports what one child process sees for the sentinel.
+#[cfg(unix)]
+fn sentinel_seen_by(
+    command: &mut std::process::Command,
+    script: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let output = command.args(["-c", script]).output()?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Helper run only by `an_isolated_child_cannot_read_the_outer_sentinel`.
+///
+/// It proves the sentinel is present in this process by having a plain child
+/// inherit it, then proves the isolated child does not. It is ignored so a
+/// normal run never executes it.
+#[cfg(unix)]
+#[test]
+#[ignore = "spawned by the isolation test, which supplies the sentinel"]
+fn sentinel_isolation_probe() -> Result<(), Box<dyn std::error::Error>> {
+    let host = HostEnv::from_parts(None, None, None, None);
+    let cwd = std::env::current_dir()?;
+    let path = OsString::from("/bin:/usr/bin");
+    let script = sentinel_script();
+
+    let inherited = sentinel_seen_by(&mut std::process::Command::new("/bin/sh"), &script)?;
+    require_equal(
+        &inherited,
+        &"leaked".to_owned(),
+        "the control child must inherit the sentinel",
+    )?;
+
+    let isolated = sentinel_seen_by(
+        &mut isolated_command(&host, "/bin/sh", &cwd, &path),
+        &script,
+    )?;
+    require_equal(
+        &isolated,
+        &"absent".to_owned(),
+        "the isolated child must not inherit the outer sentinel",
+    )
+}
+
+/// A child started through `isolated_command` cannot read a variable that the
+/// process constructing it exported.
+///
+/// The outer child inherits the sentinel and runs this same test binary with
+/// only the ignored probe selected, so the parent test process never carries
+/// the sentinel and never mutates its own environment.
+#[cfg(unix)]
+#[test]
+fn an_isolated_child_cannot_read_the_outer_sentinel() -> Result<(), Box<dyn std::error::Error>> {
+    let exe = std::env::current_exe()?;
+    let output = std::process::Command::new(exe)
+        .env(SENTINEL, "leaked")
+        .args([
+            "--ignored",
+            "--exact",
+            "process::tests::sentinel_isolation_probe",
+            "--test-threads=1",
+        ])
+        .output()?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    require_equal(
+        &output.status.success(),
+        &true,
+        &format!("the isolation probe must pass; output was:\n{stdout}"),
+    )?;
+    require_equal(
+        &stdout.contains("1 passed"),
+        &true,
+        "the probe must actually run; no test matched means nothing was proved",
+    )
+}
+
 /// The isolated search path starts with the bin directory, then the host
 /// entries in order.
 #[test]

@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. Keep theorem discovery and generated-suite writing behind the
-workspace-internal `theoremc-build-support` crate boundary.
+workspace-internal `theoremc-build-support` crate boundary. Amended by ADR-0019
+(2026-12-13).
 
 ## Date
 
@@ -52,7 +53,9 @@ the existing discovery and suite-writing implementation. It does not make broad
 build-support extraction a project policy or reopen any other ADR-0011
 sequencing decision.
 
-## Addendum (2026-12-11): build-script environment seam
+## Amendments
+
+### 2026-12-11: build-script environment seam
 
 The boundary now passes a context instead of reading the process inside
 `prepare_build_script`: the root build script calls

@@ -1,4 +1,7 @@
 //! Check agent-context invocation paths against the executable boundary.
+//!
+//! This is a child module of `entry_points.rs`; its commands and host values
+//! come from `process.rs`.
 
 use std::{ffi::OsStr, process::Output};
 

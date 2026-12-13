@@ -1,4 +1,11 @@
-//! Regression tests for fixture package naming.
+//! Regression tests for fixture package naming and target selection.
+//!
+//! The module covers the package-name helpers (`with_unique_package_name`,
+//! `unique_suffix`, `first_unused_suffix` and `suffix_is_taken`) and the
+//! target-directory pair (`fixture_target_path` for the pure query and
+//! `ensure_fixture_target_dir` for the creating command). It is the
+//! `cfg(test)` child of `tests/common/fixture_isolation.rs`, included through
+//! `#[path]`.
 
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};

@@ -1,4 +1,7 @@
 //! Shared Cargo subcommand setup for entry-point integration tests.
+//!
+//! This is a child module of `entry_points.rs`; the child-process helpers it
+//! uses live in `process.rs`.
 
 use std::ffi::OsString;
 

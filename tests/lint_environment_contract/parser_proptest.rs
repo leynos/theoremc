@@ -3,7 +3,9 @@
 //! The generated lists exercise whitespace, comment text that contains `]`,
 //! `"` and `,`, an unquoted entry, and a missing terminator, so the parser's
 //! round-trip and fail-closed promises hold across the input space rather than
-//! only in the named examples.
+//! only in the named examples. A quoted `#` in a member name is covered by a
+//! named example in the parent module, because generating it here would make
+//! the unquoted-entry case ambiguous.
 
 use proptest::prelude::*;
 
@@ -16,11 +18,8 @@ type Entry = (String, Option<String>, String);
 /// Renders entries as a member list, optionally leaving it unterminated and
 /// optionally omitting the final entry's comma.
 ///
-/// Comments deliberately carry `]`, `"` and `,` so the parser must remove them
-/// before it looks for the closing bracket. Member names never contain `#`:
-/// the parser strips comments before splitting fields, so a quoted `#` is
-/// rejected as unparsable rather than accepted, and generating one would test
-/// a form the contract does not support.
+/// Comments deliberately carry `]`, `"` and `,` so the parser must read the
+/// document as TOML rather than scanning text.
 fn render_member_list(entries: &[Entry], is_terminated: bool, has_trailing_comma: bool) -> String {
     let mut manifest = String::from("[workspace]\nmembers = [\n");
     let last = entries.len().saturating_sub(1);

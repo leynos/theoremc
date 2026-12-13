@@ -33,8 +33,8 @@ everywhere, so a new ambient read fails `make lint` unless it carries a reasoned
 `#[expect]` at an approved boundary. Second, the build-script, proc-macro, and
 test-harness logic can be exercised from explicit values alone, so the tests
 run in parallel with no environment mutex and no serialized group. Third,
-`unsafe_code = "forbid"` holds workswide with no crate-wide exception, because
-the unsafe `EnvGuard` helper is gone.
+`unsafe_code = "forbid"` holds workspace-wide with no crate-wide exception,
+because the unsafe `EnvGuard` helper is gone.
 
 The behaviour of theorem discovery, suite generation, macro expansion, fixture
 builds, and the CLI entry points is unchanged; only the seam through which

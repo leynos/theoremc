@@ -62,37 +62,61 @@ fn quoted_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     unquoted.split_once('"').map(|(value, _)| value)
 }
 
-/// The paragraphs of a manifest section, keyed by table header.
+/// Parses a manifest as TOML, so settings are compared by value.
 ///
-/// A manifest is not TOML-parsed here: the question is whether a specific key
-/// appears under a specific table, and reading the raw text keeps the test
-/// independent of formatting and comment changes elsewhere.
-fn table<'a>(manifest: &'a str, header: &str) -> Vec<&'a str> {
+/// The contract is about the configuration Cargo reads, not the spelling of
+/// the source, so comments, spacing and inline-table forms all resolve to the
+/// same result.
+///
+/// # Errors
+///
+/// Returns the reason when the document is not valid TOML.
+fn parse_manifest(manifest: &str) -> Result<toml::Value, String> {
     manifest
-        .lines()
-        .skip_while(|line| line.trim() != header)
-        .skip(1)
-        .take_while(|line| !line.trim_start().starts_with('['))
-        .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
-        .collect()
+        .parse::<toml::Value>()
+        .map_err(|error| format!("parsing a manifest as TOML: {error}"))
 }
 
-/// Reports whether `key` is set to `value` in `lines`.
-fn declares(lines: &[&str], key: &str, value: &str) -> bool {
-    lines.iter().any(|line| {
-        let Some((name, rest)) = line.split_once('=') else {
-            return false;
-        };
-        name.trim() == key && rest.trim().trim_matches('"') == value
-    })
+/// Returns the Clippy table under `[workspace.lints.clippy]`.
+///
+/// # Errors
+///
+/// Returns the reason when the manifest is not TOML or the table is absent.
+fn workspace_clippy(manifest: &str) -> Result<toml::Value, String> {
+    let document = parse_manifest(manifest)?;
+    document
+        .get("workspace")
+        .and_then(|workspace| workspace.get("lints"))
+        .and_then(|lints| lints.get("clippy"))
+        .cloned()
+        .ok_or_else(|| "the root manifest declares no [workspace.lints.clippy] table".to_owned())
 }
 
-/// Returns the value declared for `key` in `lines`, if any.
-fn declared_value<'a>(lines: &'a [&'a str], key: &str) -> Option<&'a str> {
-    lines.iter().find_map(|line| {
-        let (name, rest) = line.split_once('=')?;
-        (name.trim() == key).then_some(rest.trim().trim_matches('"'))
-    })
+/// Returns the Rust table under `[workspace.lints.rust]`.
+///
+/// # Errors
+///
+/// Returns the reason when the manifest is not TOML or the table is absent.
+fn workspace_rust(manifest: &str) -> Result<toml::Value, String> {
+    let document = parse_manifest(manifest)?;
+    document
+        .get("workspace")
+        .and_then(|workspace| workspace.get("lints"))
+        .and_then(|lints| lints.get("rust"))
+        .cloned()
+        .ok_or_else(|| "the root manifest declares no [workspace.lints.rust] table".to_owned())
+}
+
+/// Returns the level declared for `lint` in a workspace lint table.
+///
+/// Cargo accepts a bare level string or a table carrying `level` and
+/// `priority`; both reduce to the level that decides whether the rule denies.
+fn lint_level(table: &toml::Value, lint: &str) -> Option<String> {
+    let entry = table.get(lint)?;
+    if let Some(level) = entry.as_str() {
+        return Some(level.to_owned());
+    }
+    entry.get("level")?.as_str().map(str::to_owned)
 }
 
 /// The six Netsuke entries are present with the advice a contributor sees.
@@ -113,15 +137,16 @@ fn clippy_forbids_every_process_environment_function() {
 
 /// The configuration is not inert: the workspace denies the lint.
 #[test]
-fn the_workspace_denies_disallowed_methods() {
-    let clippy = table(MANIFEST, "[workspace.lints.clippy]");
-    assert_eq!(
-        declared_value(&clippy, "disallowed_methods"),
-        Some("deny"),
+fn the_workspace_denies_disallowed_methods() -> Result<(), String> {
+    let clippy = workspace_clippy(MANIFEST)?;
+    let level = lint_level(&clippy, "disallowed_methods");
+    if level.as_deref() == Some("deny") {
+        return Ok(());
+    }
+    Err(format!(
         "the workspace baseline must deny `clippy::disallowed_methods`, or `clippy.toml` \
-         has no effect; found {:?}",
-        declared_value(&clippy, "disallowed_methods")
-    );
+         has no effect; found {level:?}"
+    ))
 }
 
 /// The policy's premise holds: `unsafe_code` is forbidden workspace-wide.
@@ -130,13 +155,16 @@ fn the_workspace_denies_disallowed_methods() {
 /// needing `unsafe` environment mutation, and a crate-wide exception would
 /// silently reopen it.
 #[test]
-fn the_workspace_forbids_unsafe_code() {
-    let rust = table(MANIFEST, "[workspace.lints.rust]");
-    assert!(
-        declares(&rust, "unsafe_code", "forbid"),
+fn the_workspace_forbids_unsafe_code() -> Result<(), String> {
+    let rust = workspace_rust(MANIFEST)?;
+    let level = lint_level(&rust, "unsafe_code");
+    if level.as_deref() == Some("forbid") {
+        return Ok(());
+    }
+    Err(format!(
         "the workspace baseline must forbid `unsafe_code`, so the environment policy cannot be \
-         reopened with an unsafe mutation helper"
-    );
+         reopened with an unsafe mutation helper; found {level:?}"
+    ))
 }
 
 /// No package opts out of the workspace baseline.
@@ -190,60 +218,52 @@ fn every_package_inherits_the_workspace_lints() -> Result<(), String> {
 /// Returns the workspace members declared in the root manifest.
 ///
 /// The root manifest is a hybrid: `[workspace] members` lists the member
-/// directories, and the same file declares the root package. This reads the
-/// member list from the text so the test tracks membership rather than a
-/// snapshot of it.
+/// directories, and the same file declares the root package. Parsing the
+/// document rather than scanning it keeps the member list correct across
+/// comments, spacing and quoting.
 ///
 /// # Errors
 ///
-/// Returns the reason when the member list is absent or unterminated.
+/// Returns the reason when the manifest is not TOML, the list is absent, or an
+/// entry is not a string.
 fn workspace_members(manifest: &str) -> Result<Vec<String>, String> {
-    let (_, after_header) = manifest
-        .split_once("members = [")
+    let document = parse_manifest(manifest)?;
+    let members = document
+        .get("workspace")
+        .and_then(|workspace| workspace.get("members"))
+        .and_then(toml::Value::as_array)
         .ok_or_else(|| "the root manifest declares no workspace members".to_owned())?;
-    // A TOML comment ends at its own line, so strip comments before looking
-    // for the closing bracket: a `]` inside a comment must not end the list
-    // early and hide the members that follow it.
-    let uncommented = after_header
-        .lines()
-        .map(|line| line.split_once('#').map_or(line, |(before, _)| before))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let (list, _) = uncommented
-        .split_once(']')
-        .ok_or_else(|| "the workspace member list is unterminated".to_owned())?;
-    // Anything left that is not an empty field or one quoted string is an
-    // error, so a future member cannot be silently skipped.
-    list.split(',')
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-        .map(|entry| {
-            entry
-                .strip_prefix('"')
-                .and_then(|rest| rest.strip_suffix('"'))
+    members
+        .iter()
+        .map(|member| {
+            member
+                .as_str()
                 .map(str::to_owned)
-                .ok_or_else(|| format!("unparsable workspace member entry {entry:?}"))
+                .ok_or_else(|| format!("workspace member {member} is not a string"))
         })
         .collect()
 }
 
-/// A trailing comment does not hide the member that follows it, even when the
-/// comment itself contains a closing bracket.
+/// A manifest whose member list is unterminated is rejected.
 #[test]
-fn workspace_members_reads_entries_with_comments() {
-    let manifest = concat!(
-        "[workspace]\n",
-        "members = [\n",
-        "    \"crates/a\", # the first member, described in [design]\n",
-        "    \"crates/b\",\n",
-        "]\n",
+fn workspace_members_rejects_an_unterminated_list() {
+    let manifest = "[workspace]\nmembers = [\n    \"crates/a\",\n";
+
+    assert!(
+        workspace_members(manifest).is_err(),
+        "an unterminated member list must fail the parse rather than disappear"
     );
+}
+
+/// A quoted member name may contain `#`, which TOML keeps inside the string.
+#[test]
+fn workspace_members_keeps_a_quoted_hash_in_the_name() {
+    let manifest = "[workspace]\nmembers = [\"crates/c#\", \"crates/d\"] # trailing\n";
 
     assert_eq!(
         workspace_members(manifest),
-        Ok(vec!["crates/a".to_owned(), "crates/b".to_owned()]),
-        "a comment must not cause the following member to be skipped, whether or not the \
-         comment contains a closing bracket"
+        Ok(vec!["crates/c#".to_owned(), "crates/d".to_owned()]),
+        "a `#` inside quotes is part of the name, not the start of a comment"
     );
 }
 
