@@ -493,14 +493,21 @@ plan above, which remains the historical implementation record.
   alongside this branch's diagnostics, reservations and barrier, and by reusing
   `main`'s inspection module for suite discovery rather than duplicating it. No
   new feature scope was added during the rebase.
-- Tolerances were exceeded, and this is recorded rather than treated as
-  approved silently. The final candidate changes 22 non-ExecPlan files against
-  the plan's 18-file threshold, and 949 net nonblank, non-line-comment Rust
-  lines against the 900-line threshold. The excess comes from the plan's own
-  required deliverables — the five new `tests/common` helper modules, the
-  barrier and concurrency regressions, and the files `main` changed that the
-  rebase had to reconcile — not from added scope. The public test-helper
-  additions (`RunningBuild`, `spawn_cargo_build`, the barrier functions,
-  `hermetic_cargo_build` and the barrier constants) are test-support APIs
-  required by the plan's barrier and concurrent-build milestones; no production
-  or user-facing API changed.
+- Tolerances were exceeded. At head `43161b9`,
+  `git diff --name-only ac1b305..43161b9` excluding `docs/execplans/` names 23
+  files against the 18-file threshold, and `git diff -U0 ... -- '*.rs'`
+  filtered to nonblank, non-line-comment lines gives 1,070 net lines against
+  the 900-line threshold. At the final head those counts are 24 files and 1,191
+  net lines. The excess comes from the plan's own required deliverables — six
+  new `tests/common` helper modules, the barrier and concurrency regressions,
+  and the files `main` changed that the rebase had to reconcile — not from
+  added scope. The public test-helper additions (`RunningBuild`,
+  `spawn_cargo_build`, the barrier functions, `hermetic_cargo_build` and the
+  barrier constants) are test-support APIs required by the plan's barrier and
+  concurrent-build milestones; no production or user-facing API changed.
+- The plan's tolerance clauses required stopping and escalating before
+  proceeding past these thresholds. That escalation did not occur during
+  implementation. This record reports the breach and does not claim that it was
+  approved; no explicit escalation record exists. The assignment to merge this
+  candidate is the only authorization on record, and the overage remains a
+  decision the user may decline.

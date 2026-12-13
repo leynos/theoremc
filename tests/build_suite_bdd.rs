@@ -122,18 +122,24 @@ fn fixture_with_theorem(name: &str) -> Result<FixtureCrate, String> {
 
 /// Requires both fixtures to build into the warm target and start from the
 /// workspace lock.
-fn require_shared_target_and_lock(fixtures: [&FixtureCrate; 2]) -> Result<(), String> {
-    let [first, second] = fixtures;
-    let shared = first.target_dir() == second.target_dir()
-        && first
-            .target_dir()
-            .as_str()
-            .ends_with("theoremc-fixture-builds");
+fn require_shared_target_and_lock(fixtures: &[&FixtureCrate]) -> Result<(), String> {
+    let Some(first) = fixtures.first() else {
+        return Err("at least one fixture is required".to_owned());
+    };
+    let shared = first
+        .target_dir()
+        .as_str()
+        .ends_with("theoremc-fixture-builds")
+        && fixtures
+            .iter()
+            .all(|fixture| fixture.target_dir() == first.target_dir());
     if !shared {
         return Err(format!(
-            "fixtures must share the warm target, got {} and {}",
-            first.target_dir(),
-            second.target_dir()
+            "fixtures must share the warm target, got {:?}",
+            fixtures
+                .iter()
+                .map(|fixture| fixture.target_dir().as_str())
+                .collect::<Vec<_>>(),
         ));
     }
     for fixture in fixtures {
@@ -160,7 +166,7 @@ fn require_only_own_theorem(suite: &str, own: &str, other: &str) -> Result<(), S
 fn fixtures_sharing_a_target_read_only_their_own_generated_suite() -> Result<(), String> {
     let first = fixture_with_theorem("only_first")?;
     let second = fixture_with_theorem("only_second")?;
-    require_shared_target_and_lock([&first, &second])?;
+    require_shared_target_and_lock(&[&first, &second])?;
 
     first.cargo_build()?;
     second.cargo_build()?;
@@ -228,7 +234,16 @@ fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Resul
         TRIVIAL_THEOREM,
     )?;
     let second = fixture_with_theorem("concurrent_second")?;
-    require_shared_target_and_lock([&first, &second])?;
+    // A third fixture is built and read first; its root is dropped while both
+    // measured builds are active, so this test also exercises sibling clean-up.
+    let sibling = fixture_with_theorem("concurrent_dropped")?;
+    require_shared_target_and_lock(&[&first, &second, &sibling])?;
+    sibling.cargo_build()?;
+    require_only_own_theorem(
+        &generated_suite_contents(&sibling)?,
+        "concurrent_dropped",
+        "concurrent_second",
+    )?;
 
     precompile_barrier(&first)?;
     // The warm build left the crate fresh; touch a rerun-if-changed input so the
@@ -250,6 +265,10 @@ fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Resul
         let first_reason = first_build.abort("released after the contention check failed");
         return Err(second_build.abort(&format!("{reason}; {first_reason}")));
     }
+    // Both measured builds are now active: the first holds the lock inside its
+    // script, and the second waits for it. Removing the sibling's root here is
+    // the clean-up-during-a-build half of the regression.
+    drop(sibling);
     first.write(Utf8Path::new(BARRIER_RELEASE_FILE), "release")?;
 
     first_build.wait_within(CONCURRENT_BUILD_BOUND)?;
@@ -296,7 +315,7 @@ fn a_sibling_build_and_clean_up_do_not_disturb_another_fixtures_suite() -> Resul
     )?;
     // Check the copied lock before any build, because Cargo rewrites a fixture's
     // lock while resolving it.
-    require_shared_target_and_lock([&builder, &sibling])?;
+    require_shared_target_and_lock(&[&builder, &sibling])?;
 
     // Compile the barrier script before measuring readiness, so the deadline
     // bounds the barrier wait rather than the compiler.
