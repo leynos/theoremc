@@ -125,7 +125,6 @@ fn non_unicode_os_string() -> std::ffi::OsString {
     }
 }
 
-<<<<<<< ours — function `manifest_dir_from_env_reports_a_non_unicode_manifest_dir` (S+F, confidence: low)
 #[cfg(any(unix, windows))]
 #[test]
 fn manifest_dir_from_env_reports_a_non_unicode_manifest_dir() {
@@ -143,22 +142,6 @@ fn manifest_dir_from_env_reports_a_non_unicode_manifest_dir() {
     assert!(
         matches!(error, MacroExpansionError::MissingManifestDir),
         "a non-UTF-8 value should map to MissingManifestDir, got: {error:?}"
-=======
-/// A non-Unicode value is still a failed lookup, and the caller cannot act on
-/// it differently from an absent variable.
-#[test]
-fn manifest_dir_from_env_reports_a_non_unicode_manifest_dir() {
-    let error = manifest_dir_from_reader(|_| {
-        Err(std::env::VarError::NotUnicode(std::ffi::OsString::from(
-            "not utf-8",
-        )))
-    })
-    .expect_err("a non-Unicode CARGO_MANIFEST_DIR should return an error");
-
-    assert!(
-        matches!(error, MacroExpansionError::MissingManifestDir),
-        "any lookup failure must map to MissingManifestDir, got {error:?}"
->>>>>>> theirs — function `manifest_dir_from_env_reports_a_non_unicode_manifest_dir` (S+F, confidence: low) · weave: run 'weave explain crates/theoremc-macros/src/tests.rs' for per-hunk detail, 'weave check' to verify your resolution
     );
 }
 

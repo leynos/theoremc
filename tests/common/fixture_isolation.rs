@@ -403,29 +403,6 @@ pub(super) fn prepared_cargo_home(configured: Option<Utf8PathBuf>) -> Result<Utf
 pub(super) fn resolved_cargo_home(configured: Option<Utf8PathBuf>) -> Utf8PathBuf {
     configured.unwrap_or_else(|| repository_root().join("target/theoremc-fixture-cargo-home"))
 }
-<<<<<<< ours — function `fixture_target_dir` (S+F, confidence: low)
-=======
-/// Returns the shared fixture target inside `base`, or inside the repository
-/// `target` when no base was supplied.
-///
-/// A relative base is resolved against the current directory and the result is
-/// canonicalized, so child Cargo invocations receive one absolute path however
-/// the caller spelled it.
-///
-/// # Errors
-///
-/// Returns an error when the directory cannot be created or canonicalized.
-pub(super) fn fixture_target_dir(base: Option<&Utf8Path>) -> Result<Utf8PathBuf, String> {
-    let resolved_base =
-        base.map_or_else(|| repository_root().join("target"), Utf8Path::to_path_buf);
-    let directory = resolved_base.join("theoremc-fixture-builds");
-    Dir::create_ambient_dir_all(&directory, ambient_authority())
-        .map_err(|error| error.to_string())?;
-    directory
-        .canonicalize_utf8()
-        .map_err(|error| error.to_string())
-}
->>>>>>> theirs — function `fixture_target_dir` (S+F, confidence: low) · weave: run 'weave explain tests/common/fixture_isolation.rs' for per-hunk detail, 'weave check' to verify your resolution
 
 #[cfg(test)]
 #[path = "fixture_isolation_tests.rs"]

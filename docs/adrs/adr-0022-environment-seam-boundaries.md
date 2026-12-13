@@ -1,4 +1,5 @@
 # Architectural decision record (ADR) 0022: Environment seam boundaries
+# Architectural decision record (ADR) 0021: Environment seam boundaries
 
 ## Status
 

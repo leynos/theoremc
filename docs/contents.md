@@ -153,6 +153,10 @@
     amendment to ADR-0012.
 - [Architectural decision record (ADR) 0022: environment seam
   boundaries](adrs/adr-0022-environment-seam-boundaries.md)
+=======
+- [Architectural decision record (ADR) 0021: environment seam
+  boundaries](adrs/adr-0021-environment-seam-boundaries.md)
+>>>>>>> 1e19a5d6 (Resolve the replay onto main and renumber the ADR to 0019)
   - Decision record for capturing process-environment values once at named
     composition roots, injecting them into pure logic, and forbidding
     in-process mutation and ambient reads through Clippy.
