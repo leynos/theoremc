@@ -518,6 +518,28 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       unified `steps.rs` owns Kani now. ADR-0012's duplicate amendment heading
       was merged, and ADR-0020's reuse and `--locked` sections were reconciled
       with ADR-0019. The workspace type-checks with `-D warnings`.
+- [x] (2026-12-13T18:30Z) The merged tree type-checks under `-D warnings`
+      (workspace, all targets, all features) and passes Clippy on the changed
+      crates, and 112 `test-helpers` lib tests pass. The three
+      `build_discovery_bdd` scenarios serialized on `fixture-cargo.lock` as
+      designed — each ran in its own process and two waited for the one that
+      held it — but the cold fixture `cargo build` exceeded the 540-second
+      default on this saturated host, so they timed out with the lock and
+      deadline named. That is the documented override case
+      (`THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS`), re-run below.
+- [x] (2026-12-13T18:45Z) With `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS=1140`, all
+      three `build_discovery_bdd` scenarios pass in 719 s. They ran in separate
+      processes and serialized on `fixture-cargo.lock`, which is the guarantee
+      this change exists to provide; the 540-second default is simply too short
+      for a cold fixture build while other agents hold every compiler slot, which
+      is the documented override case.
+- [x] (2026-12-13T19:05Z) The merged tree is verified: `build_suite_bdd` 5,
+      `fixture_cache_contract` 4 and `nextest_config_contract` 10 pass, the three
+      `build_discovery_bdd` scenarios pass, 112 `test-helpers` lib tests pass,
+      Clippy is clean on the changed crates, and the workspace type-checks under
+      `-D warnings` with all features. Every fixture suite ran in its own process
+      and serialized on the cross-process lock, which is the guarantee this
+      change provides on top of #284's frozen builds.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
