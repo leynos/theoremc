@@ -5,6 +5,7 @@ use std::process::Command;
 
 use super::{completed_failure, run, spawn_failure};
 
+/// A spawn failure names the program that was not found.
 #[test]
 fn a_missing_program_names_the_command_that_could_not_start() {
     let mut command = Command::new("theoremc-absent-program-for-tests");
@@ -25,6 +26,7 @@ fn a_missing_program_names_the_command_that_could_not_start() {
 /// A spawn failure embeds whatever text the operating system produced, so the
 /// assertion follows `Display` rather than hard-coding a Unix-only string; on
 /// Windows the same failure reads "The system cannot find the file specified.".
+/// The spawn failure keeps the OS error text, not a rewritten summary.
 #[test]
 fn a_spawn_failure_embeds_the_operating_systems_own_text() {
     let command = Command::new("theoremc-absent-program-for-tests");
@@ -42,6 +44,7 @@ fn a_spawn_failure_embeds_the_operating_systems_own_text() {
     );
 }
 
+/// A missing working directory names both the directory and the command.
 #[test]
 fn a_missing_working_directory_names_the_directory_and_the_command() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");
@@ -62,6 +65,7 @@ fn a_missing_working_directory_names_the_directory_and_the_command() {
 }
 
 #[cfg(unix)]
+/// A completed failure labels the status and each stream separately.
 #[test]
 fn a_nonzero_exit_reports_the_status_and_each_stream_separately() {
     let mut command = Command::new("sh");

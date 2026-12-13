@@ -259,12 +259,16 @@ fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Resul
     )?;
 
     let first_build = first.spawn_cargo_build()?;
-    await_path(
+    // A build that dies before reaching its barrier must report its own command,
+    // fixture and captured output, not a bare "never reached it" timeout.
+    if let Err(reason) = await_path(
         &first,
         Utf8Path::new(BARRIER_READY_FILE),
         Duration::from_secs(120),
         Duration::from_millis(50),
-    )?;
+    ) {
+        return Err(first_build.abort(&reason));
+    }
     let second_build = second.spawn_cargo_build()?;
     if let Err(reason) = require_lock_wait(&second_build) {
         let first_reason = first_build.abort("released after the contention check failed");

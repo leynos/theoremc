@@ -10,8 +10,7 @@ Status: COMPLETE
 Branch:
 `issue-143-nested-fixture-bdd-tests-intermittently-fail-with-enoent-not-hermetic`
 
-Roadmap item: none. This closes GitHub issue
-[#143](https://github.com/leynos/theoremc/issues/143).
+Roadmap item: none. This closes GitHub issue [#143][^issue].
 
 ## Purpose / big picture
 
@@ -158,8 +157,7 @@ Observable success:
       `make typecheck` all pass; `test-helpers` unit tests pass 43/43;
       `build_suite_bdd` passes 5/5 and `build_discovery_bdd` 3/3 with real
       Cargo.
-- [x] (2026-11-25) Pushed the branch and opened draft PR
-      [#289](https://github.com/leynos/theoremc/pull/289).
+- [x] (2026-11-25) Pushed the branch and opened draft PR [#289][^pull].
 - [x] (2026-11-25) CI is green on `cac0fd7`: `build-test`, `Kani`,
       CodeScene Code Health and Gecko Security all pass.
 
@@ -186,10 +184,9 @@ Observable success:
   `build.target-dir` and as overridable through `CARGO_BUILD_BUILD_DIR`; build
   script output lives at `<build-dir>/debug/build/`. Pinning the variable to
   the shared target therefore reproduces the default layout exactly and defeats
-  a configured `build.build-dir`. Evidence:
-  <https://doc.rust-lang.org/cargo/reference/config.html> and
-  <https://doc.rust-lang.org/cargo/reference/build-cache.html>. Impact: the
-  second isolation gap is closed without inventing a new layout.
+  a configured `build.build-dir`. Evidence: Cargo's configuration
+  reference[^cargo-config] and build-cache reference[^cargo-build-cache].
+  Impact: the second isolation gap is closed without inventing a new layout.
 - Observation: the host's shared compile admission pool was continuously full
   during implementation, with hundreds of queued compiler groups from other
   agents. A full `build_suite_bdd` run exceeded nextest's fixed 600 s per-test
@@ -337,9 +334,8 @@ Observable success:
 
 ## Outcomes & retrospective
 
-Delivered as draft PR [#289](https://github.com/leynos/theoremc/pull/289), with
-`build-test`, `Kani`, CodeScene Code Health and Gecko Security all green on the
-final head.
+Delivered as draft PR [#289][^pull], with `build-test`, `Kani`, CodeScene Code
+Health and Gecko Security all green on the final head.
 
 The work achieved what the issue asked for and one thing it could not: two real
 defects in this change's own first attempt were caught by running the same
@@ -532,3 +528,12 @@ way. The tolerance breach reported above therefore stands unchanged in kind:
 the file and code counts remain over the plan's thresholds for the same reason,
 and the documentation count stays inside its 250-line threshold. No escalation
 record exists for this second rebase either.
+
+[^issue]: GitHub issue #143,
+    <https://github.com/leynos/theoremc/issues/143>.
+[^pull]: GitHub pull request #289,
+    <https://github.com/leynos/theoremc/pull/289>.
+[^cargo-config]: Cargo reference, configuration,
+    <https://doc.rust-lang.org/cargo/reference/config.html>.
+[^cargo-build-cache]: Cargo reference, build cache,
+    <https://doc.rust-lang.org/cargo/reference/build-cache.html>.

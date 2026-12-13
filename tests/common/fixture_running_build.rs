@@ -86,8 +86,8 @@ impl RunningBuild {
     ///
     /// # Errors
     ///
-    /// Returns the exit status with labelled streams when Cargo fails, and the
-    /// underlying error when its output cannot be read.
+    /// Returns the exit status with labelled streams when Cargo fails, and a
+    /// diagnostic naming the unreadable log when its output cannot be read.
     pub fn wait(mut self) -> Result<BuildLog, String> {
         let mut child = self.take_child()?;
         let status = child.wait().map_err(|error| {
@@ -97,19 +97,11 @@ impl RunningBuild {
                 self.identity.describe(),
             )
         })?;
-        // The streams went to files, so `wait_with_output` would return nothing;
-        // read them here, and propagate a read failure rather than reporting an
-        // empty log as if the build had said nothing.
-        let output = std::process::Output {
-            status,
-            stdout: read_log(&self.stdout_path()).map_err(|error| {
-                format!("{error}; {} could not be built", self.identity.describe())
-            })?,
-            stderr: read_log(&self.stderr_path()).map_err(|error| {
-                format!("{error}; {} could not be built", self.identity.describe())
-            })?,
-        };
-        self.finish(&output)
+        // The streams went to files, so `wait_with_output` would return nothing.
+        // Collect them through the same path as `wait_within`, so a vanished log
+        // keeps the completed status and the surviving stream either way.
+        self.child = None;
+        self.finish_status(status)
     }
 
     /// Waits for the build to finish, failing if it outlives `timeout`.

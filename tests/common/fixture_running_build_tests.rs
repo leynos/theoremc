@@ -6,10 +6,10 @@ use super::{contains_build_directory_lock, observe_build_lock};
 #[test]
 fn the_build_directory_notice_counts() {
     assert!(
-        contains_build_directory_lock(
-            "    Blocking waiting for file lock on build directory \
-             (/t/theoremc-fixture-builds/debug/.cargo-build-lock)",
-        ),
+        contains_build_directory_lock(concat!(
+            "    Blocking waiting for file lock on build directory ",
+            "(/t/theoremc-fixture-builds/debug/.cargo-build-lock)",
+        )),
         "the build-directory notice must count as contention evidence",
     );
 }

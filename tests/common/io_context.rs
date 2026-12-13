@@ -24,7 +24,10 @@ use camino::Utf8Path;
 ///     "opening {}: {missing}",
 ///     camino::Utf8Path::new("/tmp/fixture"),
 /// );
-/// assert!(message.starts_with("opening /tmp/fixture: "));
+/// assert!(
+///     message.starts_with("opening /tmp/fixture: "),
+///     "the formatted error must begin with the operation and path",
+/// );
 /// ```
 pub(super) fn path_error(operation: &str, path: &Utf8Path, error: &io::Error) -> String {
     format!("{operation} {}: {error}", path.as_str())

@@ -5,6 +5,11 @@
 Accepted. Fixture crates that integration tests build with `cargo` share one
 warm target directory, start from the workspace lock, and build offline.
 
+Amended in place on 2026-11-06, 2026-11-12, 2026-11-23 and 2026-12-13. Each
+targeted correction is recorded under an `Addendum` heading below and preserves
+the accepted decision it refines, rather than replacing this record. The
+2026-12-13 addendum adds the bounded fixture build.
+
 ## Date
 
 2026-11-06

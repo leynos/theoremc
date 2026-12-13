@@ -15,6 +15,8 @@ use camino::Utf8Path;
 use super::{hermetic_cargo, hermetic_cargo_build};
 
 /// A prepared command for a fixture rooted at `/fixture`.
+///
+/// Shared setup that the per-variable tests below each call once.
 fn fixture_command() -> std::process::Command {
     hermetic_cargo(Utf8Path::new("/fixture"), Utf8Path::new("/fixture/target"))
         .expect("an absolute target directory is accepted")
@@ -44,6 +46,7 @@ fn environment(command: &std::process::Command, name: &str) -> EnvState {
     })
 }
 
+/// The prepared command exports the target directory it was given.
 #[test]
 fn builds_into_the_target_directory_it_was_given() {
     let command = fixture_command();
@@ -55,6 +58,7 @@ fn builds_into_the_target_directory_it_was_given() {
     );
 }
 
+/// A plain build pins build-script output to the given target.
 #[test]
 fn pins_the_build_directory_only_for_a_plain_build() {
     let build = hermetic_cargo_build(Utf8Path::new("/fixture"), Utf8Path::new("/fixture/target"))
@@ -67,6 +71,7 @@ fn pins_the_build_directory_only_for_a_plain_build() {
     );
 }
 
+/// Other subcommands remove the inherited build directory.
 #[test]
 fn removes_the_build_directory_override_for_other_subcommands() {
     let command = fixture_command();
@@ -78,6 +83,7 @@ fn removes_the_build_directory_override_for_other_subcommands() {
     );
 }
 
+/// Exported build-location variables are removed, not merely unset.
 #[test]
 fn removes_the_variables_that_would_move_or_share_the_build() {
     let command = fixture_command();
@@ -91,6 +97,7 @@ fn removes_the_variables_that_would_move_or_share_the_build() {
     }
 }
 
+/// The child runs with the fixture root as its working directory.
 #[test]
 fn runs_in_the_fixture_directory() {
     let command = fixture_command();
@@ -101,6 +108,7 @@ fn runs_in_the_fixture_directory() {
     );
 }
 
+/// The child runs offline so it never waits on the registry index.
 #[test]
 fn runs_offline() {
     let command = fixture_command();
@@ -112,6 +120,7 @@ fn runs_offline() {
     );
 }
 
+/// A relative target is rejected rather than resolved in the child.
 #[test]
 fn rejects_a_relative_target_directory() {
     let error = hermetic_cargo(Utf8Path::new("/fixture"), Utf8Path::new("target"))

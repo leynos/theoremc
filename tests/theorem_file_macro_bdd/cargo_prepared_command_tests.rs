@@ -37,6 +37,12 @@ enum EnvState {
     Exported(String),
 }
 
+/// What a prepared command records for `name`, distinguishing "removed" from
+/// "never mentioned".
+///
+/// `Command::get_envs` yields nothing for a variable the command neither sets
+/// nor removes, so a caller that only checks for an exported value would treat
+/// inheritance as a removal. This maps the two cases to distinct variants.
 fn environment(command: &std::process::Command, name: &str) -> EnvState {
     let Some((_, recorded)) = command.get_envs().find(|(key, _)| *key == OsStr::new(name)) else {
         return EnvState::Untouched;

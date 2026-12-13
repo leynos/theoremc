@@ -11,12 +11,14 @@ fn identity(package_name: &str, root: &Utf8Path, target: &Utf8Path) -> FixtureId
     FixtureIdentity::new(package_name, root, target)
 }
 
+/// Returns the temporary directory's path as UTF-8, for joining fixture paths.
 fn utf8_path(temp: &tempfile::TempDir) -> camino::Utf8PathBuf {
     Utf8Path::from_path(temp.path())
         .expect("a temporary directory path should be UTF-8")
         .to_path_buf()
 }
 
+/// A lookup with no build directory names the full path and the package.
 #[test]
 fn an_absent_build_directory_names_its_full_path() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");
@@ -37,6 +39,7 @@ fn an_absent_build_directory_names_its_full_path() {
     );
 }
 
+/// A build root with no suite names the package, target and every candidate.
 #[test]
 fn a_build_root_without_a_suite_names_the_package_target_and_candidates() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");
@@ -71,6 +74,7 @@ fn a_build_root_without_a_suite_names_the_package_target_and_candidates() {
 /// pins that regression: a stubbed child writes both streams, and the returned
 /// log must contain both.
 #[cfg(unix)]
+/// A successful build's log carries both redirected streams.
 #[test]
 fn a_completed_build_returns_the_output_it_redirected_to_files() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");
@@ -96,6 +100,7 @@ fn a_completed_build_returns_the_output_it_redirected_to_files() {
     );
 }
 
+/// A build that cannot start names the command and the missing directory.
 #[test]
 fn a_build_that_cannot_start_names_the_command_and_the_missing_directory() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");

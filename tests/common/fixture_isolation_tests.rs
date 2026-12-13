@@ -12,6 +12,8 @@ use super::{
 };
 
 /// Opens a scratch directory as the shared target a reservation lives in.
+///
+/// Each test keeps the returned `TempDir` alive for its own full lifetime.
 fn scratch_target() -> (tempfile::TempDir, camino::Utf8PathBuf) {
     let temp = tempfile::tempdir().expect("temp dir");
     let root = Utf8Path::from_path(temp.path())
@@ -184,6 +186,7 @@ fn a_scan_that_fails_stops_the_allocation_instead_of_calling_the_name_free() {
     );
 }
 
+/// A suffix another allocator already reserved is skipped.
 #[test]
 fn a_pre_existing_reservation_marker_is_skipped() {
     let (_temp, root) = scratch_target();
@@ -211,6 +214,7 @@ fn a_pre_existing_reservation_marker_is_skipped() {
     );
 }
 
+/// Allocators racing on the same names receive distinct suffixes.
 #[test]
 fn competing_allocators_never_receive_the_same_suffix() {
     let (_temp, root) = scratch_target();

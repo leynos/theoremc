@@ -7,6 +7,7 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use super::path_error;
 
+/// The formatter names the operation, the path and the source error.
 #[test]
 fn names_the_operation_the_path_and_the_source_error() {
     let error = io::Error::new(io::ErrorKind::PermissionDenied, "access denied");
@@ -18,6 +19,7 @@ fn names_the_operation_the_path_and_the_source_error() {
     );
 }
 
+/// A real filesystem error keeps its own kind-derived text.
 #[test]
 fn keeps_a_real_filesystem_errors_own_text() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");

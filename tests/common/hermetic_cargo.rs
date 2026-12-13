@@ -57,7 +57,11 @@ const INHERITED_BUILD_LAYOUT: [&str; 1] = ["CARGO_BUILD_TARGET"];
 /// let root = camino::Utf8Path::from_path(fixture.path()).expect("the path is UTF-8");
 /// let command = test_helpers::hermetic_cargo(root, &root.join("target"))
 ///     .expect("an absolute target is accepted");
-/// assert_eq!(command.get_current_dir(), Some(root.as_std_path()));
+/// assert_eq!(
+///     command.get_current_dir(),
+///     Some(root.as_std_path()),
+///     "the prepared command must run in the fixture root",
+/// );
 /// ```
 pub fn hermetic_cargo(manifest_dir: &Utf8Path, target_dir: &Utf8Path) -> Result<Command, String> {
     if target_dir.is_relative() {

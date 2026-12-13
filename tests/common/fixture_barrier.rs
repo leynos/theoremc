@@ -17,21 +17,31 @@ use super::io_context::path_error;
 ///
 /// The script writes `barrier-ready` in the fixture root and then waits for
 /// `barrier-release`, with an internal deadline so a test that never releases it
-/// fails the build rather than leaving a process behind. Once released it emits
-/// exactly what the repository `build.rs` emits.
+/// fails the build rather than leaving a process behind. It uses the same
+/// capability-scoped filesystem types as the rest of the fixtures: `camino`
+/// paths and `cap_std::fs_utf8`, so it never reaches for ambient `std::fs` or
+/// `std::path`. `theoremc-build-support` already re-exports both, so the script
+/// needs no extra build dependency. Once released it emits exactly what the
+/// repository `build.rs` emits.
 pub const BARRIER_BUILD_SCRIPT: &str = concat!(
     "//! Fixture build script that waits for the test to release it.\n",
     "\n",
+    "use theoremc_build_support::{camino, cap_std};\n",
+    "\n",
     "fn main() -> Result<(), theoremc_build_support::BuildScriptError> {\n",
-    "    let root = std::path::PathBuf::from(\n",
-    "        std::env::var_os(\"CARGO_MANIFEST_DIR\").expect(\"Cargo sets CARGO_MANIFEST_DIR\"),\n",
-    "    );\n",
-    "    let readiness = root.join(\"barrier-ready\");\n",
-    "    let release = root.join(\"barrier-release\");\n",
-    "    std::fs::write(&readiness, b\"ready\").expect(\"signal the barrier readiness\");\n",
+    "    let root = camino::Utf8PathBuf::from_path_buf(\n",
+    "        std::path::PathBuf::from(\n",
+    "            std::env::var_os(\"CARGO_MANIFEST_DIR\").expect(\"Cargo sets CARGO_MANIFEST_DIR\"),\n",
+    "        ),\n",
+    "    )\n",
+    "    .expect(\"the fixture root is valid UTF-8\");\n",
+    "    let dir = cap_std::fs_utf8::Dir::open_ambient_dir(&root, cap_std::ambient_authority())\n",
+    "        .expect(\"open the fixture root\");\n",
     "    let deadline =\n",
     "        std::time::Instant::now() + std::time::Duration::from_secs(300);\n",
-    "    while !release.exists() {\n",
+    "    dir.write(\"barrier-ready\", b\"ready\")\n",
+    "        .expect(\"signal the barrier readiness\");\n",
+    "    while !dir.exists(\"barrier-release\") {\n",
     "        assert!(\n",
     "            std::time::Instant::now() < deadline,\n",
     "            \"the test never released the fixture build\",\n",
