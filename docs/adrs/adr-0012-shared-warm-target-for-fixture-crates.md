@@ -5,10 +5,10 @@
 Accepted. Fixture crates that integration tests build with `cargo` share one
 warm target directory, start from the workspace lock, and build offline.
 
-Amended in place on 2026-11-06, 2026-11-12, 2026-11-23 and 2026-12-13. Each
-targeted correction is recorded under an `Addendum` heading below and preserves
-the accepted decision it refines, rather than replacing this record. The
-2026-12-13 addendum adds the bounded fixture build.
+**Amended by ADR-0012 (2026-11-06), (2026-11-12), (2026-11-23) and
+(2026-12-13).** Each date is a targeted correction that preserves the accepted
+decision rather than replacing it. The corrections are listed under
+[Amendments](#amendments); the 2026-12-13 entry adds the bounded fixture build.
 
 ## Date
 
@@ -150,3 +150,15 @@ the suite rather than fail it. Nextest bounds each test, but a direct
   accumulate until `cargo clean`. They are inert: no fixture reads a name it
   did not generate.
 - A fixture that needs a private target must say so in its helper and here.
+
+## Amendments
+
+The accepted decision stands. Each amendment below refines it in place; the
+full text is in the matching `Addendum` section above.
+
+- 2026-11-06 — how a name is kept unique.
+- 2026-11-12 — renumbering of the ADR serial.
+- 2026-11-23 — atomic reservation and the pinned build layout, including the
+  residual `build.target` limitation.
+- 2026-12-13 — bounded fixture builds, `FIXTURE_BUILD_BOUND`, build-directory
+  lock evidence, and process-group cleanup of a build's descendants.

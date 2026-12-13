@@ -11,6 +11,7 @@ mod fixture_build;
 mod fixture_crate;
 mod fixture_inspection;
 mod fixture_isolation;
+mod fixture_logs;
 mod fixture_running_build;
 mod hermetic_cargo;
 mod io_context;

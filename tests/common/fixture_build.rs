@@ -5,6 +5,7 @@
 //! generated suite cannot then be found. Keeping the three apart here means a
 //! captured failure says which one happened.
 
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -106,9 +107,13 @@ fn spawn_redirected(
     let stderr = create_log(&stderr_path)
         .map_err(|error| format!("{error}; {}", identity.describe()))?
         .into_std();
-    // Put the child in its own process group so cleanup can kill Cargo's
-    // descendants (the build script, rustc) along with Cargo itself. Killing
-    // only Cargo leaves a barrier script polling and holding the shared lock.
+    // On Unix, put the child in its own process group so cleanup can kill
+    // Cargo's descendants (the build script, rustc) along with Cargo itself.
+    // Killing only Cargo leaves a barrier script polling and holding the shared
+    // lock. Windows has no process-group API in `std`, so there the child is
+    // reaped and descendants are left to their own exit; the fixture suites are
+    // Unix-only in practice. See `terminate_process_group`.
+    #[cfg(unix)]
     command.process_group(0);
     command
         .stdout(Stdio::from(stdout))

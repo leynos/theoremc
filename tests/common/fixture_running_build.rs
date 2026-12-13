@@ -10,13 +10,13 @@
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use camino::{Utf8Path, Utf8PathBuf};
-use cap_std::{ambient_authority, fs_utf8::Dir};
+use camino::Utf8PathBuf;
 
 use super::BuildLog;
 use super::command_run;
 use super::fixture_build::FixtureIdentity;
-use super::io_context::path_error;
+pub(super) use super::fixture_logs::create_log;
+use super::fixture_logs::{read_log, read_log_or_record};
 
 /// Cargo's notice that it is waiting for the shared build-directory lock.
 ///
@@ -60,10 +60,9 @@ pub(super) const BUILD_STDERR_FILE: &str = "build-stderr.log";
 /// stderr go to files in the shared target and its exit status, streams and
 /// command are reported as one labelled shape; splitting them would scatter
 /// that contract across units that must agree on the same paths and identity.
-/// The log helpers (`create_log`, `read_log`, `open_log_parent`) and the
-/// renderers (`finish`, `finish_status`, `kill_and_report`) are already
-/// separate free functions and private methods, so each concern has one home
-/// even though the handle spans them.
+/// The log helpers live in `fixture_logs`, and the renderers (`finish`,
+/// `finish_status`, `kill_and_report`) are private methods, so each concern has
+/// one home even though the handle spans them.
 pub struct RunningBuild {
     /// The prepared command, retained so a failure can name it.
     pub(super) command: Command,
@@ -323,77 +322,36 @@ impl Drop for RunningBuild {
     }
 }
 
-/// Terminates every process in the build's process group.
+/// Terminates every process in the build's process group, best effort.
 ///
 /// A fixture build starts in its own group (see `spawn_redirected`), so this
 /// reaches Cargo and everything it spawned: the build script, which otherwise
-/// keeps polling for its barrier, and any rustc. Best effort, because the group
-/// may already be gone; the caller reaps the direct child next.
+/// keeps polling for its barrier, and any rustc. It sends `SIGTERM` first so a
+/// fixture build script can exit cleanly, then `SIGKILL` so a descendant that
+/// ignores the first signal still stops before the caller reaps the child. A
+/// group that is already gone, or a host without `pkill`, leaves nothing to
+/// signal; the direct child's own kill and reap follow regardless.
+#[cfg(unix)]
 fn terminate_process_group(pid: u32) {
     let group = pid.to_string();
-    drop(
-        std::process::Command::new("pkill")
-            .args(["-TERM", "-g", &group])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status(),
-    );
+    for signal in ["-TERM", "-KILL"] {
+        drop(
+            std::process::Command::new("pkill")
+                .args([signal, "-g", &group])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status(),
+        );
+    }
 }
 
-/// Reads one build log, recording the failure instead of hiding it.
-pub(super) fn read_log_or_record(path: &Utf8Path, unreadable: &mut Vec<String>) -> Vec<u8> {
-    read_log(path).unwrap_or_else(|error| {
-        unreadable.push(error);
-        Vec::new()
-    })
-}
-
-/// Opens the directory holding `path` and returns it with the file name.
+/// Leaves descendants alone on non-Unix platforms.
 ///
-/// Log operations differ only in whether they create or read that file, so the
-/// path splitting and directory opening live here once.
-///
-/// # Errors
-///
-/// Returns the path and the underlying error when the parent cannot be opened,
-/// or the path when it has no parent or no file name.
-fn open_log_parent(path: &Utf8Path) -> Result<(Dir, String), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("the build log {path} has no parent directory"))?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| format!("the build log {path} has no file name"))?;
-    let dir = Dir::open_ambient_dir(parent, ambient_authority())
-        .map_err(|error| path_error("opening the build log directory", parent, &error))?;
-    Ok((dir, name.to_owned()))
-}
-
-/// Reads a build log written by the redirected child streams.
-///
-/// # Errors
-///
-/// Returns the operation, the path and the underlying error when the log cannot
-/// be read, so a normal completion never reports an empty log as if the build
-/// had produced no output.
-pub(super) fn read_log(path: &Utf8Path) -> Result<Vec<u8>, String> {
-    let (dir, name) = open_log_parent(path)?;
-    dir.read(name)
-        .map_err(|error| path_error("reading the build log", path, &error))
-}
-
-/// Creates the file a build stream is redirected to, or reports the failure.
-///
-/// # Errors
-///
-/// Returns the operation, the path and the underlying error when the file
-/// cannot be created. The caller converts the handle for `Stdio`, so this
-/// module never names `std::fs` directly.
-pub(super) fn create_log(path: &Utf8Path) -> Result<cap_std::fs_utf8::File, String> {
-    let (dir, name) = open_log_parent(path)?;
-    dir.create(name)
-        .map_err(|error| path_error("creating the build log", path, &error))
-}
+/// `std` exposes no process-group API on Windows, so a fixture build there is
+/// reaped directly and its descendants exit on their own. Keeping the no-op
+/// here lets the shared helpers compile on every platform.
+#[cfg(not(unix))]
+fn terminate_process_group(_pid: u32) {}
 
 #[cfg(test)]
 #[path = "fixture_running_build_tests.rs"]
