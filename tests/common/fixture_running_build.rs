@@ -54,6 +54,16 @@ pub(super) const BUILD_STDERR_FILE: &str = "build-stderr.log";
 /// Keeping the child accessible lets a concurrency test prove that a sibling's
 /// source root is removed while this build is still running, instead of hoping
 /// that two threads happen to overlap.
+///
+/// The type deliberately holds process control, log storage and diagnostic
+/// rendering together. A fixture build's whole contract is that its stdout and
+/// stderr go to files in the shared target and its exit status, streams and
+/// command are reported as one labelled shape; splitting them would scatter
+/// that contract across units that must agree on the same paths and identity.
+/// The log helpers (`create_log`, `read_log`, `open_log_parent`) and the
+/// renderers (`finish`, `finish_status`, `kill_and_report`) are already
+/// separate free functions and private methods, so each concern has one home
+/// even though the handle spans them.
 pub struct RunningBuild {
     /// The prepared command, retained so a failure can name it.
     pub(super) command: Command,
@@ -217,7 +227,10 @@ impl RunningBuild {
     ///
     /// The kill is in the name because this is not a pure message builder: it
     /// mutates process state. The in-place form lets a bounded wait report a
-    /// timeout without consuming the value inside its polling loop.
+    /// timeout without consuming the value inside its polling loop. A kill that
+    /// fails is not reported separately because the child is about to be
+    /// reaped anyway; if the child does not exit, the `wait` below surfaces
+    /// that as "also could not reap the child".
     #[must_use]
     fn kill_and_report(&mut self, reason: &str) -> String {
         let Some(mut child) = self.child.take() else {

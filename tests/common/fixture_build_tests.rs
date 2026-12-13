@@ -181,6 +181,33 @@ fn an_unreadable_stderr_makes_the_lock_predicate_fail() {
     );
 }
 
+/// Dropping an unwaited build kills and reaps its child.
+///
+/// A test that returns early must not leave a child holding the shared
+/// build-directory lock. The stub writes a marker after a delay longer than the
+/// test waits; if the drop had not killed it, the marker would appear.
+#[cfg(unix)]
+#[test]
+fn dropping_an_unwaited_build_kills_its_child() {
+    let scratch = tempfile::tempdir().expect("create a scratch directory");
+    let base = utf8_path(&scratch);
+    let marker = base.join("late-marker");
+    let fixture = identity("fx_ab_1_0001", &base, &base);
+    let mut command = std::process::Command::new("sh");
+    command
+        .args(["-c", "sleep 1; printf done > late-marker"])
+        .current_dir(&base);
+
+    let build = spawn_redirected(&fixture, command).expect("the stub command should start");
+    drop(build);
+    std::thread::sleep(std::time::Duration::from_millis(2_000));
+
+    assert!(
+        !marker.exists(),
+        "the dropped build must not survive to write {marker}",
+    );
+}
+
 /// A completed build whose stdout log has vanished keeps its status, identity
 /// and the surviving stderr.
 ///

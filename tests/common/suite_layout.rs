@@ -25,13 +25,8 @@ pub fn package_directories(build_dir: &Dir, package_name: &str) -> Result<Vec<St
         .entries()
         .map_err(|error| format!("listing the build directory: {error}"))?;
     for listing in entries {
-        // An entry that vanished mid-scan is simply not there; the alternative
-        // is failing one fixture because a sibling cleaned up. Every other
-        // error stays fail-closed.
-        let found = match listing {
-            Ok(found) => found,
-            Err(error) if is_not_found(&error) => continue,
-            Err(error) => return Err(format!("reading a build-directory entry: {error}")),
+        let Some(found) = classify_entry(listing, "reading a build-directory entry")? else {
+            continue;
         };
         let name = found
             .file_name()
@@ -58,13 +53,8 @@ fn hash_directories(build_dir: &Dir, package_dir: &str) -> Result<Vec<String>, S
     };
     let mut names = Vec::new();
     for entry in children {
-        // A per-hash directory can disappear between `read_dir` and the read,
-        // because the directories belong to a shared target. That is absence,
-        // not a failure; any other error stops the scan.
-        let found = match entry {
-            Ok(found) => found,
-            Err(error) if is_not_found(&error) => continue,
-            Err(error) => return Err(format!("reading {package_dir}: {error}")),
+        let Some(found) = classify_entry(entry, &format!("reading {package_dir}"))? else {
+            continue;
         };
         let name = found
             .file_name()
@@ -98,6 +88,23 @@ fn is_not_found(error: &std::io::Error) -> bool {
     error.kind() == std::io::ErrorKind::NotFound
 }
 
+/// Classifies one directory-listing result.
+///
+/// A sibling fixture, or Cargo itself, may remove a directory between the
+/// listing and the read, so a `NotFound` entry is reported as `None` and the
+/// caller skips it. Every other error keeps its context and stops the scan:
+/// a listing that cannot be read must not pass as a short one.
+fn classify_entry(
+    entry: std::io::Result<cap_std::fs_utf8::DirEntry>,
+    context: &str,
+) -> Result<Option<cap_std::fs_utf8::DirEntry>, String> {
+    match entry {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if is_not_found(&error) => Ok(None),
+        Err(error) => Err(format!("{context}: {error}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Finds the generated suite in each build-directory layout Cargo uses.
@@ -105,7 +112,7 @@ mod tests {
     use camino::Utf8PathBuf;
     use cap_std::{ambient_authority, fs_utf8::Dir};
 
-    use super::{package_directories, read_suite};
+    use super::{classify_entry, package_directories, read_suite};
 
     /// Opens a fresh scratch directory as a `build` directory.
     ///
@@ -217,5 +224,37 @@ mod tests {
         let (_scratch, _root, build_dir) = scratch_build_dir();
 
         assert_eq!(read_suite(&build_dir, "none-0123abcd").expect("read"), None);
+    }
+
+    /// A listing entry that vanished mid-scan is skipped, not failed.
+    ///
+    /// A sibling fixture may remove a build directory between the listing and
+    /// the read. That race is expected in the shared target, so the entry
+    /// reads as absent rather than failing the scan.
+    #[test]
+    fn a_vanished_entry_is_skipped() {
+        let vanished = Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+
+        assert!(
+            matches!(
+                classify_entry(vanished, "reading a build-directory entry"),
+                Ok(None)
+            ),
+            "a NotFound entry must read as absent, not fail the scan",
+        );
+    }
+
+    /// Any other listing error stays fail-closed and names its context.
+    #[test]
+    fn a_permission_denied_entry_is_an_error() {
+        let denied = Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+
+        let error = classify_entry(denied, "reading a build-directory entry")
+            .expect_err("a permission failure must not read as absent");
+
+        assert!(
+            error.contains("reading a build-directory entry"),
+            "the error must keep the context: {error}",
+        );
     }
 }

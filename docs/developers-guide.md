@@ -742,10 +742,13 @@ suite.
   `generated_suite_contents` reads only the directories named after the
   fixture. The workspace `Cargo.lock` is copied into each fixture so every
   fixture resolves the versions the workspace already built, and the fixture's
-  `cargo` runs with `CARGO_NET_OFFLINE=true`, with `CARGO_BUILD_TARGET_DIR` and
-  `CARGO_BUILD_BUILD_DIR` removed so a caller's environment cannot move the
-  artefacts or share a lock. A fixture that needs a private target must say so
-  here and in its helper.
+  `cargo` runs with `CARGO_NET_OFFLINE=true` and with `CARGO_BUILD_TARGET_DIR`
+  and `CARGO_BUILD_TARGET` removed, so a caller's environment cannot retarget
+  or move the build. `CARGO_BUILD_BUILD_DIR` is removed for every subcommand
+  and re-pinned only by a plain build, which points it at the shared target so
+  build-script output stays where the lookup reads it; `cargo kani` keeps its
+  own build directory and must not inherit one. A fixture that needs a private
+  target must say so here and in its helper.
 - Fixtures that must compile the generated suite pass `SUITE_FIXTURE_LIB_RS`
   (re-exported by `test-helpers`) as their library source. It includes
   `OUT_DIR/theorem_suite.rs`, which compiles the suite and resolves every
@@ -801,19 +804,26 @@ suite.
   triaging an intermittent failure: a spawn failure means the directory or
   program was absent, a completed failure means Cargo itself refused, and a
   lookup failure means the build succeeded but wrote its output elsewhere.
-- Fixture helpers that start a Cargo child live in two modules.
-  `tests/common/fixture_barrier.rs` supplies `install_barrier`, which installs
-  a build script that writes `barrier-ready` and then blocks until
-  `barrier-release` appears, and `precompile_barrier`, which builds that script
-  once with the release already present so a measured build reaches the barrier
-  without paying to compile it. `tests/common/fixture_running_build.rs` supplies
+- Fixture helpers that start a Cargo child live in two modules. The barrier
+  protocol is `BARRIER_BUILD_SCRIPT`, `BARRIER_READY_FILE` and
+  `BARRIER_RELEASE_FILE` in `tests/common/fixture_barrier.rs`: the script writes
+  `barrier-ready` and then blocks, with an internal 300-second deadline, until
+  `barrier-release` appears. `install_barrier` copies that script into a
+  fixture, `precompile_barrier` builds it once with the release already present
+  so a measured build reaches the barrier without paying to compile it, and
+  `await_path` polls for a marker file under a deadline without masking an
+  inspection error as absence. `tests/common/fixture_running_build.rs` supplies
   `RunningBuild`, the handle for a build that has started but not been waited
-  for, with `wait_within`, `abort` and `is_waiting_for_build_lock`.
-  `FixtureCrate::spawn_cargo_build` (`tests/common/fixture_crate.rs`) starts
-  one. The child's streams are redirected to files in the shared target, so a
-  test can inspect what Cargo has said without draining a pipe, and the target
-  rather than the fixture root holds them because the root may already be gone
-  when a failure is reported.
+  for: `wait` blocks to completion, `wait_within` bounds the wait and kills an
+  overrunning child, `abort` stops a build whose barrier never arrived and
+  reports why, and `is_waiting_for_build_lock` answers `Ok(true)` only for
+  Cargo's full build-directory lock notice, propagating a log-read error rather
+  than reporting it as "not waiting". Dropping a `RunningBuild` kills and reaps
+  an unwaited child. `FixtureCrate::spawn_cargo_build`
+  (`tests/common/fixture_crate.rs`) starts one. The child's streams are
+  redirected to files in the shared target, so a test can inspect what Cargo
+  has said without draining a pipe, and the target rather than the fixture root
+  holds them because the root may already be gone when a failure is reported.
 - Every blocking fixture build carries one deadline,
   `FIXTURE_BUILD_BOUND` in `tests/common/fixture_build.rs`, re-exported through
   `tests/common/mod.rs` and `test_helpers`. It is one hour, chosen to sit
@@ -821,9 +831,12 @@ suite.
   run, which has no per-test deadline of its own. A child that overruns it is
   killed, reaped and reported with the missed deadline and the fixture
   identity; the same diagnostic shape is used when a spawn or a completed build
-  fails. `hermetic_cargo_build` (`tests/common/hermetic_cargo.rs`) is the plain
-  build's command, adding `CARGO_BUILD_BUILD_DIR`; it must not be used for
-  `cargo kani`, which keeps its own build directory.
+  fails. `hermetic_cargo` (`tests/common/hermetic_cargo.rs`) returns a
+  `Result<Command, String>` and rejects a relative target directory, because a
+  relative path means something different in the child's working directory.
+  `hermetic_cargo_build` is the plain build's command, adding
+  `CARGO_BUILD_BUILD_DIR`; it must not be used for `cargo kani`, which keeps
+  its own build directory.
 - To reproduce an intermittent fixture failure under a different temporary
   root, export it for the run, for example
   `TMPDIR=/data/tmp cargo nextest run -p theoremc --test build_suite_bdd`.

@@ -278,11 +278,13 @@ fn repository_root() -> Utf8PathBuf {
         .to_path_buf()
 }
 
-/// Returns the absolute target directory shared by every fixture crate.
+/// Creates and returns the absolute target directory shared by every fixture.
 ///
-/// It sits inside the caller's `CARGO_TARGET_DIR` when one is exported, else
-/// inside the repository's `target`, so it is warm on a second run and `cargo
-/// clean` removes it.
+/// The creation is deliberate: the directory must exist before any fixture
+/// resolves a suffix or writes a log, so this is a create-and-return command,
+/// not a query. It sits inside the caller's `CARGO_TARGET_DIR` when one is
+/// exported, else inside the repository's `target`, so it is warm on a second
+/// run and `cargo clean` removes it.
 #[expect(
     clippy::disallowed_methods,
     reason = "fixture crates must share the target directory the host Cargo invocation is using, so the helper reads the ambient CARGO_TARGET_DIR"

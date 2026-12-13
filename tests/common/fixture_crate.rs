@@ -124,8 +124,10 @@ impl FixtureCrate {
     /// Writes the manifest, lock, build script, library source and the
     /// build-support crate into the fixture directory.
     ///
-    /// `build_script` lets a test substitute a script that synchronizes with
-    /// the test, such as the barrier build in `fixture_build`.
+    /// `build_script` is the scaffold's own script, passed in so this method
+    /// has one source of truth for every file it writes. A test that needs a
+    /// barrier build replaces `build.rs` later with `install_barrier`; this
+    /// parameter is not that seam.
     fn write_scaffold(
         &self,
         manifest: &str,
