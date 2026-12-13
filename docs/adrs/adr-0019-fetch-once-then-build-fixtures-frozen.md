@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted. Fixture crates resolve from a dedicated Cargo home that `make fetch`
-populates, seed a committed template lock, and build `--frozen`, so a nested
-`cargo` never updates the crates.io index or waits on the caller's
+Accepted (2026-11-23). Fixture crates resolve from a dedicated Cargo home that
+`make fetch` populates, seed a committed template lock, and build `--frozen`,
+so a nested `cargo` never updates the crates.io index or waits on the caller's
 package-cache lock.
 
 Amends [ADR 0012](adr-0012-shared-warm-target-for-fixture-crates.md): the
