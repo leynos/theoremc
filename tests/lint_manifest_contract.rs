@@ -293,3 +293,65 @@ fn every_workspace_package_opts_into_the_workspace_lints() -> Result<(), String>
     }
     Ok(())
 }
+
+/// The lint tables a package may not define for itself.
+///
+/// Defining one replaces the workspace policy for that package, so the
+/// baseline would stop applying even though the manifest still opts in.
+const LOCAL_LINT_TABLES: [&str; 3] = ["clippy", "rust", "rustdoc"];
+
+/// Verifies that no package replaces the workspace lint policy.
+#[test]
+fn no_package_replaces_the_workspace_lint_policy() -> Result<(), String> {
+    for package in workspace_packages()? {
+        let source = read_manifest(&package.manifest_path)?;
+        let manifest = parse_manifest(&source)?;
+        let Some(lints) = manifest.get("lints") else {
+            continue;
+        };
+        for table in LOCAL_LINT_TABLES {
+            if lints.get(table).is_some() {
+                return Err(format!(
+                    "{} must inherit the workspace lints, not define `[lints.{table}]`",
+                    package.name
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Verifies that every crate directory is a workspace package.
+///
+/// A directory under `crates/` that no `members` entry names is compiled by no
+/// gate and linted by none, so the omission has to fail here.
+#[test]
+fn every_crate_directory_is_a_workspace_package() -> Result<(), String> {
+    let packages = workspace_packages()?;
+    let root = Dir::open_ambient_dir(env!("CARGO_MANIFEST_DIR"), ambient_authority())
+        .map_err(|error| format!("opening the repository root: {error}"))?;
+    let entries = root
+        .read_dir("crates")
+        .map_err(|error| format!("listing crates: {error}"))?;
+    for entry in entries {
+        let item = entry.map_err(|error| format!("reading a crates entry: {error}"))?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        let is_directory = item
+            .file_type()
+            .map_err(|error| format!("reading the type of crates/{name}: {error}"))?
+            .is_dir();
+        if !is_directory {
+            continue;
+        }
+        let marker = format!("/crates/{name}/Cargo.toml");
+        if !packages
+            .iter()
+            .any(|package| package.manifest_path.ends_with(&marker))
+        {
+            return Err(format!(
+                "crates/{name} is not a workspace member, so no gate reaches it"
+            ));
+        }
+    }
+    Ok(())
+}
