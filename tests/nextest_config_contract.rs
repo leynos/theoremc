@@ -139,7 +139,7 @@ fn the_fixture_group_runs_one_test_at_a_time() -> Result<(), String> {
 /// joining the three binaries with `&` contains every one of them and yet selects
 /// nothing, so presence alone would not prove the suites are serialized.
 const REMAINING_FILTER_TERMS: &str = "binary(=lint_workspace_execution) | \
-     binary_id(=theoremc-macros::expand) | \
+     binary(=lint_policy_contract) | binary_id(=theoremc-macros::expand) | \
      (package(=theoremc) & test(/^arg_lowering::compile_fail_tests::/))";
 
 /// Returns the filter this contract requires, in the order it must appear.

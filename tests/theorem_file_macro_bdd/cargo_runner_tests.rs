@@ -5,27 +5,18 @@
 //! whether a scenario runs or skips.
 
 use std::cell::Cell;
-use std::env::VarError;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use cap_std::ambient_authority;
-use cap_std::fs::PermissionsExt;
 use rstest::rstest;
 
-use super::{
-    KaniAvailability, KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from,
-    probe_kani_within, reject_unfilterable_flags, run_kani_check,
-};
+use cap_std::fs::PermissionsExt;
+
+use super::{KaniAvailability, KaniOutcome, classify_kani_run, probe_kani_within, run_kani_check};
 
 /// The loader failure observed when Kani's toolchain cannot start.
 const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
-
-/// Builds the argument list a caller would pass in.
-fn flags(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| (*value).to_owned()).collect()
-}
 
 /// Builds a run closure that records whether it was invoked.
 ///
@@ -166,168 +157,6 @@ fn a_failure_after_a_successful_probe_fails_the_check(#[case] check: &str, #[cas
     );
 }
 
-/// Composition keeps the standard and the denial and drops lint overrides.
-///
-/// Lint caps and allow flags survive the appended `-D warnings`, so every
-/// spelling is dropped while ordinary inherited flags pass through.
-#[rstest]
-#[case::no_inherited(&[], &["-Zthreads=8", "-D", "warnings"])]
-#[case::inherited(&["-Cdebuginfo=1"], &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"])]
-#[case::joined_cap(
-    &["--cap-lints=warn", "-Cdebuginfo=1"],
-    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
-)]
-#[case::separated_cap(
-    &["--cap-lints", "warn", "-Cdebuginfo=1"],
-    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
-)]
-#[case::joined_short_allow(
-    &["-Aunused_variables", "-Cdebuginfo=1"],
-    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
-)]
-#[case::separated_short_allow(
-    &["-A", "unused_variables", "-Cdebuginfo=1"],
-    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
-)]
-#[case::joined_long_allow(
-    &["--allow=unused_variables", "-Cdebuginfo=1"],
-    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
-)]
-#[case::separated_long_allow(
-    &["--allow", "unused_variables", "-Cdebuginfo=1"],
-    &["-Zthreads=8", "-Cdebuginfo=1", "-D", "warnings"],
-)]
-fn compose_rustflags_keeps_the_standard_and_drops_lint_overrides(
-    #[case] inherited: &[&str],
-    #[case] expected: &[&str],
-) {
-    assert_eq!(
-        compose_rustflags("-Zthreads=8", &flags(inherited)),
-        flags(expected),
-        "composed flags for inherited {inherited:?}"
-    );
-}
-
-/// Checks that an inherited argument containing spaces stays one argument, so a
-/// linker option is not split.
-#[test]
-fn compose_rustflags_preserves_an_argument_containing_spaces() {
-    let spaced = "-Clink-arg=-fuse-ld=my linker";
-    let composed = compose_rustflags("-Zthreads=8", &flags(&[spaced]));
-
-    assert!(
-        composed.iter().any(|flag| flag == spaced),
-        "an encoded argument with spaces must stay one argument: {composed:?}"
-    );
-}
-
-/// Checks that the encoded variable masks legacy flags whenever it is present.
-///
-/// Cargo treats an empty `CARGO_ENCODED_RUSTFLAGS` as an explicit empty list,
-/// so the legacy variable must not leak through; only an absent encoded
-/// variable falls back to it.
-#[rstest]
-#[case::empty_encoded_masks_legacy(
-    Ok(String::new()),
-    Ok("--cfg=kani".to_owned()),
-    &[]
-)]
-#[case::absent_encoded_uses_legacy(
-    Err(VarError::NotPresent),
-    Ok("--cfg=kani -Cdebuginfo=1".to_owned()),
-    &["--cfg=kani", "-Cdebuginfo=1"]
-)]
-#[case::encoded_wins_when_present(
-    Ok("-Zthreads=8\u{1f}-D\u{1f}warnings".to_owned()),
-    Ok("--cfg=kani".to_owned()),
-    &["-Zthreads=8", "-D", "warnings"]
-)]
-#[case::both_absent(Err(VarError::NotPresent), Err(VarError::NotPresent), &[])]
-fn inherited_flags_prefer_the_encoded_variable(
-    #[case] encoded: Result<String, VarError>,
-    #[case] legacy: Result<String, VarError>,
-    #[case] expected: &[&str],
-) {
-    assert_eq!(
-        inherited_rustflags_from(encoded, legacy),
-        Ok(flags(expected)),
-        "the encoded variable must be authoritative whenever it is present"
-    );
-}
-
-/// Checks that an unreadable flag variable fails and names itself.
-///
-/// A non-Unicode value is not the same as an absent one: silently dropping it
-/// would let the strict consumer build run with fewer flags than the host
-/// intended.
-#[test]
-fn an_unreadable_flag_variable_names_the_variable() {
-    let encoded = inherited_rustflags_from(
-        Err(VarError::NotUnicode(OsString::from("bad"))),
-        Ok(String::new()),
-    )
-    .expect_err("a non-Unicode encoded value must fail");
-
-    assert!(
-        encoded.contains("CARGO_ENCODED_RUSTFLAGS"),
-        "the error must name the encoded variable, got: {encoded}"
-    );
-
-    let legacy = inherited_rustflags_from(
-        Err(VarError::NotPresent),
-        Err(VarError::NotUnicode(OsString::from("bad"))),
-    )
-    .expect_err("a non-Unicode legacy value must fail");
-
-    assert!(
-        legacy.contains("RUSTFLAGS"),
-        "the error must name the legacy variable, got: {legacy}"
-    );
-}
-
-/// Checks that a joined `--force-warn` cannot bypass the warning denial.
-#[test]
-fn a_joined_force_warn_is_rejected() {
-    let error = reject_unfilterable_flags(&flags(&["--force-warn=unexpected_cfgs"]))
-        .expect_err("a joined --force-warn must fail the strict build");
-    assert!(
-        error.contains("--force-warn"),
-        "the error must name the option, got: {error}"
-    );
-}
-
-/// Checks that a separated `--force-warn` cannot bypass the warning denial.
-#[test]
-fn a_separated_force_warn_is_rejected() {
-    let error = reject_unfilterable_flags(&flags(&["--force-warn", "unexpected_cfgs"]))
-        .expect_err("a separated --force-warn must fail the strict build");
-    assert!(
-        error.contains("--force-warn"),
-        "the error must name the option, got: {error}"
-    );
-}
-
-/// Checks that an inherited response file cannot hide a weakening flag.
-#[test]
-fn an_inherited_response_file_is_rejected() {
-    let error = reject_unfilterable_flags(&flags(&["@/tmp/flags.rsp"]))
-        .expect_err("an inherited response file must fail the strict build");
-    assert!(
-        error.contains("response file"),
-        "the error must name the response file, got: {error}"
-    );
-}
-
-/// Checks that ordinary inherited flags pass the bypass check unchanged.
-#[test]
-fn ordinary_inherited_flags_pass_the_bypass_check() {
-    assert_eq!(
-        reject_unfilterable_flags(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
-        Ok(()),
-        "flags without --force-warn must be accepted"
-    );
-}
-
 /// A stub `sh` script named `name`, on `PATH`, for the probe tests.
 ///
 /// The probe spawns `program kani --version`, so the stub answers the probe
@@ -335,7 +164,7 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
 #[cfg(unix)]
 fn stub_program(name: &str, body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let temp = tempfile::tempdir().expect("create a scratch directory");
-    let dir = cap_std::fs::Dir::open_ambient_dir(temp.path(), ambient_authority())
+    let dir = cap_std::fs::Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority())
         .expect("open the directory");
     dir.write(name, format!("#!/bin/sh\n{body}\n"))
         .expect("write the stub");

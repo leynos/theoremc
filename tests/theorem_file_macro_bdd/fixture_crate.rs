@@ -69,7 +69,6 @@ impl FixtureCrate {
             self.inner.target_dir(),
             CargoSubcommand::Build,
         )
-        .map(|()| ())
     }
 
     pub(crate) fn cargo_kani_list(&self) -> Result<String, CargoRunFailure> {

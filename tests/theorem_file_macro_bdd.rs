@@ -14,6 +14,9 @@ mod kani_steps;
 /// Fixture inputs for referenced-type macro scenarios.
 #[path = "theorem_file_macro_bdd/referenced_type_fixtures.rs"]
 mod referenced_type_fixtures;
+/// The rustflag policy for strict-warning fixture builds.
+#[path = "theorem_file_macro_bdd/rustflags.rs"]
+mod rustflags;
 /// Step bindings that build and assert against real fixture crates.
 #[path = "theorem_file_macro_bdd/steps.rs"]
 mod steps;

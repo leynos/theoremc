@@ -155,11 +155,11 @@ fn assert_fixture_build_fails_with_lib(expected: &ExpectedBuildFailure<'_>) -> R
     )
     .err()
     .ok_or_else(|| expected.unexpected_success_msg.to_owned())?;
-    let build_error = super::fixture_crate::completed_build_failure(build_error)?;
+    let diagnostic = super::fixture_crate::completed_build_failure(build_error)?;
     for fragment in expected.expected_fragments {
-        if !build_error.contains(fragment) {
+        if !diagnostic.contains(fragment) {
             return Err(format!(
-                "expected build failure to contain {fragment:?}, got:\n{build_error}"
+                "expected build failure to contain {fragment:?}, got:\n{diagnostic}"
             ));
         }
     }
