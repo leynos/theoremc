@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use camino::Utf8Path;
 use rstest::{fixture, rstest};
-use test_helpers::{Env, FixtureCrate, FixtureLock, MockEnv, toml_section};
+use test_helpers::{Env, FixtureCrate, FixtureLockTemplate, MockEnv, toml_section};
 
 /// A fixture environment with nothing configured.
 ///
@@ -27,7 +27,7 @@ fn fixture_crate() -> Result<FixtureCrate, String> {
     FixtureCrate::new(
         MINIMAL_CARGO_TOML,
         MINIMAL_LIB_RS,
-        FixtureLock::DependencyFree,
+        FixtureLockTemplate::DependencyFree,
         &no_environment(),
     )
 }

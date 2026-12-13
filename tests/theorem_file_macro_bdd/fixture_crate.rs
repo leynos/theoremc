@@ -10,9 +10,11 @@ use camino::Utf8Path;
 use theoremc_core::path_format::{normalize_path_separators, toml_basic_string_value};
 
 use super::cargo_runner::{
-    CargoGuard, CargoInvocation, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
+    CargoInvocation, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
 };
-use test_helpers::{Env, FixtureCrate as CommonFixtureCrate, FixtureLock, PROCESS_ENVIRONMENT};
+use test_helpers::{
+    Env, FixtureCrate as CommonFixtureCrate, FixtureLockTemplate, PROCESS_ENVIRONMENT,
+};
 
 const ROOT_MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 pub(crate) struct TheoremFixtureSpec<'a> {
@@ -52,7 +54,7 @@ impl FixtureCrate {
             inner: CommonFixtureCrate::new(
                 &cargo_toml,
                 lib_rs,
-                FixtureLock::TheoremFileMacro,
+                FixtureLockTemplate::TheoremFileMacro,
                 &PROCESS_ENVIRONMENT,
             )?,
         })
@@ -69,23 +71,22 @@ impl FixtureCrate {
     /// with its own flags rather than the process's.
     pub(crate) fn cargo_build_denying_warnings(
         &self,
-        guard: &CargoGuard<'_>,
         environment: &impl Env,
     ) -> Result<(), String> {
         let invocation = self.invocation(CargoSubcommand::Build);
-        cargo_run_denying_warnings(&invocation, environment, guard)
+        cargo_run_denying_warnings(&invocation, environment)
     }
 
-    pub(crate) fn cargo_kani_list(&self, guard: &CargoGuard<'_>) -> Result<String, String> {
-        self.run(CargoSubcommand::KaniList, guard)
+    pub(crate) fn cargo_kani_list(&self) -> Result<String, String> {
+        self.run(CargoSubcommand::KaniList)
     }
 
-    pub(crate) fn cargo_kani_verify(&self, guard: &CargoGuard<'_>) -> Result<String, String> {
-        self.run(CargoSubcommand::Kani, guard)
+    pub(crate) fn cargo_kani_verify(&self) -> Result<String, String> {
+        self.run(CargoSubcommand::Kani)
     }
 
-    pub(crate) fn cargo_build(&self, guard: &CargoGuard<'_>) -> Result<(), String> {
-        self.run(CargoSubcommand::Build, guard).map(|_| ())
+    pub(crate) fn cargo_build(&self) -> Result<(), String> {
+        self.run(CargoSubcommand::Build).map(|_| ())
     }
 
     /// Runs one subcommand against this fixture under its own lint levels.
@@ -93,8 +94,8 @@ impl FixtureCrate {
     /// The strict-warning build does not go through here: it composes the
     /// inherited flags, so it has its own entry point that takes the
     /// environment those flags are read from.
-    fn run(&self, subcommand: CargoSubcommand, guard: &CargoGuard<'_>) -> Result<String, String> {
-        cargo_run_output(&self.invocation(subcommand), guard)
+    fn run(&self, subcommand: CargoSubcommand) -> Result<String, String> {
+        cargo_run_output(&self.invocation(subcommand))
     }
 
     /// States the directories and subcommand every run of this fixture shares.
@@ -134,6 +135,7 @@ pub(crate) fn fixture_cargo_toml_for_consumer(
             "name = \"theorem_file_macro_fixture\"\n",
             "version = \"0.1.0\"\n",
             "edition = \"2024\"\n\n",
+            "[workspace]\n\n",
             "[dependencies]\n",
             "theoremc = {{ path = \"{root_manifest_dir}\", features = [\"test-support\"] }}\n\n",
             "[dev-dependencies]\n",
@@ -163,10 +165,9 @@ pub(crate) fn run_valid_fixture_build(spec: &TheoremFixtureSpec<'_>) -> Result<(
 }
 
 pub(crate) fn run_fixture_build(lib_rs: &str, spec: &TheoremFixtureSpec<'_>) -> Result<(), String> {
-    let guard = CargoGuard::acquire();
     let fixture = FixtureCrate::new(lib_rs)?;
     fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_build(&guard)
+    fixture.cargo_build()
 }
 
 /// Builds an independent consumer with warnings denied.
@@ -180,29 +181,26 @@ pub(crate) fn run_fixture_build_denying_warnings(
     spec: &TheoremFixtureSpec<'_>,
     environment: &impl Env,
 ) -> Result<(), String> {
-    let guard = CargoGuard::acquire();
     let fixture = FixtureCrate::new_for_consumer(lib_rs, registration)?;
     fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_build_denying_warnings(&guard, environment)
+    fixture.cargo_build_denying_warnings(environment)
 }
 
 /// Builds the fixture crate and runs `cargo kani` over every generated harness.
 pub(crate) fn build_fixture_and_verify_kani_harnesses(
     spec: &TheoremFixtureSpec<'_>,
 ) -> Result<String, String> {
-    let guard = CargoGuard::acquire();
     let fixture = FixtureCrate::new(FIXTURE_LIB_RS)?;
     fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_kani_verify(&guard)
+    fixture.cargo_kani_verify()
 }
 
 pub(crate) fn build_fixture_and_list_kani_harnesses(
     spec: &TheoremFixtureSpec<'_>,
 ) -> Result<String, String> {
-    let guard = CargoGuard::acquire();
     let fixture = FixtureCrate::new(FIXTURE_LIB_RS)?;
     fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_kani_list(&guard)
+    fixture.cargo_kani_list()
 }
 
 mod tests {
@@ -266,6 +264,24 @@ mod tests {
             expected,
             "consumer manifest should {}a cfg(kani) registration",
             if expected { "carry " } else { "omit " },
+        );
+    }
+
+    /// The manifest is its own workspace root.
+    ///
+    /// Fixture sources live under `<shared-target>/sources`, inside the
+    /// repository tree, so without an empty `[workspace]` table Cargo would
+    /// treat the fixture as a candidate member of the repository workspace and
+    /// refuse to resolve it. This is what the hosted Kani job caught: the
+    /// manifest must declare the empty table.
+    #[test]
+    fn the_manifest_is_its_own_workspace_root() {
+        let manifest = fixture_cargo_toml_for("/repo");
+
+        assert!(
+            manifest.contains("\n[workspace]\n"),
+            "a fixture inside the repository must not join the repository \
+             workspace; got:\n{manifest}",
         );
     }
 }

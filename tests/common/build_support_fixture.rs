@@ -12,7 +12,7 @@
 //! reads the suite back may pass a minimal library instead.
 
 use super::fixture_crate::FixtureCrate;
-use super::fixture_isolation::{Env, FixtureLock};
+use super::fixture_isolation::{Env, FixtureLockTemplate};
 
 /// Fixture library source that compiles the generated theorem suite.
 ///
@@ -42,7 +42,14 @@ pub const SUITE_FIXTURE_LIB_RS: &str = concat!(
     "}\n",
 );
 
+use super::manifest_paths::build_support_dependency;
+
 /// Builds a minimal manifest for a build-support integration fixture.
+///
+/// The fixture is its own workspace root, because it is created inside the
+/// repository tree and would otherwise be treated as a candidate member of this
+/// repository's workspace. It depends on the checkout's build-support crate by
+/// path, so every fixture shares one identity for that crate in the warm target.
 ///
 /// # Examples
 ///
@@ -58,10 +65,12 @@ pub fn build_support_fixture_manifest(package_name: &str) -> String {
             "name = \"{package_name}\"\n",
             "version = \"0.1.0\"\n",
             "edition = \"2024\"\n\n",
+            "[workspace]\n\n",
             "[build-dependencies]\n",
-            "theoremc-build-support = {{ path = \"build-support\" }}\n",
+            "{dependency}\n",
         ),
         package_name = package_name,
+        dependency = build_support_dependency(),
     )
 }
 
@@ -82,7 +91,7 @@ pub fn build_support_fixture(
     FixtureCrate::new(
         &build_support_fixture_manifest(package_name),
         lib_rs,
-        FixtureLock::BuildSupport,
+        FixtureLockTemplate::BuildSupport,
         environment,
     )
 }

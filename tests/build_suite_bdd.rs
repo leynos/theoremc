@@ -6,7 +6,7 @@
 use camino::Utf8Path;
 use rstest_bdd_macros::{given, scenario, then};
 use test_helpers::{
-    FixtureCrate, FixtureLock, PROCESS_ENVIRONMENT, PackageName, SUITE_FIXTURE_LIB_RS,
+    FixtureCrate, FixtureLockTemplate, PROCESS_ENVIRONMENT, PackageName, SUITE_FIXTURE_LIB_RS,
     TRIVIAL_THEOREM, build_support_fixture, seeded_lock,
 };
 
@@ -168,7 +168,7 @@ fn require_shared_cargo_home(fixtures: [&FixtureCrate; 2]) -> Result<(), String>
 fn require_seeded_lock(fixture: &FixtureCrate) -> Result<(), String> {
     let lock = fixture.read_to_string(Utf8Path::new("Cargo.lock"))?;
     let expected = seeded_lock(
-        FixtureLock::BuildSupport,
+        FixtureLockTemplate::BuildSupport,
         PackageName(fixture.package_name()),
     )?;
     if lock != expected {
@@ -184,16 +184,85 @@ fn require_seeded_lock(fixture: &FixtureCrate) -> Result<(), String> {
 }
 
 /// Requires `suite` to mention its own theorem and not the other fixture's.
-fn require_only_own_theorem(suite: &str, own: &str, other: &str) -> Result<(), String> {
-    if suite.contains(own) && !suite.contains(other) {
+fn require_only_own_theorem(reader: SuiteReader<'_>) -> Result<(), String> {
+    if reader.suite.contains(reader.own) && !reader.suite.contains(reader.other) {
         Ok(())
     } else {
-        Err(format!("the {own} suite read another fixture's:\n{suite}"))
+        Err(format!(
+            "the {} suite read another fixture's:\n{}",
+            reader.own, reader.suite
+        ))
     }
 }
 
+/// The suite under test and the two fixture names it is checked against.
+///
+/// Grouping the three strings keeps each helper taking one typed value rather
+/// than several interchangeable `&str` parameters, so a caller cannot pass the
+/// suite where a name belongs.
+#[derive(Clone, Copy)]
+struct SuiteReader<'a> {
+    /// The generated suite to inspect.
+    suite: &'a str,
+    /// The fixture whose theorems the suite should contain.
+    own: &'a str,
+    /// The other fixture's name, which must be absent.
+    other: &'a str,
+}
+
+/// The two fixture names a shared-target check compares.
+#[derive(Clone, Copy)]
+struct FixturePair<'a> {
+    /// The fixture whose artefacts are being checked.
+    own: &'a str,
+    /// The other fixture sharing the target.
+    other: &'a str,
+}
+
+/// Requires the second build to have compiled nothing but its own package.
+///
+/// A warm shared target reports `Compiling` only for the units it had to build.
+/// The fixture's dependencies — the registry crates and the checkout's
+/// build-support crate — must already be fresh, so the only package named is the
+/// fixture's own `fx_` crate. A registry package in this list means the shared
+/// target was not reused; a different `fx_` package means two fixtures shared a
+/// name.
+fn require_only_own_package(
+    log: &test_helpers::BuildLog,
+    names: FixturePair<'_>,
+) -> Result<(), String> {
+    let FixturePair { own, other } = names;
+    log.require_complete()?;
+    let compiled = log.compiled_packages();
+    if compiled.is_empty() {
+        return Err(format!(
+            "the build log reports no `Compiling` line, so reuse is unproven:\n{}",
+            log.as_str()
+        ));
+    }
+    let foreign: Vec<&str> = compiled
+        .iter()
+        .map(String::as_str)
+        .filter(|name| *name != own)
+        .collect();
+    if foreign.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        concat!(
+            "the second fixture build recompiled {foreign:?}; it may report only {own} ",
+            "(the other fixture is {other}), got:\n{}",
+        ),
+        log.as_str(),
+        foreign = foreign,
+        own = own,
+        other = other,
+    ))
+}
+
 /// Fixtures that declare the same package name still keep their artefacts
-/// apart in the shared target directory: each reads only its own suite.
+/// apart in the shared target directory: each reads only its own suite, and the
+/// second build compiles only its own package.
 #[test]
 fn fixtures_sharing_a_target_read_only_their_own_generated_suite() -> Result<(), String> {
     let first = fixture_with_theorem("only_first")?;
@@ -205,19 +274,26 @@ fn fixtures_sharing_a_target_read_only_their_own_generated_suite() -> Result<(),
         require_seeded_lock(fixture)?;
     }
 
-    first.cargo_build()?;
-    second.cargo_build()?;
-
-    require_only_own_theorem(
-        &generated_suite_contents(&first)?,
-        "only_first",
-        "only_second",
+    first.cargo_build_log()?;
+    let second_log = second.cargo_build_log()?;
+    require_only_own_package(
+        &second_log,
+        FixturePair {
+            own: second.package_name(),
+            other: first.package_name(),
+        },
     )?;
-    require_only_own_theorem(
-        &generated_suite_contents(&second)?,
-        "only_second",
-        "only_first",
-    )
+
+    require_only_own_theorem(SuiteReader {
+        suite: &generated_suite_contents(&first)?,
+        own: "only_first",
+        other: "only_second",
+    })?;
+    require_only_own_theorem(SuiteReader {
+        suite: &generated_suite_contents(&second)?,
+        own: "only_second",
+        other: "only_first",
+    })
 }
 
 /// A frozen build pointed at a Cargo home the fetch step never populated fails

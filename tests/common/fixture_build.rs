@@ -6,9 +6,12 @@
 //! inside it — leaves each module with a single concern: `fixture_crate` owns
 //! the files, and this owns the process.
 
+use std::time::Instant;
+
 use camino::Utf8Path;
 
 use super::BuildLog;
+use super::fixture_command::{FixtureBudget, FixtureOutcome, run_fixture_command};
 use super::fixture_crate::FixtureCrate;
 use super::hermetic_cargo::hermetic_cargo;
 
@@ -43,21 +46,41 @@ impl FixtureCrate {
     ///
     /// Returns the combined Cargo output when the command fails or cannot be
     /// executed.
+    ///
+    /// The command runs under the fixture lock and a deadline: it is a real
+    /// Cargo invocation that shares the fixture target and Cargo home with every
+    /// other fixture, and it can stall on either. An overrun fails the test with
+    /// the command, the deadline and whatever the build printed, instead of
+    /// waiting for nextest to kill the whole run.
     pub fn cargo_build_log_in(&self, cargo_home: &Utf8Path) -> Result<BuildLog, String> {
-        let output = hermetic_cargo(self.manifest_dir(), self.target_dir(), cargo_home)
-            .args(["build", "-vv", "--color", "never", "--frozen"])
-            .output()
-            .map_err(|error| error.to_string())?;
-        let log = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
-        );
+        let mut command = hermetic_cargo(self.manifest_dir(), self.target_dir(), cargo_home);
+        command.args(["build", "-vv", "--color", "never", "--frozen"]);
+        let budget = FixtureBudget::start(Instant::now());
+        let outcome = run_fixture_command(command, &budget).map_err(|error| error.to_string())?;
+        build_log_outcome(outcome)
+    }
+}
 
-        if output.status.success() {
-            Ok(BuildLog(log))
-        } else {
-            Err(log)
-        }
+/// Maps a fixture build's outcome onto its log.
+///
+/// Pure, so a test can prove an overrun is a timeout and never a success: a
+/// killed build's partial log could contain the very diagnostic a caller is
+/// asserting, so its `Failed`/`Completed` identity must be explicit rather than
+/// implied by the output.
+pub(super) fn build_log_outcome(outcome: FixtureOutcome) -> Result<BuildLog, String> {
+    match outcome {
+        FixtureOutcome::Completed(output) if output.is_success() => Ok(BuildLog(output.combined())),
+        FixtureOutcome::Completed(output) => Err(format!(
+            "cargo build failed with status {}\n{}",
+            output.status,
+            output.combined()
+        )),
+        FixtureOutcome::TimedOut {
+            deadline,
+            elapsed,
+            output,
+        } => Err(format!(
+            "cargo build did not finish within {deadline:?} (ran for {elapsed:?})\n{output}"
+        )),
     }
 }

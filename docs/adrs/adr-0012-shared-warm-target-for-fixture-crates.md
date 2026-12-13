@@ -11,6 +11,11 @@ a committed template lock from a dedicated Cargo home and builds `--frozen`.
 The original decision text is preserved here as history; see
 [Amendments](#amendments).
 
+Amended by [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md)
+(2026-11-23), which serializes every fixture command across processes, bounds
+it with a deadline, moves fixture sources under the shared target and stops
+copying the build-support crate into each fixture.
+
 ## Date
 
 2026-11-06
@@ -89,6 +94,17 @@ decision. They are historical context only and do not name a current record.
   fixture seeds a committed template lock with only its root entry renamed,
   resolves from a dedicated Cargo home, and runs `--frozen`. The original
   decision text above stays as history.
+- **2026-12-13, cross-process lock and a deadline.** Amended by
+  [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md): the
+  nextest group is not by itself a serialization guarantee, because under
+  nextest every test is a process and an in-process mutex serializes nothing.
+  Each fixture command now holds a cross-process advisory lock for its whole
+  lifetime and runs under a deadline, so the frozen builds added by ADR-0019
+  still run one at a time across processes. Fixture sources move under
+  `theoremc-fixture-builds/sources` so `cargo clean` removes them, and each
+  generated manifest is its own `[workspace]` root. Where this record says
+  third-party dependencies "compile once per run", read: once per warm target,
+  and a `cargo clean` or a different `CARGO_TARGET_DIR` starts a new one.
 
 ## Addendum (2026-11-23): fetch once, then build frozen
 

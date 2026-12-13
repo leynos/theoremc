@@ -3,8 +3,10 @@
 //! Fixture crates share one warm target directory so third-party dependencies
 //! compile once per run, keep their own artefacts apart through unique package
 //! names, and seed their lock from a committed template. These helpers decide
-//! the target directory, the Cargo home, the package name and the lock a
-//! fixture starts from; `fixture_crate` owns everything else.
+//! the target directory, the sources directory, the Cargo home, the package
+//! name and the lock a fixture starts from; `fixture_crate` owns everything
+//! else. A `cargo clean`, or a different `CARGO_TARGET_DIR`, starts a new
+//! target; that is the unit the reuse is measured over.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -20,7 +22,13 @@ static FIXTURE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 /// The variable that names the Cargo home every fixture build shares.
 pub const FIXTURE_CARGO_HOME_VARIABLE: &str = "THEOREMC_FIXTURE_CARGO_HOME";
 
-/// The lock a generated fixture crate seeds before its first build.
+/// The committed lock template a generated fixture crate seeds before its first
+/// build.
+///
+/// Named a template rather than a lock so it is not confused with
+/// [`super::fixture_lock::FixtureLock`], the cross-process guard a fixture
+/// command holds. This type chooses *which* lock text to seed; that type guards
+/// the command's execution.
 ///
 /// Each variant names one committed template under `tests/fixtures/`. A
 /// fixture's lock must describe exactly the dependency graph its generated
@@ -29,7 +37,7 @@ pub const FIXTURE_CARGO_HOME_VARIABLE: &str = "THEOREMC_FIXTURE_CARGO_HOME";
 /// than rewritten. Selecting the wrong template therefore fails the build
 /// instead of silently re-resolving against the network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FixtureLock {
+pub enum FixtureLockTemplate {
     /// The fixture declares no dependencies, so its lock names only its root.
     DependencyFree,
     /// The fixture resolves the build-support crate and its registry graph.
@@ -38,7 +46,7 @@ pub enum FixtureLock {
     TheoremFileMacro,
 }
 
-impl FixtureLock {
+impl FixtureLockTemplate {
     /// Returns the template this lock seeds from.
     const fn template(self) -> FixtureTemplate {
         match self {
@@ -98,7 +106,10 @@ const THEOREM_FILE_MACRO_TEMPLATE: FixtureTemplate = FixtureTemplate {
 ///
 /// Returns an error when the template names no root entry, or names one that
 /// records a source, which a registry package would.
-pub fn seeded_lock(lock: FixtureLock, package_name: PackageName<'_>) -> Result<String, String> {
+pub fn seeded_lock(
+    lock: FixtureLockTemplate,
+    package_name: PackageName<'_>,
+) -> Result<String, String> {
     let template = lock.template();
     with_renamed_root(
         LockText(template.lock),
@@ -227,19 +238,50 @@ fn repository_root() -> Utf8PathBuf {
         .to_path_buf()
 }
 
-/// Returns the absolute target directory shared by every fixture crate.
+/// Creates and returns the absolute target directory shared by every fixture
+/// crate.
 ///
 /// It sits inside the caller's `CARGO_TARGET_DIR` when one is exported, else
 /// inside the repository's `target`, so it is warm on a second run and `cargo
-/// clean` removes it.
+/// clean` removes it. The name says "ensure" because the call creates the
+/// directory as well as resolving it.
+///
+/// # Errors
+///
+/// Returns an error when the directory cannot be created or its path resolved.
 #[expect(
     clippy::disallowed_methods,
     reason = "fixture crates must share the target directory the host Cargo invocation is using, so the helper reads the ambient CARGO_TARGET_DIR"
 )]
-pub(super) fn shared_target_dir() -> Result<Utf8PathBuf, String> {
+pub fn ensure_shared_target_dir() -> Result<Utf8PathBuf, String> {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map_or_else(|_| repository_root().join("target"), Utf8PathBuf::from);
     let directory = base.join("theoremc-fixture-builds");
+    Dir::create_ambient_dir_all(&directory, ambient_authority())
+        .map_err(|error| error.to_string())?;
+    directory
+        .canonicalize_utf8()
+        .map_err(|error| error.to_string())
+}
+
+/// The directory name, under the shared target, that holds fixture sources.
+///
+/// `suffix_is_taken` scans exactly this layout's sibling `debug/build`, so the
+/// sources directory cannot be mistaken for a generated build directory.
+const SOURCES_DIR_NAME: &str = "sources";
+
+/// Creates and returns the directory every fixture crate's sources live in.
+///
+/// The sources live inside the shared target rather than in `$TMPDIR` so that
+/// `cargo clean` removes them with the artefacts they produced, and so that an
+/// interrupted run cannot leave fixture crates behind in a directory the build
+/// tool never cleans.
+///
+/// # Errors
+///
+/// Returns an error when the directory cannot be created or its path resolved.
+pub fn ensure_shared_target_sources_dir() -> Result<Utf8PathBuf, String> {
+    let directory = ensure_shared_target_dir()?.join(SOURCES_DIR_NAME);
     Dir::create_ambient_dir_all(&directory, ambient_authority())
         .map_err(|error| error.to_string())?;
     directory

@@ -13,6 +13,14 @@ use super::{KaniOutcome, classify_kani_run, run_kani_check};
 /// The loader failure observed when Kani's toolchain cannot start.
 const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
 
+/// The reason a failed availability probe reports.
+const PROBE_FAILURE: &str = "the cargo kani --version probe failed";
+
+/// Returns a failed availability probe carrying [`PROBE_FAILURE`].
+fn failed_probe() -> Result<(), String> {
+    Err(PROBE_FAILURE.to_owned())
+}
+
 /// Builds a run closure that records whether it was invoked.
 ///
 /// Every failed-probe path must decide without starting a run, so the
@@ -47,7 +55,7 @@ fn only_the_exact_value_one_makes_the_failed_probe_fatal(
     let os_value = value.map(OsStr::new);
     let invoked = Cell::new(false);
 
-    let outcome = run_kani_check("listing", false, os_value, recording_run(&invoked));
+    let outcome = run_kani_check("listing", failed_probe(), os_value, recording_run(&invoked));
 
     assert!(
         !invoked.get(),
@@ -62,9 +70,7 @@ fn only_the_exact_value_one_makes_the_failed_probe_fatal(
     } else {
         assert_eq!(
             outcome,
-            Ok(KaniOutcome::Skipped(
-                "the cargo kani --version probe failed".to_owned()
-            )),
+            Ok(KaniOutcome::Skipped(PROBE_FAILURE.to_owned())),
             "THEOREMC_REQUIRE_KANI={value:?} should leave Kani optional"
         );
     }
@@ -76,13 +82,13 @@ fn only_the_exact_value_one_makes_the_failed_probe_fatal(
 fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
     let invoked = Cell::new(false);
 
-    let outcome = classify_kani_run("listing", false, false, recording_run(&invoked))
+    let outcome = classify_kani_run("listing", failed_probe(), false, recording_run(&invoked))
         .expect("an unavailable optional tool should skip rather than fail");
 
     assert!(!invoked.get(), "a failed probe must not start the Kani run");
     assert_eq!(
         outcome,
-        KaniOutcome::Skipped("the cargo kani --version probe failed".to_owned()),
+        KaniOutcome::Skipped(PROBE_FAILURE.to_owned()),
         "a failed probe should report why the check was skipped"
     );
 }
@@ -93,7 +99,7 @@ fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
 fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
     let invoked = Cell::new(false);
 
-    let error = classify_kani_run("listing", false, true, recording_run(&invoked))
+    let error = classify_kani_run("listing", failed_probe(), true, recording_run(&invoked))
         .expect_err("a required Kani must not skip when the probe fails");
 
     assert!(!invoked.get(), "a failed probe must not start the Kani run");
@@ -106,7 +112,7 @@ fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
 /// Checks that a successful probe returns the run output unchanged.
 #[test]
 fn a_successful_probe_reports_the_run_output() {
-    let outcome = classify_kani_run("listing", true, false, || Ok("harnesses".to_owned()))
+    let outcome = classify_kani_run("listing", Ok(()), false, || Ok("harnesses".to_owned()))
         .expect("a successful run should report its output");
 
     assert_eq!(
@@ -128,7 +134,7 @@ fn a_successful_probe_reports_the_run_output() {
 #[case::run_failure("verification", "cargo kani failed with status exit status: 1")]
 #[case::fixture_build_failure("listing", "could not compile fixture crate")]
 fn a_failure_after_a_successful_probe_fails_the_check(#[case] check: &str, #[case] error: &str) {
-    let failure = classify_kani_run(check, true, false, || Err(error.to_owned()))
+    let failure = classify_kani_run(check, Ok(()), false, || Err(error.to_owned()))
         .expect_err("a failure after a successful probe must fail the check");
 
     assert_eq!(

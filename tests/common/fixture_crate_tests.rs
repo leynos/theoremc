@@ -1,10 +1,16 @@
-//! Regression tests for adapting fixture manifests to standalone crates.
+//! Regression tests for shared fixture crate layout and build outcomes.
+//!
+//! The layout tests prove a fixture reads only its own build directories. The
+//! outcome tests prove a killed build is never reported as a success, whatever
+//! its partial log happens to contain.
 
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
+use super::super::fixture_build::build_log_outcome;
+use super::super::fixture_command::FixtureOutcome;
 use super::super::suite_layout::{package_directories, read_suite};
-use super::{BUILD_SUPPORT_CARGO_TOML, fixture_build_support_cargo_toml};
+use crate::CommandOutput;
 
 /// A shared `target/debug/build` holding two builds of `fx_ab`, one of the
 /// similarly named `fx_abc`, and a generated suite for the first `fx_ab` only.
@@ -58,36 +64,69 @@ fn a_build_directory_without_a_suite_reads_as_none() {
     assert_eq!(read_suite(&dir, "fx_abc-222"), Ok(None));
 }
 
-#[test]
-fn removes_the_repository_workspace_lints_table() {
-    let fixture_manifest = fixture_build_support_cargo_toml(BUILD_SUPPORT_CARGO_TOML)
-        .expect("repository build-support manifest should have workspace lints");
+/// Builds a completed outcome with `status` and `stdout`.
+///
+/// `ExitStatus::from_raw` is Unix-only, so the three outcome tests that use it
+/// are gated the same way; the layout tests above run everywhere.
+#[cfg(unix)]
+fn completed(code: i32, stdout: &str) -> FixtureOutcome {
+    use std::os::unix::process::ExitStatusExt;
 
-    assert!(!fixture_manifest.contains("[lints]"));
-    assert!(fixture_manifest.contains("[dev-dependencies]"));
+    FixtureOutcome::Completed(CommandOutput {
+        status: std::process::ExitStatus::from_raw(code << 8),
+        stdout: stdout.to_owned(),
+        stderr: String::new(),
+    })
 }
 
+/// A successful build returns its log.
+#[cfg(unix)]
 #[test]
-fn preserves_sections_after_workspace_lints() {
-    let manifest = concat!(
-        "[package]\nname = \"fixture\"\n\n",
-        "[lints]\nworkspace = true\n\n",
-        "[dependencies]\nexample = \"1.0.0\"\n",
+fn a_successful_build_returns_its_log() -> Result<(), String> {
+    let log = build_log_outcome(completed(0, "Compiling fx_1 v0.1.0"))?;
+
+    if !log.as_str().contains("Compiling fx_1") {
+        return Err(format!("the log must be returned, got: {}", log.as_str()));
+    }
+    Ok(())
+}
+
+/// A completed failing build is an error naming its status and log.
+#[cfg(unix)]
+#[test]
+fn a_completed_failing_build_is_an_error() {
+    let error = build_log_outcome(completed(101, "error[E0308]: mismatched types"))
+        .err()
+        .expect("a non-zero status must fail");
+
+    assert!(
+        error.contains("cargo build failed") && error.contains("E0308"),
+        "the failure must name the status and carry the log, got: {error}",
     );
-
-    let fixture_manifest = fixture_build_support_cargo_toml(manifest)
-        .expect("fixture manifest should have workspace lints");
-
-    assert!(!fixture_manifest.contains("[lints]"));
-    assert!(fixture_manifest.contains("[dependencies]\nexample = \"1.0.0\""));
 }
 
+/// A killed build is a timeout, even when its partial log contains the
+/// diagnostic a caller expects.
+///
+/// `build_suite_bdd` asserts diagnostics against the log of a *completed*
+/// failing build; if an overrun were accepted, text printed before the kill
+/// could stand in for the real result.
 #[test]
-fn rejects_a_manifest_without_workspace_lints() {
-    let result = fixture_build_support_cargo_toml("[package]\nname = \"fixture\"\n");
+fn a_timed_out_build_is_reported_as_a_timeout() {
+    let error = build_log_outcome(FixtureOutcome::TimedOut {
+        deadline: std::time::Duration::from_secs(5),
+        elapsed: std::time::Duration::from_secs(6),
+        output: "error[E0308]: mismatched types".to_owned(),
+    })
+    .err()
+    .expect("an overrun must fail");
 
-    assert_eq!(
-        result,
-        Err("build-support manifest must contain a [lints] table".to_owned())
+    assert!(
+        error.contains("did not finish within"),
+        "an overrun must be reported as a timeout, got: {error}",
+    );
+    assert!(
+        !error.contains("cargo build failed"),
+        "an overrun must never be reported as a completed failure",
     );
 }

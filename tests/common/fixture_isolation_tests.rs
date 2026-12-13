@@ -5,7 +5,7 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use proptest::prelude::*;
 
 use super::{
-    FixtureLock, LockText, PackageName, first_unused_suffix, seeded_lock, suffix_is_taken,
+    FixtureLockTemplate, LockText, PackageName, first_unused_suffix, seeded_lock, suffix_is_taken,
     unique_suffix, with_unique_package_name,
 };
 
@@ -143,6 +143,24 @@ fn a_stale_directory_in_the_nested_layout_takes_the_suffix() {
     assert_eq!(suffix_is_taken(root, "ab_2_0001"), Ok(false));
 }
 
+/// The `sources` directory sits beside `debug/build`, so a suffix scan must not
+/// mistake a fixture source directory for a generated build directory and refuse
+/// every name.
+#[test]
+fn a_sources_directory_does_not_make_a_suffix_taken() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let root = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
+    let dir = Dir::open_ambient_dir(root, ambient_authority()).expect("open temp dir");
+    dir.create_dir_all("sources/fixture-ab_1_0001")
+        .expect("leave a fixture source directory");
+
+    assert_eq!(
+        suffix_is_taken(root, "ab_1_0001"),
+        Ok(false),
+        "a fixture source directory is not a build directory",
+    );
+}
+
 /// Checks that an unlistable build directory is an error, not an absence.
 #[test]
 fn a_build_directory_that_cannot_be_listed_is_an_error_not_an_absence() {
@@ -188,8 +206,11 @@ proptest! {
 /// Checks that seeding renames only the template root entry.
 #[test]
 fn a_seeded_lock_renames_only_the_template_root() {
-    let seeded = seeded_lock(FixtureLock::BuildSupport, PackageName("fx_ab_1_0001"))
-        .expect("the build-support template names its root");
+    let seeded = seeded_lock(
+        FixtureLockTemplate::BuildSupport,
+        PackageName("fx_ab_1_0001"),
+    )
+    .expect("the build-support template names its root");
 
     assert!(
         seeded.contains("name = \"fx_ab_1_0001\"\nversion = \"0.1.0\""),
@@ -213,8 +234,11 @@ fn a_seeded_lock_renames_only_the_template_root() {
 /// Checks that a dependency-free seed names only the fixture.
 #[test]
 fn the_dependency_free_seed_names_only_the_fixture() {
-    let seeded = seeded_lock(FixtureLock::DependencyFree, PackageName("fx_ab_1_0001"))
-        .expect("the dependency-free template names its root");
+    let seeded = seeded_lock(
+        FixtureLockTemplate::DependencyFree,
+        PackageName("fx_ab_1_0001"),
+    )
+    .expect("the dependency-free template names its root");
 
     assert_eq!(
         seeded.matches("[[package]]").count(),
@@ -230,10 +254,10 @@ fn the_dependency_free_seed_names_only_the_fixture() {
 /// Checks that the templates describe different dependency graphs.
 #[test]
 fn each_template_seeds_a_distinct_graph() {
-    let support =
-        seeded_lock(FixtureLock::BuildSupport, PackageName("fx_a")).expect("build-support seed");
-    let macros =
-        seeded_lock(FixtureLock::TheoremFileMacro, PackageName("fx_a")).expect("macro seed");
+    let support = seeded_lock(FixtureLockTemplate::BuildSupport, PackageName("fx_a"))
+        .expect("build-support seed");
+    let macros = seeded_lock(FixtureLockTemplate::TheoremFileMacro, PackageName("fx_a"))
+        .expect("macro seed");
 
     assert_ne!(
         support, macros,
