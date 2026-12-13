@@ -8,18 +8,18 @@ use std::cell::Cell;
 use std::env::VarError;
 use std::ffi::{OsStr, OsString};
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 use rstest::rstest;
 
+use super::super::cargo_runner_kani::classify_kani_run;
 use super::{
-    CargoGuard, CargoSubcommand, KaniOutcome, cargo_run_output, classify_kani_run,
+    CargoGuard, CargoSubcommand, KaniOutcome, cargo_run_denying_warnings, cargo_run_output,
     compose_rustflags, inherited_rustflags_from, reject_unfilterable_flags, run_kani_check,
 };
 
-/// An absolute fixture root inside the platform's temporary directory.
+/// An absolute fixture root under the platform's temporary directory.
 ///
-/// The runner rejects a non-absolute target, and `/fixture` has no drive prefix
-/// on Windows, so the spawn test derives its paths from `temp_dir()`.
+/// `/fixture` has no drive prefix on Windows, so tests derive paths here.
 fn fixture_root() -> Utf8PathBuf {
     Utf8PathBuf::from_path_buf(std::env::temp_dir())
         .expect("the temporary directory path is valid UTF-8")
@@ -50,7 +50,7 @@ fn recording_run(invoked: &Cell<bool>) -> impl FnOnce() -> Result<String, String
 /// Only the exact value `1` requires Kani.
 ///
 /// This drives the whole gate the scenarios use, so it fails if the
-/// composition bypasses [`kani_required_from`] or replaces it with an
+/// composition bypasses the exact-value rule or replaces it with an
 /// `is_some()` rule. Every case uses a failed availability probe, so the
 /// run closure must never execute.
 #[rstest]
@@ -276,27 +276,81 @@ fn an_unreadable_flag_variable_names_the_variable() {
     );
 }
 
-/// A spawn with a missing working directory names the command and the path.
+/// A fixture root that is guaranteed absent.
 ///
-/// Both common spawn failures report "No such file or directory"; only the
-/// named subcommand and directory distinguish a missing program from a missing
-/// fixture root. The directory here cannot exist, so the run fails before any
-/// Cargo work starts.
-#[test]
-fn a_spawn_failure_names_the_command_and_working_directory() {
-    let manifest = fixture_root().join("missing-fixture-root");
+/// A `tempfile` directory dropped immediately gives a path no other process
+/// holds.
+fn absent_fixture_root() -> Utf8PathBuf {
+    let scratch = tempfile::tempdir().expect("create a scratch directory");
+    let absent = Utf8PathBuf::from_path_buf(scratch.path().join("fixture-root"))
+        .expect("the temporary path is valid UTF-8");
+    drop(scratch);
+    absent
+}
+
+/// Which Cargo path a spawn case exercises.
+#[derive(Clone, Copy)]
+enum SpawnPath {
+    /// The ordinary fixture build.
+    Ordinary,
+    /// The strict-warning consumer build.
+    StrictWarnings,
+}
+
+impl SpawnPath {
+    /// Runs this path against the fixture root.
+    fn run(
+        self,
+        manifest: &Utf8Path,
+        target: &Utf8Path,
+        guard: &CargoGuard<'_>,
+    ) -> Result<(), String> {
+        match self {
+            Self::Ordinary => {
+                cargo_run_output(manifest, target, CargoSubcommand::Build, guard).map(|_| ())
+            }
+            Self::StrictWarnings => {
+                cargo_run_denying_warnings(manifest, target, CargoSubcommand::Build, guard)
+            }
+        }
+    }
+
+    /// Names the path in an assertion diagnostic.
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Ordinary => "ordinary",
+            Self::StrictWarnings => "strict-warning",
+        }
+    }
+}
+
+/// Both Cargo paths report a spawn failure the same way.
+///
+/// The strict-warning path assigns its own environment, so a spawn failure there
+/// could lose the command and directory context without the shared formatter.
+/// Driving both paths through a guaranteed-absent directory fails before any
+/// Cargo work starts and pins the diagnostic on each.
+#[rstest]
+#[case::ordinary(SpawnPath::Ordinary)]
+#[case::strict_warnings(SpawnPath::StrictWarnings)]
+fn a_spawn_failure_names_the_command_and_working_directory(#[case] path: SpawnPath) {
+    let manifest = absent_fixture_root();
+    let target = fixture_root();
     let guard = CargoGuard::acquire();
 
-    let error = cargo_run_output(&manifest, &fixture_root(), CargoSubcommand::Build, &guard)
+    let error = path
+        .run(&manifest, &target, &guard)
         .expect_err("a missing working directory must fail the run");
 
     assert!(
         error.contains("running `cargo build"),
-        "the error must name the subcommand, got: {error}"
+        "the {} path must name the subcommand, got: {error}",
+        path.label(),
     );
     assert!(
         error.contains(&manifest.to_string()),
-        "the error must name the working directory, got: {error}"
+        "the {} path must name the working directory, got: {error}",
+        path.label(),
     );
 }
 

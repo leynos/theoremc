@@ -153,15 +153,16 @@ fn an_uncreatable_build_log_names_the_fixture() {
     );
 }
 
-/// A completed build whose log has vanished keeps its status and identity.
+/// A completed build whose stdout log has vanished keeps its status, identity
+/// and the surviving stderr.
 ///
-/// Removing the redirected file after the spawn leaves the child holding an
-/// unlinked handle, so the build itself succeeds and only the read fails. The
-/// error must still report the completed status, the command and the fixture
-/// rather than substituting an empty log.
+/// Removing one redirected file after the spawn leaves the child writing to an
+/// unlinked handle, so the build succeeds and only that read fails. The error
+/// must report the status, the command, the fixture and the stderr text rather
+/// than discarding everything because one stream is missing.
 #[cfg(unix)]
 #[test]
-fn an_unreadable_build_log_keeps_the_completed_status() {
+fn an_unreadable_log_keeps_the_completed_status_and_surviving_stream() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");
     let base = utf8_path(&scratch);
     let fixture = identity("fx_ab_1_0001", &base, &base);
@@ -170,12 +171,8 @@ fn an_unreadable_build_log_keeps_the_completed_status() {
 
     let build = spawn_redirected(&fixture, command).expect("the stub command should start");
     let dir = Dir::open_ambient_dir(&base, ambient_authority()).expect("open the scratch target");
-    for name in [
-        "fx_ab_1_0001-build-stdout.log",
-        "fx_ab_1_0001-build-stderr.log",
-    ] {
-        dir.remove_file(name).expect("remove the redirected log");
-    }
+    dir.remove_file("fx_ab_1_0001-build-stdout.log")
+        .expect("remove the redirected stdout log");
 
     let error = match build.wait_within(std::time::Duration::from_secs(60)) {
         Ok(log) => panic!("a removed log cannot be read back, got:\n{}", log.as_str()),
@@ -187,11 +184,19 @@ fn an_unreadable_build_log_keeps_the_completed_status() {
         "the error must keep the completed status: {error}",
     );
     assert!(
+        error.contains("running `cargo`") || error.contains("`sh"),
+        "the error must name the command: {error}",
+    );
+    assert!(
         error.contains("fx_ab_1_0001"),
         "the error must name the fixture: {error}",
     );
     assert!(
+        error.contains("err-text"),
+        "the surviving stderr must still be reported: {error}",
+    );
+    assert!(
         error.contains("unreadable logs"),
-        "the error must say the logs could not be read: {error}",
+        "the error must say which log could not be read: {error}",
     );
 }

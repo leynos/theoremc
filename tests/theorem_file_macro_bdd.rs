@@ -5,6 +5,8 @@ use rstest_bdd_macros::scenario;
 /// Cargo process helpers used by the fixture crate module and BDD steps.
 #[path = "theorem_file_macro_bdd/cargo_runner.rs"]
 mod cargo_runner;
+#[path = "theorem_file_macro_bdd/cargo_runner_kani.rs"]
+mod cargo_runner_kani;
 /// Temporary crate builder that lets these BDD scenarios compile real macros.
 #[path = "theorem_file_macro_bdd/fixture_crate.rs"]
 mod fixture_crate;
