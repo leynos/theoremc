@@ -138,9 +138,8 @@ fn an_uncreatable_build_log_names_the_fixture() {
     let fixture = identity("fx_ab_1_0001", &base, &absent_target);
     let command = std::process::Command::new("cargo");
 
-    let error = match spawn_redirected(&fixture, command) {
-        Ok(_) => panic!("a log under an absent target cannot be created"),
-        Err(error) => error,
+    let Err(error) = spawn_redirected(&fixture, command) else {
+        panic!("a log under an absent target cannot be created");
     };
 
     assert!(
@@ -174,9 +173,8 @@ fn an_unreadable_log_keeps_the_completed_status_and_surviving_stream() {
     dir.remove_file("fx_ab_1_0001-build-stdout.log")
         .expect("remove the redirected stdout log");
 
-    let error = match build.wait_within(std::time::Duration::from_secs(60)) {
-        Ok(log) => panic!("a removed log cannot be read back, got:\n{}", log.as_str()),
-        Err(error) => error,
+    let Err(error) = build.wait_within(std::time::Duration::from_secs(60)) else {
+        panic!("a removed log cannot be read back");
     };
 
     assert!(
