@@ -26,7 +26,8 @@ const LINT_COMMAND: &str = "run: make lint";
 /// Variables that change how Make resolves its goals.
 const MAKEFLAGS_VARIABLES: [&str; 2] = ["MAKEFLAGS", "GNUMAKEFLAGS"];
 
-const COVERAGE_VARIABLES: [&str; 8] = [
+const COVERAGE_VARIABLES: [&str; 9] = [
+    "CARGO",
     "LINT_PACKAGES",
     "LINT_TARGET_FLAGS",
     "CARGO_FLAGS",
@@ -84,8 +85,11 @@ impl<'a> Line<'a> {
     /// The word is matched as a whole token, so `make -s lint` and
     /// `make clean lint` count while `make lint-whitaker` does not.
     fn mentions_lint(self) -> bool {
-        self.run_value()
-            .is_some_and(|command| command.split_whitespace().any(|word| word == "lint"))
+        self.run_value().is_some_and(|command| {
+            command
+                .split(|character: char| character.is_whitespace() || ";&|".contains(character))
+                .any(|word| word == "lint")
+        })
     }
 
     /// Reports whether this line's `run:` command is the exact aggregate.
@@ -102,7 +106,7 @@ impl<'a> Line<'a> {
         COVERAGE_VARIABLES
             .into_iter()
             .chain(MAKEFLAGS_VARIABLES)
-            .find(|name| code.contains(name))
+            .find(|name| code.contains(&format!("{name}:")) || code.contains(&format!("{name}=")))
     }
 
     /// Reports whether this line is a pinned Whitaker install step.
@@ -328,6 +332,21 @@ fn a_next_line_bypass_is_rejected() {
     assert!(
         verify_workflow(Workflow(&workflow)).is_err(),
         "an `if:` with a next-line value must be rejected"
+    );
+}
+
+/// Verifies that a stage-runner override and a shell operator are rejected.
+#[test]
+fn runner_overrides_and_shell_masks_are_rejected() {
+    let runner = format!("env:\n  CARGO: /usr/bin/true\n{PROTECTED}");
+    assert!(
+        verify_workflow(Workflow(&runner)).is_err(),
+        "a CARGO override must be rejected, because every stage runs through it"
+    );
+    let masked = format!("{PROTECTED}  second:\n    steps:\n      - run: make lint||true\n");
+    assert!(
+        verify_workflow(Workflow(&masked)).is_err(),
+        "a shell-masked aggregate in a second job must be rejected"
     );
 }
 

@@ -31,7 +31,9 @@ fn parse_configuration(document: &str) -> Result<TomlValue, String> {
 /// Returns the configured `excluded_paths` entries.
 fn exclusions(configuration: &TomlValue) -> Vec<String> {
     configuration
-        .get("excluded_paths")
+        .get("no_std_fs_operations")
+        .and_then(|table| table.get("excluded_paths"))
+        .or_else(|| configuration.get("excluded_paths"))
         .and_then(TomlValue::as_array)
         .map(|entries| {
             entries
@@ -113,6 +115,37 @@ fn an_unjustified_exclusion_is_rejected() {
     assert!(
         is_justified(justified, "crate::legacy_io"),
         "a comment with text must justify an entry"
+    );
+}
+
+/// Verifies that exclusions are read from the Whitaker table.
+#[test]
+fn exclusions_are_read_from_the_whitaker_table() -> Result<(), String> {
+    let configuration =
+        parse_configuration("[no_std_fs_operations]\nexcluded_paths = [\"crate::legacy_io\"]\n")?;
+    let found = exclusions(&configuration);
+    if found != vec!["crate::legacy_io".to_owned()] {
+        return Err(format!(
+            "Whitaker reads excluded_paths beneath [no_std_fs_operations]; found {found:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// Verifies that a mention outside the array does not stand in for an entry.
+#[test]
+fn a_mention_outside_the_array_is_not_the_entry() {
+    let document = concat!(
+        "# The path crate::legacy_io is discussed here.\n",
+        "[whitaker]\n",
+        "note = \"crate::legacy_io\"\n",
+        "excluded_paths = [\n",
+        "    \"crate::legacy_io\",\n",
+        "]\n",
+    );
+    assert!(
+        !is_justified(document, "crate::legacy_io"),
+        "the real entry has no reason above it, whatever else mentions the path"
     );
 }
 
