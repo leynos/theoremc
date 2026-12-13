@@ -237,3 +237,29 @@ fn a_fast_command_under_a_short_deadline_completes() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The fallback path reports an overrun as a timeout, not an error.
+///
+/// Non-Linux hosts run the command directly under the runner's own deadline;
+/// the outcome must still be `TimedOut`, which is what the Kani probe and the
+/// negative-build assertions rely on.
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn an_overrun_is_a_timeout_on_non_linux_hosts() -> Result<(), String> {
+    let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let directory = camino::Utf8Path::from_path(temp.path())
+        .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?;
+    let lock = FixtureLock::acquire_in(directory, Duration::from_secs(5))?;
+    let mut command = Command::new("sh");
+    command.args(["-c", "exec sleep 30"]);
+
+    let outcome = run_locked(&lock, command, Duration::from_millis(300))?;
+
+    if matches!(outcome, FixtureOutcome::TimedOut { .. }) {
+        Ok(())
+    } else {
+        Err(format!(
+            "an overrun on a non-Linux host must be a timeout, got {outcome:?}"
+        ))
+    }
+}
