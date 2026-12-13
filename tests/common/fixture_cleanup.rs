@@ -111,7 +111,9 @@ fn stop_after_timeout(child: &mut std::process::Child, bound: Duration) -> Strin
 }
 
 /// What a reap attempt observed, once the kill has been sent.
-#[cfg(unix)]
+///
+/// Kept platform-independent, with [`describe_stop`], so the report is compiled
+/// and tested on every target; only the process-driving helpers are Unix-only.
 #[derive(Clone, Copy)]
 pub(super) enum Reap {
     /// The child exited within the grace period.
@@ -180,6 +182,10 @@ pub(super) fn terminate_process_group(_pid: u32) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "fixture_cleanup_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "fixture_cleanup_report_tests.rs"]
+mod report_tests;

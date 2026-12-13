@@ -1,13 +1,15 @@
-//! Tests for bounded process control during fixture cleanup.
+#![cfg(unix)]
+
+//! Unix tests for bounded process control during fixture cleanup.
 //!
 //! The cleanup helpers must not block on a stalled signal or child, and a
 //! failure to signal must surface rather than pass silently. These exercise
-//! `run_within` and `terminate_process_group` through their real seams.
+//! `run_within` and `stop_after_timeout` through their real seams.
 
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::{Reap, describe_stop, run_within, stop_after_timeout};
+use super::{run_within, stop_after_timeout};
 
 /// A command that finishes well inside the bound reports its status.
 #[test]
@@ -88,55 +90,4 @@ fn a_helper_stopped_after_the_bound_reports_killed_and_reaped() {
         report.contains("killed and reaped"),
         "the report must confirm the observed reap: {report}",
     );
-}
-
-/// Every signal-and-reap combination is reported for what it is.
-///
-/// The reporting is pure (`describe_stop`), so this covers a delivered or
-/// failed signal against an exited, still-running or unreadable child without
-/// depending on whether a real process happens to survive `SIGKILL`.
-#[test]
-fn stop_reports_the_signal_and_reap_outcomes() {
-    let cases = [
-        (true, Reap::Exited, "killed and reaped", false),
-        (
-            false,
-            Reap::Exited,
-            "reaped without a delivered signal",
-            true,
-        ),
-        (
-            true,
-            Reap::StillRunning,
-            "not reaped within the grace period",
-            false,
-        ),
-        (
-            true,
-            Reap::Failed,
-            "could not read the child's status",
-            false,
-        ),
-    ];
-
-    for (signalled, reap, expected, signal_failure) in cases {
-        let report = describe_stop(Duration::from_millis(10), signalled, reap);
-        assert!(
-            report.contains("still running after"),
-            "the report must say the helper outlived its bound: {report}",
-        );
-        assert!(
-            report.contains(expected),
-            "the report must contain {expected:?}: {report}",
-        );
-        assert_eq!(
-            report.contains("the signal was not delivered"),
-            signal_failure,
-            "the signal-failure note must appear only when the signal failed: {report}",
-        );
-        assert!(
-            signalled || !report.contains("killed and reaped"),
-            "the report must never claim a kill after a failed signal: {report}",
-        );
-    }
 }
