@@ -172,6 +172,30 @@ fn an_inherited_response_file_is_rejected() {
     );
 }
 
+/// Checks that filtering cannot create a suppression the raw list hid.
+///
+/// `-Z`, `-Awarnings`, `crate-attr=allow(...)` is harmless raw: the `-A`
+/// sits between `-Z` and the attribute, so neither is read as a crate
+/// attribute. Filtering drops the `-A`, leaving `-Z crate-attr=allow(...)`,
+/// which injects the suppression; the composed list must be checked too.
+#[test]
+fn filtering_cannot_create_a_suppression() {
+    let inherited = flags(&["-Z", "-Awarnings", "crate-attr=allow(unexpected_cfgs)"]);
+
+    assert_eq!(
+        reject_unfilterable_flags(&inherited),
+        Ok(()),
+        "the raw list has the -A between -Z and the attribute"
+    );
+
+    let composed = compose_rustflags(StandardFlags("-Zthreads=8"), &inherited);
+
+    assert!(
+        reject_unfilterable_flags(&composed).is_err(),
+        "the filtered list must be rejected once the -A is gone: {composed:?}"
+    );
+}
+
 /// Checks that ordinary inherited flags pass the bypass check unchanged.
 #[test]
 fn ordinary_inherited_flags_pass_the_bypass_check() {

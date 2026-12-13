@@ -131,7 +131,12 @@ pub(crate) fn cargo_run_denying_warnings(
 ) -> Result<(), String> {
     let inherited = inherited_rustflags(environment)?;
     reject_unfilterable_flags(&inherited)?;
-    let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
+    let composed = compose_rustflags(STANDARD_RUSTFLAGS, &inherited);
+    // Filtering can create a suppression the raw list did not show — a bare
+    // `-Z` followed by `crate-attr=...` is harmless until an `-A` between them
+    // is dropped — so the composed list carries the same rejection.
+    reject_unfilterable_flags(&composed)?;
+    let encoded = composed.join("\u{1f}");
     let output = run_cargo(invocation)
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", encoded)
