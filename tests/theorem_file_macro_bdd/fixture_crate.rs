@@ -12,7 +12,7 @@ use test_helpers::{
 };
 
 use super::cargo_runner::{
-    CargoRunFailure, CargoSubcommand, cargo_run, cargo_run_denying_warnings,
+    CargoRunFailure, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
 };
 
 pub(crate) struct TheoremFixtureSpec<'a> {
@@ -80,22 +80,12 @@ impl FixtureCrate {
     }
 
     fn cargo_run(&self, subcommand: CargoSubcommand) -> Result<String, CargoRunFailure> {
-        cargo_run_output_for(
+        cargo_run_output(
             self.inner.manifest_dir(),
             self.inner.target_dir(),
             subcommand,
         )
     }
-}
-
-/// Runs `subcommand` in the fixture crate, bounded and serialized.
-fn cargo_run_output_for(
-    manifest_dir: &Utf8Path,
-    target_dir: &Utf8Path,
-    subcommand: CargoSubcommand,
-) -> Result<String, CargoRunFailure> {
-    let () = cargo_run(manifest_dir, target_dir, subcommand)?;
-    Ok(String::new())
 }
 
 /// Builds the manifest a macro fixture uses for `checkout_root`.

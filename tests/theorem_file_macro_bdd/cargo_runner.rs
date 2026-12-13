@@ -63,23 +63,6 @@ impl CargoSubcommand {
     }
 }
 
-/// Runs a Cargo subcommand in the fixture crate directory.
-///
-/// `CARGO_TARGET_DIR` is set to the target directory every fixture shares, so
-/// third-party dependencies compile once per warm target rather than once per
-/// fixture; a `cargo clean` or a different `CARGO_TARGET_DIR` starts a new one.
-/// Fixtures keep their own artefacts apart through unique package names. The
-/// command holds the fixture lock for its whole lifetime and is bounded by the
-/// fixture deadline, so it cannot start beside another fixture build or outlive
-/// its allowance.
-pub(crate) fn cargo_run(
-    manifest_dir: &Utf8Path,
-    target_dir: &Utf8Path,
-    subcommand: CargoSubcommand,
-) -> Result<(), CargoRunFailure> {
-    cargo_run_output(manifest_dir, target_dir, subcommand).map(|_| ())
-}
-
 /// Why a fixture Cargo command did not complete successfully.
 ///
 /// The variants exist because the Kani scenarios skip when the *environment* is
