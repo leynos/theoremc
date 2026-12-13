@@ -12,7 +12,7 @@ use theoremc_core::path_format::{normalize_path_separators, toml_basic_string_va
 use super::cargo_runner::{
     CargoGuard, CargoInvocation, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
 };
-use test_helpers::{FixtureCrate as CommonFixtureCrate, FixtureLock, PROCESS_ENVIRONMENT};
+use test_helpers::{Env, FixtureCrate as CommonFixtureCrate, FixtureLock, PROCESS_ENVIRONMENT};
 
 const ROOT_MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 pub(crate) struct TheoremFixtureSpec<'a> {
@@ -31,15 +31,6 @@ pub(crate) enum ConsumerCfgRegistration {
     Registered,
     /// The consumer declares no `cfg(kani)` registration.
     Unregistered,
-}
-
-/// Selects whether a fixture Cargo invocation denies warnings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DenyWarnings {
-    /// Keep the invocation's own lint levels.
-    No,
-    /// Deny warnings in the child build.
-    Yes,
 }
 
 pub(crate) struct FixtureCrate {
@@ -72,46 +63,47 @@ impl FixtureCrate {
     }
 
     /// Builds the fixture with `-D warnings` in the child Cargo process.
+    ///
+    /// `environment` supplies the inherited `rustc` flags, which the strict
+    /// build composes and hands to the child, so a test can drive the build
+    /// with its own flags rather than the process's.
     pub(crate) fn cargo_build_denying_warnings(
         &self,
         guard: &CargoGuard<'_>,
+        environment: &impl Env,
     ) -> Result<(), String> {
-        self.run(CargoSubcommand::Build, DenyWarnings::Yes, guard)
-            .map(|_| ())
+        let invocation = self.invocation(CargoSubcommand::Build);
+        cargo_run_denying_warnings(&invocation, environment, guard)
     }
 
     pub(crate) fn cargo_kani_list(&self, guard: &CargoGuard<'_>) -> Result<String, String> {
-        self.run(CargoSubcommand::KaniList, DenyWarnings::No, guard)
+        self.run(CargoSubcommand::KaniList, guard)
     }
 
     pub(crate) fn cargo_kani_verify(&self, guard: &CargoGuard<'_>) -> Result<String, String> {
-        self.run(CargoSubcommand::Kani, DenyWarnings::No, guard)
+        self.run(CargoSubcommand::Kani, guard)
     }
 
     pub(crate) fn cargo_build(&self, guard: &CargoGuard<'_>) -> Result<(), String> {
-        self.run(CargoSubcommand::Build, DenyWarnings::No, guard)
-            .map(|_| ())
+        self.run(CargoSubcommand::Build, guard).map(|_| ())
     }
 
-    /// Runs one subcommand against this fixture, so every call site shares one
-    /// statement of the manifest directory, target directory, and guard.
-    fn run(
-        &self,
-        subcommand: CargoSubcommand,
-        denial: DenyWarnings,
-        guard: &CargoGuard<'_>,
-    ) -> Result<String, String> {
-        let invocation = CargoInvocation {
+    /// Runs one subcommand against this fixture under its own lint levels.
+    ///
+    /// The strict-warning build does not go through here: it composes the
+    /// inherited flags, so it has its own entry point that takes the
+    /// environment those flags are read from.
+    fn run(&self, subcommand: CargoSubcommand, guard: &CargoGuard<'_>) -> Result<String, String> {
+        cargo_run_output(&self.invocation(subcommand), guard)
+    }
+
+    /// States the directories and subcommand every run of this fixture shares.
+    fn invocation(&self, subcommand: CargoSubcommand) -> CargoInvocation<'_> {
+        CargoInvocation {
             manifest_dir: self.inner.manifest_dir(),
             target_dir: self.inner.target_dir(),
             cargo_home: self.inner.cargo_home(),
             subcommand,
-        };
-        match denial {
-            DenyWarnings::Yes => {
-                cargo_run_denying_warnings(&invocation, guard).map(|()| String::new())
-            }
-            DenyWarnings::No => cargo_run_output(&invocation, guard),
         }
     }
 }
@@ -186,11 +178,12 @@ pub(crate) fn run_fixture_build_denying_warnings(
     lib_rs: &str,
     registration: ConsumerCfgRegistration,
     spec: &TheoremFixtureSpec<'_>,
+    environment: &impl Env,
 ) -> Result<(), String> {
     let guard = CargoGuard::acquire();
     let fixture = FixtureCrate::new_for_consumer(lib_rs, registration)?;
     fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_build_denying_warnings(&guard)
+    fixture.cargo_build_denying_warnings(&guard, environment)
 }
 
 /// Builds the fixture crate and runs `cargo kani` over every generated harness.

@@ -11,6 +11,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use camino::Utf8Path;
 use test_helpers::hermetic_cargo;
 
+use test_helpers::Env;
+
 use super::rustflags::{
     STANDARD_RUSTFLAGS, compose_rustflags, inherited_rustflags, reject_unfilterable_flags,
 };
@@ -124,9 +126,10 @@ pub(crate) fn cargo_run_output(
 /// check the scenario exists to perform.
 pub(crate) fn cargo_run_denying_warnings(
     invocation: &CargoInvocation<'_>,
+    environment: &impl Env,
     _guard: &CargoGuard<'_>,
 ) -> Result<(), String> {
-    let inherited = inherited_rustflags()?;
+    let inherited = inherited_rustflags(environment)?;
     reject_unfilterable_flags(&inherited)?;
     let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
     let output = run_cargo(invocation)

@@ -9,10 +9,13 @@ use test_helpers::{Env, FixtureCrate, FixtureLock, MockEnv, toml_section};
 /// A fixture environment with nothing configured.
 ///
 /// These tests only write files, so they take the repository-target fallback
-/// explicitly rather than reading the process environment. `MockEnv` with no
-/// expectation set answers `None` for every variable.
+/// explicitly rather than reading the process environment. `MockEnv` panics on
+/// a call with no recorded expectation, so the expectation is declared and
+/// answers `None`, which is how an unset variable reads.
 fn no_environment() -> impl Env {
-    MockEnv::new()
+    let mut environment = MockEnv::new();
+    environment.expect_string().returning(|_| None);
+    environment
 }
 
 const MINIMAL_CARGO_TOML: &str = concat!(

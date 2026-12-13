@@ -51,6 +51,7 @@ fn build_strict_warning_consumer(registration: ConsumerCfgRegistration) -> Resul
             path: "theorems/single.theorem",
             content: VALID_SINGLE_THEOREM,
         },
+        &PROCESS_ENVIRONMENT,
     )
 }
 

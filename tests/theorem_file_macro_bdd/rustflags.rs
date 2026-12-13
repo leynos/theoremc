@@ -9,6 +9,8 @@
 
 use std::env::VarError;
 
+use test_helpers::Env;
+
 /// The development build standard: the parallel `rustc` frontend and, on
 /// Linux, the `mold` linker, matching `.cargo/config.toml` and the Makefile.
 pub(crate) const STANDARD_RUSTFLAGS: &str = if cfg!(target_os = "linux") {
@@ -97,9 +99,9 @@ pub(crate) fn reject_unfilterable_flags(inherited: &[String]) -> Result<(), Stri
 
 /// Returns the crate attribute `inherited[index]` injects, if any.
 ///
-/// `-Zcrate-attr` takes its value joined (`-Zcrate-attr=...`) or as the next
-/// argument. Both spellings are read here so a separated value cannot slip
-/// past the joined-only check.
+/// `-Zcrate-attr` is spelled joined (`-Zcrate-attr=...`), separated
+/// (`-Zcrate-attr value`) or split (`-Z crate-attr=...`). All three are read
+/// here so none slips past a joined-only check.
 fn injecting_crate_attribute(inherited: &[String], index: usize) -> Option<&str> {
     let flag = inherited.get(index)?;
     if let Some(joined) = flag.strip_prefix("-Zcrate-attr=") {
@@ -107,6 +109,11 @@ fn injecting_crate_attribute(inherited: &[String], index: usize) -> Option<&str>
     }
     if flag == "-Zcrate-attr" {
         return inherited.get(index + 1).map(String::as_str);
+    }
+    if flag == "-Z" {
+        return inherited
+            .get(index + 1)
+            .and_then(|value| value.strip_prefix("crate-attr="));
     }
     None
 }
@@ -160,24 +167,22 @@ fn non_unicode(variable: &str) -> String {
 
 /// Returns the inherited compiler arguments, preserving encoded boundaries.
 ///
-/// Cargo prefers `CARGO_ENCODED_RUSTFLAGS` and separates its arguments with the
-/// unit separator rather than whitespace, so an encoded value is read as
-/// distinct arguments. When neither variable is set the inherited list is empty
-/// rather than an error: most invocations run without one.
+/// The two variables are read through the injected environment, so a test can
+/// supply its own values without mutating process state. Cargo prefers
+/// `CARGO_ENCODED_RUSTFLAGS` and separates its arguments with the unit
+/// separator rather than whitespace, so an encoded value is read as distinct
+/// arguments. When neither variable is set the inherited list is empty rather
+/// than an error: most invocations run without one.
 ///
 /// # Errors
 ///
 /// Returns an error naming the selected variable when its value is not valid
 /// Unicode. A present `CARGO_ENCODED_RUSTFLAGS`, including an empty value,
 /// hides `RUSTFLAGS` entirely, so only the selected read has to be Unicode.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the fixture build must inherit the host Cargo invocation's rustflags, so it composes them exactly as the Makefile recipes do"
-)]
-pub(crate) fn inherited_rustflags() -> Result<Vec<String>, String> {
+pub(crate) fn inherited_rustflags(environment: &impl Env) -> Result<Vec<String>, String> {
     inherited_rustflags_from(
-        std::env::var("CARGO_ENCODED_RUSTFLAGS"),
-        std::env::var("RUSTFLAGS"),
+        environment.raw("CARGO_ENCODED_RUSTFLAGS"),
+        environment.raw("RUSTFLAGS"),
     )
 }
 

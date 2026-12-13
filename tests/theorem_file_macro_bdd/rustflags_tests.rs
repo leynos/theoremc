@@ -8,7 +8,11 @@ use std::ffi::OsString;
 
 use rstest::rstest;
 
-use super::{compose_rustflags, inherited_rustflags_from, reject_unfilterable_flags};
+use test_helpers::MockEnv;
+
+use super::{
+    compose_rustflags, inherited_rustflags, inherited_rustflags_from, reject_unfilterable_flags,
+};
 
 /// Builds the argument list a caller would pass in.
 fn flags(values: &[&str]) -> Vec<String> {
@@ -213,5 +217,29 @@ fn a_crate_attribute_without_a_lint_level_is_accepted() {
         reject_unfilterable_flags(&flags(&["-Zcrate-attr=feature(nightly)"])),
         Ok(()),
         "a crate attribute that sets no lint level must be accepted"
+    );
+}
+
+/// Checks that the inherited flags are read through the injected environment.
+///
+/// A test cannot set the process's flag variables safely, so the values come
+/// from `MockEnv`; a reader that still consulted the process would return the
+/// empty list and fail the assertion.
+#[test]
+fn the_inherited_flags_are_read_through_the_environment() {
+    let mut environment = MockEnv::new();
+    environment
+        .expect_raw()
+        .withf(|key| key == "CARGO_ENCODED_RUSTFLAGS")
+        .returning(|_| Ok("-Zthreads=8\u{1f}-D".to_owned()));
+    environment
+        .expect_raw()
+        .withf(|key| key == "RUSTFLAGS")
+        .returning(|_| Err(VarError::NotPresent));
+
+    assert_eq!(
+        inherited_rustflags(&environment),
+        Ok(flags(&["-Zthreads=8", "-D"])),
+        "the encoded value must come from the injected environment"
     );
 }

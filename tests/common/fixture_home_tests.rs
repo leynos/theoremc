@@ -68,8 +68,9 @@ fn a_relative_fixture_home_is_resolved_to_an_absolute_path() -> Result<(), Strin
         Ok(())
     } else {
         Err(format!(
-            "{home} must be absolute and keep the configured name so a build cannot \
-             resolve it from its own directory"
+            "{} must be absolute and keep the configured name so a build cannot \
+             resolve it from its own directory",
+            home.as_str(),
         ))
     }
 }

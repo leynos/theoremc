@@ -24,8 +24,8 @@ const SAMPLE: &str = concat!(
     "checksum = \"deadbeef\"\n",
 );
 
-#[test]
 /// Checks that each entry is read with its source.
+#[test]
 fn reads_each_entry_with_its_source() {
     let packages = lock_packages(LockText(SAMPLE)).expect("the sample lock is readable");
 
@@ -47,16 +47,16 @@ fn reads_each_entry_with_its_source() {
     );
 }
 
-#[test]
 /// Checks that a header alone declares no package.
+#[test]
 fn reads_an_empty_lock_as_no_entries() {
     let packages = lock_packages(LockText("version = 4\n")).expect("an empty lock is readable");
 
     assert_eq!(packages, [], "the header alone declares no package");
 }
 
-#[test]
 /// Checks that a dependency string cannot overwrite the entry's own fields.
+#[test]
 fn a_dependency_string_does_not_overwrite_a_field() {
     let lock = concat!(
         "[[package]]\n",
