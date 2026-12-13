@@ -6,9 +6,10 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 use super::{FixtureIdentity, build_log, generated_suite_contents, spawn_redirected};
 
 /// Describes a fixture rooted in `root` that builds into `target`, so the tests
-/// can point the helpers at a scratch directory tree.
+/// can point the helpers at a scratch directory tree. These tests never reach a
+/// real Cargo build, so the target doubles as the Cargo home.
 fn identity(package_name: &str, root: &Utf8Path, target: &Utf8Path) -> FixtureIdentity {
-    FixtureIdentity::new(package_name, root, target)
+    FixtureIdentity::new(package_name, root, target, target)
 }
 
 /// Returns the temporary directory's path as UTF-8, for joining fixture paths.
@@ -121,7 +122,7 @@ fn a_build_that_cannot_start_names_the_command_and_the_missing_directory() {
         "the error must name the working directory: {error}",
     );
     assert!(
-        error.contains("running `cargo build -vv --color never`"),
+        error.contains("running `cargo build -vv --color never --frozen`"),
         "the error must name the command: {error}",
     );
     assert!(
@@ -233,7 +234,7 @@ fn a_timed_out_build_terminates_its_descendants() {
         .args([
             "-c",
             "(trap '' TERM; printf '%d' $$ > descendant-pid; \
-             sleep 2; printf done > descendant-marker) & sleep 30",
+             sleep 5; printf done > descendant-marker) & sleep 30",
         ])
         .current_dir(&base);
 
@@ -251,8 +252,8 @@ fn a_timed_out_build_terminates_its_descendants() {
         Ok(log) => panic!("the shell outlives the bound, got:\n{}", log.as_str()),
         Err(error) => error,
     };
-    // The grandchild would write here two seconds after it started, if it lived.
-    std::thread::sleep(std::time::Duration::from_millis(3_000));
+    // The grandchild would write here five seconds after it started, if it lived.
+    std::thread::sleep(std::time::Duration::from_millis(6_000));
 
     assert!(
         !marker.exists(),

@@ -4,8 +4,10 @@
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
+use super::super::build_support_manifest::fixture_build_support_cargo_toml;
+use super::super::fixture_isolation::{FixtureLock, PROCESS_ENVIRONMENT};
 use super::super::suite_layout::{package_directories, read_suite};
-use super::{BUILD_SUPPORT_CARGO_TOML, FixtureCrate, fixture_build_support_cargo_toml};
+use super::{BUILD_SUPPORT_CARGO_TOML, FixtureCrate};
 
 /// A shared `target/debug/build` holding two builds of `fx_ab`, one of the
 /// similarly named `fx_abc`, and a generated suite for the first `fx_ab` only.
@@ -101,7 +103,13 @@ fn rejects_a_manifest_without_workspace_lints() {
 #[test]
 fn a_failed_inspection_names_the_fixture_and_the_resolved_path() {
     let manifest = "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-    let fixture = FixtureCrate::new(manifest, "//! fixture\n").expect("create the fixture");
+    let fixture = FixtureCrate::new(
+        manifest,
+        "//! fixture\n",
+        FixtureLock::BuildSupport,
+        &PROCESS_ENVIRONMENT,
+    )
+    .expect("create the fixture");
     fixture
         .write(Utf8Path::new("blocker"), "not a directory")
         .expect("write the blocking file");
@@ -134,8 +142,20 @@ fn a_failed_inspection_names_the_fixture_and_the_resolved_path() {
 #[test]
 fn dropping_one_fixture_removes_only_its_own_source_root() {
     let manifest = "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-    let first = FixtureCrate::new(manifest, "//! first\n").expect("create the first fixture");
-    let second = FixtureCrate::new(manifest, "//! second\n").expect("create the second fixture");
+    let first = FixtureCrate::new(
+        manifest,
+        "//! first\n",
+        FixtureLock::BuildSupport,
+        &PROCESS_ENVIRONMENT,
+    )
+    .expect("create the first fixture");
+    let second = FixtureCrate::new(
+        manifest,
+        "//! second\n",
+        FixtureLock::BuildSupport,
+        &PROCESS_ENVIRONMENT,
+    )
+    .expect("create the second fixture");
     let first_root = first.manifest_dir().to_path_buf();
     let second_root = second.manifest_dir().to_path_buf();
     let shared = first.target_dir().to_path_buf();

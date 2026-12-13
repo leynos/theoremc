@@ -16,11 +16,14 @@ mod fixture_logs;
 mod fixture_running_build;
 mod hermetic_cargo;
 mod io_context;
+mod lock_file;
 mod schema_fixtures;
 mod suite_layout;
 
 pub use build_log::{BuildLog, toml_section};
-pub use build_support_fixture::{SUITE_FIXTURE_LIB_RS, build_support_fixture_manifest};
+pub use build_support_fixture::{
+    SUITE_FIXTURE_LIB_RS, build_support_fixture, build_support_fixture_manifest,
+};
 pub use fixture_barrier::{
     BARRIER_BUILD_SCRIPT, BARRIER_READY_FILE, BARRIER_RELEASE_FILE, await_path, install_barrier,
     precompile_barrier,
@@ -29,8 +32,12 @@ pub use fixture_build::FIXTURE_BUILD_BOUND;
 pub use fixture_crate::{
     BUILD_DISCOVERY_SOURCE, BUILD_SCRIPT_SOURCE, BUILD_SUITE_SOURCE, FixtureCrate, TRIVIAL_THEOREM,
 };
+pub use fixture_isolation::{
+    Env, FixtureLock, MockEnv, PROCESS_ENVIRONMENT, fixture_cargo_home, seeded_lock,
+};
 pub use fixture_running_build::RunningBuild;
 pub use hermetic_cargo::{hermetic_cargo, hermetic_cargo_build};
+pub use lock_file::{LockPackage, LockText, PackageName, lock_packages};
 pub use schema_fixtures::{
     FIXTURES_DIR, assert_diagnostic_failure, assert_fixture_error_contains, assert_fixture_fails,
     assert_fixture_loads, fixture_error_message, fixture_source_id, load_fixture,

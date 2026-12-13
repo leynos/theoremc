@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use camino::Utf8Path;
 use rstest_bdd_macros::{given, scenario, then};
 use test_helpers::{
-    BARRIER_READY_FILE, BARRIER_RELEASE_FILE, FIXTURE_BUILD_BOUND, FixtureCrate, RunningBuild,
-    SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM, await_path, build_support_fixture_manifest,
-    install_barrier, precompile_barrier,
+    BARRIER_READY_FILE, BARRIER_RELEASE_FILE, FIXTURE_BUILD_BOUND, FixtureCrate, FixtureLock,
+    PROCESS_ENVIRONMENT, PackageName, RunningBuild, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
+    await_path, build_support_fixture, install_barrier, precompile_barrier, seeded_lock,
 };
 
 fn generated_suite_contents(fixture: &FixtureCrate) -> Result<String, String> {
@@ -51,9 +51,10 @@ fn given_a_crate_without_a_theorems_directory() {}
 
 #[then("the crate compiles successfully with the generated suite")]
 fn then_the_crate_compiles_successfully_with_the_generated_suite() -> Result<(), String> {
-    let fixture = FixtureCrate::new(
-        &build_support_fixture_manifest("build_suite_fixture"),
+    let fixture = build_support_fixture(
+        "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
     )?;
     // No theorems directory created - testing empty suite case
     bounded_build(&fixture)?;
@@ -67,9 +68,10 @@ fn given_a_crate_with_one_theorem_file() {}
 #[then("the single theorem is included automatically and the crate compiles")]
 fn then_the_single_theorem_is_included_automatically_and_the_crate_compiles() -> Result<(), String>
 {
-    let fixture = FixtureCrate::new(
-        &build_support_fixture_manifest("build_suite_fixture"),
+    let fixture = build_support_fixture(
+        "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
     )?;
     fixture.write(Utf8Path::new("theorems/single.theorem"), TRIVIAL_THEOREM)?;
 
@@ -83,9 +85,10 @@ fn given_a_crate_with_multiple_theorem_files_created_in_non_sorted_order() {}
 
 #[then("all theorems compile in deterministic suite order")]
 fn then_all_theorems_compile_in_deterministic_suite_order() -> Result<(), String> {
-    let fixture = FixtureCrate::new(
-        &build_support_fixture_manifest("build_suite_fixture"),
+    let fixture = build_support_fixture(
+        "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
     )?;
     // Create theorems in non-sorted order (z, a, m)
     fixture.write(Utf8Path::new("theorems/z.theorem"), TRIVIAL_THEOREM)?;
@@ -117,9 +120,10 @@ fn multiple_theorem_files_compile_in_deterministic_suite_order() {}
 
 /// Builds a fixture whose only theorem is `theorems/<name>.theorem`.
 fn fixture_with_theorem(name: &str) -> Result<FixtureCrate, String> {
-    let fixture = FixtureCrate::new(
-        &build_support_fixture_manifest("build_suite_fixture"),
+    let fixture = build_support_fixture(
+        "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
     )?;
     fixture.write(
         Utf8Path::new(&format!("theorems/{name}.theorem")),
@@ -128,8 +132,9 @@ fn fixture_with_theorem(name: &str) -> Result<FixtureCrate, String> {
     Ok(fixture)
 }
 
-/// Requires both fixtures to build into the warm target and start from the
-/// workspace lock.
+/// Requires every fixture to build into the warm target, resolve from one
+/// shared Cargo home outside its own directory, and start from the seeded
+/// template lock.
 fn require_shared_target_and_lock(fixtures: &[&FixtureCrate]) -> Result<(), String> {
     let Some(first) = fixtures.first() else {
         return Err("at least one fixture is required".to_owned());
@@ -151,10 +156,40 @@ fn require_shared_target_and_lock(fixtures: &[&FixtureCrate]) -> Result<(), Stri
         ));
     }
     for fixture in fixtures {
-        let lock = fixture.read_to_string(Utf8Path::new("Cargo.lock"))?;
-        if lock != include_str!("../Cargo.lock") {
-            return Err("a fixture must start from the workspace lock".to_owned());
+        if fixture.cargo_home() != first.cargo_home() {
+            return Err(format!(
+                "fixtures must resolve from one shared Cargo home, got {} and {}",
+                first.cargo_home(),
+                fixture.cargo_home()
+            ));
         }
+        if fixture.cargo_home().starts_with(fixture.manifest_dir()) {
+            return Err(format!(
+                "{} must not keep its Cargo home in its own temporary directory",
+                fixture.package_name()
+            ));
+        }
+        require_seeded_lock(fixture)?;
+    }
+    Ok(())
+}
+
+/// Requires `fixture` to start from the build-support template's lock, with
+/// only the template's root entry renamed.
+fn require_seeded_lock(fixture: &FixtureCrate) -> Result<(), String> {
+    let lock = fixture.read_to_string(Utf8Path::new("Cargo.lock"))?;
+    let expected = seeded_lock(
+        FixtureLock::BuildSupport,
+        PackageName(fixture.package_name()),
+    )?;
+    if lock != expected {
+        return Err(format!(
+            "{} must start from the build-support template lock with only its root renamed",
+            fixture.package_name()
+        ));
+    }
+    if lock.contains("name = \"build_support_fixture\"") {
+        return Err("the template's own root name must not survive in a fixture lock".to_owned());
     }
     Ok(())
 }
@@ -189,6 +224,36 @@ fn fixtures_sharing_a_target_read_only_their_own_generated_suite() -> Result<(),
         "only_second",
         "only_first",
     )
+}
+
+/// A frozen build pointed at a Cargo home the fetch step never populated fails
+/// at once, with Cargo's offline diagnostic, instead of waiting on a lock.
+///
+/// The fixture's own home is populated by `make fetch`, so a shared home would
+/// hide the missing dependency behind the package-cache lock. Pointing the
+/// build at an empty home is what makes the failure observable.
+#[test]
+fn an_unfetched_fixture_fails_fast_with_the_offline_diagnostic() -> Result<(), String> {
+    let fixture = fixture_with_theorem("unfetched")?;
+    let empty_dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let empty_home = Utf8Path::from_path(empty_dir.path())
+        .ok_or_else(|| "temp dir path is not valid UTF-8".to_owned())?;
+
+    let error = fixture
+        .cargo_build_log_in(empty_home)
+        .err()
+        .ok_or_else(|| "a frozen build must not resolve from an empty Cargo home".to_owned())?;
+
+    // Both fragments are Cargo's own: the resolution failure names the crate
+    // the fetch step would have provided, and the note names offline mode.
+    for fragment in ["no matching package named", "offline mode"] {
+        if !error.contains(fragment) {
+            return Err(format!(
+                "expected the offline diagnostic to contain {fragment:?}, got:\n{error}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Requires the fixture's build script to reach its release barrier.
@@ -229,9 +294,10 @@ fn require_lock_wait(build: &RunningBuild) -> Result<(), String> {
 /// must still read only its own suite.
 #[test]
 fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Result<(), String> {
-    let first = FixtureCrate::new(
-        &build_support_fixture_manifest("concurrent_first_fixture"),
+    let first = build_support_fixture(
+        "concurrent_first_fixture",
         SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
     )?;
     install_barrier(&first)?;
     first.write(
@@ -313,9 +379,10 @@ fn a_sibling_build_and_clean_up_do_not_disturb_another_fixtures_suite() -> Resul
     // The builder's build script signals readiness and then blocks. Dropping the
     // sibling after that signal means the clean-up provably runs while the build
     // is in progress, not merely observed to be so.
-    let builder = FixtureCrate::new(
-        &build_support_fixture_manifest("build_suite_fixture"),
+    let builder = build_support_fixture(
+        "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
     )?;
     install_barrier(&builder)?;
     builder.write(

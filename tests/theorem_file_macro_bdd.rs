@@ -5,14 +5,15 @@ use rstest_bdd_macros::scenario;
 /// Cargo process helpers used by the fixture crate module and BDD steps.
 #[path = "theorem_file_macro_bdd/cargo_runner.rs"]
 mod cargo_runner;
-#[path = "theorem_file_macro_bdd/cargo_runner_kani.rs"]
-mod cargo_runner_kani;
 /// Temporary crate builder that lets these BDD scenarios compile real macros.
 #[path = "theorem_file_macro_bdd/fixture_crate.rs"]
 mod fixture_crate;
 /// Fixture inputs for referenced-type macro scenarios.
 #[path = "theorem_file_macro_bdd/referenced_type_fixtures.rs"]
 mod referenced_type_fixtures;
+/// Composition of the child build's inherited `rustc` flags.
+#[path = "theorem_file_macro_bdd/rustflags.rs"]
+mod rustflags;
 
 const VALID_SINGLE_THEOREM: &str = concat!(
     "Theorem: SmokeMacro\n",

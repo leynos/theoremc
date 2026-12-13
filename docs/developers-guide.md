@@ -739,16 +739,10 @@ suite.
   per fixture. Each fixture's package gets a short unique name (`fx_` and a
   run-and-sequence suffix; short because Kani derives a file name from the
   crate name), which keeps its build artefacts apart in that directory;
-  `generated_suite_contents` reads only the directories named after the
-  fixture. The workspace `Cargo.lock` is copied into each fixture so every
-  fixture resolves the versions the workspace already built, and the fixture's
-  `cargo` runs with `CARGO_NET_OFFLINE=true` and with `CARGO_BUILD_TARGET_DIR`
-  and `CARGO_BUILD_TARGET` removed, so a caller's environment cannot retarget
-  or move the build. `CARGO_BUILD_BUILD_DIR` is removed for every subcommand
-  and re-pinned only by a plain build, which points it at the shared target so
-  build-script output stays where the lookup reads it; `cargo kani` keeps its
-  own build directory and must not inherit one. A fixture that needs a private
-  target must say so here and in its helper.
+  `generated_suite_contents` reads only the directories named after the fixture.
+  `CARGO_BUILD_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` are removed from a
+  fixture's environment so a caller cannot move the artefacts or share a lock.
+  A fixture that needs a private target must say so here and in its helper.
 - Fixtures that must compile the generated suite pass `SUITE_FIXTURE_LIB_RS`
   (re-exported by `test-helpers`) as their library source. It includes
   `OUT_DIR/theorem_suite.rs`, which compiles the suite and resolves every
@@ -772,26 +766,60 @@ suite.
   installation cannot pass as an optional skip.
   `cargo_runner::classify_kani_run` holds that policy and is unit tested with
   injected probe and run results.
-- A suffix is claimed by creating
+- Fixture builds resolve from a dedicated Cargo home, not the caller's. The
+  path comes from `THEOREMC_FIXTURE_CARGO_HOME` when it is set, which is how
+  `make fetch` and `make test` pass the one they populated, and otherwise falls
+  back to `<repository>/target/theoremc-fixture-cargo-home`. The helper
+  canonicalizes the path, so a relative `THEOREMC_FIXTURE_CARGO_HOME` still
+  yields the absolute value a fixture build needs: Cargo resolves a relative
+  `CARGO_HOME` against the child's own directory, which is the fixture's
+  temporary directory. The separation is not cosmetic: offline Cargo still takes
+  `$CARGO_HOME/.package-cache` exclusively, so three nested builds sharing a
+  home stall behind any other `cargo` on the machine, which is what issue #199
+  recorded. One home for all fixtures keeps that lock private without giving
+  each fixture a cold cache. It sits inside `target/` by default, so
+  `make clean` removes it and the next run fetches it again; that holds only
+  while the home is inside the cleaned target, so an exported
+  `THEOREMC_FIXTURE_CARGO_HOME` or an external `CARGO_TARGET_DIR` leaves it to
+  be removed by hand. The value is read through the injected `mockable::Env`
+  seam: the test binaries pass `DefaultEnv`, the home tests pass `MockEnv`, and
+  `FixtureCrate` and the Kani step resolve the path once and hand it to each
+  Cargo run, so nothing below the boundary reads the process environment.
+  Because a fixture run replaces `CARGO_HOME`, Cargo finds an external
+  subcommand only in that home's `bin` and on `PATH`; the Makefile keeps
+  `$(CARGO_HOME)/bin` on `PATH` so the Kani `install-kani` placed is the one
+  `make kani` finds.
+- Fixture builds run `--frozen`, so their dependency graph must be complete
+  before the tests start. `make fetch` is a prerequisite of `make test` and runs
+  `cargo fetch --locked` for the workspace and, with
+  `CARGO_HOME=$(FIXTURE_CARGO_HOME)`, once per committed fixture manifest.
+  Anything the fetch misses then fails at once with Cargo's offline diagnostic,
+  naming the crate; the fix is to add the missing manifest to
+  `FIXTURE_MANIFESTS` in the Makefile, not to drop `--frozen`.
+- Prefer `make test` over a bare `cargo nextest run … -E 'binary(=…)'` for
+  these suites. The Makefile fetches the fixture home and exports its path to
+  the test process, so the two always agree. A bare invocation exports nothing,
+  and the fixtures then fall back to `<repository>/target/…`; that is the same
+  directory only when `make fetch` ran with `CURDIR` at the repository root,
+  which is the normal case. For a direct suite invocation whose fixture builds
+  report `no matching package named`, export `THEOREMC_FIXTURE_CARGO_HOME` with
+  the path `make fetch` populated.
+- Each fixture dependency graph has a committed template under
+  `tests/fixtures/`, holding a manifest, an empty `src/lib.rs` and a
+  `Cargo.lock`. Nothing builds a template; the lock is what a fixture seeds
+  from, with the template's root entry renamed to the fixture's generated `fx_`
+  name and nothing else changed. `tests/fixture_lock_contract.rs` holds every
+  template to concordat NC-001: each registry package must appear in the root
+  `Cargo.lock` at the same name, version and source. Regenerate a lock with
+  `make fixture-locks` after changing a template manifest, the build-support
+  crate or a workspace dependency, and commit the result. A new fixture
+  dependency graph needs a template, its `FIXTURE_MANIFESTS` entry, a
+  `FixtureLock` variant, and a `--frozen` build.
+- A suffix is claimed atomically by creating
   `<shared-target>/fixture-reservations/fx_<suffix>` with `create_dir`, so two
-  processes racing for the same name cannot both win; the markers persist after
-  a fixture is dropped and are removed by `cargo clean`. The workspace
-  `Cargo.lock` is copied into each fixture so every fixture resolves the
-  versions the workspace already built, and the fixture's `cargo` runs with
-  `CARGO_NET_OFFLINE=true`, with `CARGO_BUILD_TARGET_DIR` and
-  `CARGO_BUILD_TARGET` removed and `CARGO_TARGET_DIR` pinned to the shared
-  target, so an exported value cannot move the artefacts and an exported build
-  target cannot retarget the build. A plain fixture build also pins
-  `CARGO_BUILD_BUILD_DIR` to the shared target, so a configured
-  `build.build-dir` cannot move build-script output; that pin is not applied to
-  `cargo kani`, which keeps its own build directory and fails if one is
-  imposed. A `build.target` set in a Cargo configuration file is *not* cleared
-  by removing the environment variable, and it moves build-script output to
-  `<shared-target>/<triple>/debug/build`, which the lookup does not read. That
-  is a known limitation recorded in ADR 0012: a host with such a configuration
-  cannot run the fixture suites. Inherited `RUSTFLAGS` are left in place so a
-  fixture compiles with the gate's flags. A fixture that needs a private target
-  must say so here and in its helper.
+  processes racing for the same name cannot both win, on top of the scan that
+  skips a name a stale build directory still holds. Markers persist after a
+  fixture is dropped and are removed by `cargo clean`.
 - Fixture failures have three shapes and must say which one happened.
   `tests/common/io_context.rs` formats filesystem failures as
   `<operation> <path>: <io error>` and appends the fixture package, root and
@@ -804,26 +832,6 @@ suite.
   triaging an intermittent failure: a spawn failure means the directory or
   program was absent, a completed failure means Cargo itself refused, and a
   lookup failure means the build succeeded but wrote its output elsewhere.
-- Fixture helpers that start a Cargo child live in two modules. The barrier
-  protocol is `BARRIER_BUILD_SCRIPT`, `BARRIER_READY_FILE` and
-  `BARRIER_RELEASE_FILE` in `tests/common/fixture_barrier.rs`: the script writes
-  `barrier-ready` and then blocks, with an internal 300-second deadline, until
-  `barrier-release` appears. `install_barrier` copies that script into a
-  fixture, `precompile_barrier` builds it once with the release already present
-  so a measured build reaches the barrier without paying to compile it, and
-  `await_path` polls for a marker file under a deadline without masking an
-  inspection error as absence. `tests/common/fixture_running_build.rs` supplies
-  `RunningBuild`, the handle for a build that has started but not been waited
-  for: `wait` blocks to completion, `wait_within` bounds the wait and kills an
-  overrunning child, `abort` stops a build whose barrier never arrived and
-  reports why, and `is_waiting_for_build_lock` answers `Ok(true)` only for
-  Cargo's full build-directory lock notice, propagating a log-read error rather
-  than reporting it as "not waiting". Dropping a `RunningBuild` kills and reaps
-  an unwaited child. `FixtureCrate::spawn_cargo_build`
-  (`tests/common/fixture_crate.rs`) starts one. The child's streams are
-  redirected to files in the shared target, so a test can inspect what Cargo
-  has said without draining a pipe, and the target rather than the fixture root
-  holds them because the root may already be gone when a failure is reported.
 - Every blocking fixture build carries one deadline,
   `FIXTURE_BUILD_BOUND` in `tests/common/fixture_build.rs`, re-exported through
   `tests/common/mod.rs` and `test_helpers`. It is one hour, chosen to sit
@@ -831,12 +839,11 @@ suite.
   run, which has no per-test deadline of its own. A child that overruns it is
   killed, reaped and reported with the missed deadline and the fixture
   identity; the same diagnostic shape is used when a spawn or a completed build
-  fails. `hermetic_cargo` (`tests/common/hermetic_cargo.rs`) returns a
-  `Result<Command, String>` and rejects a relative target directory, because a
-  relative path means something different in the child's working directory.
-  `hermetic_cargo_build` is the plain build's command, adding
-  `CARGO_BUILD_BUILD_DIR`; it must not be used for `cargo kani`, which keeps
-  its own build directory.
+  fails. `hermetic_cargo` (`tests/common/hermetic_cargo.rs`) prepares a
+  fixture's Cargo command from the manifest directory, the shared target and
+  the Cargo home. `hermetic_cargo_build` is the plain build's command, adding
+  `CARGO_BUILD_BUILD_DIR` so build-script output stays where the lookup reads
+  it; it must not be used for `cargo kani`, which keeps its own build directory.
 - To reproduce an intermittent fixture failure under a different temporary
   root, export it for the run, for example
   `TMPDIR=/data/tmp cargo nextest run -p theoremc --test build_suite_bdd`.

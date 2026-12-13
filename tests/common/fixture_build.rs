@@ -40,15 +40,23 @@ pub(super) struct FixtureIdentity {
     pub(super) root: Utf8PathBuf,
     /// The shared target every fixture builds into.
     pub(super) target_dir: Utf8PathBuf,
+    /// The Cargo home the fixture build resolves from.
+    pub(super) cargo_home: Utf8PathBuf,
 }
 
 impl FixtureIdentity {
     /// Captures the identity of a fixture at `root` building into `target_dir`.
-    pub(super) fn new(package_name: &str, root: &Utf8Path, target_dir: &Utf8Path) -> Self {
+    pub(super) fn new(
+        package_name: &str,
+        root: &Utf8Path,
+        target_dir: &Utf8Path,
+        cargo_home: &Utf8Path,
+    ) -> Self {
         Self {
             package_name: package_name.to_owned(),
             root: root.to_path_buf(),
             target_dir: target_dir.to_path_buf(),
+            cargo_home: cargo_home.to_path_buf(),
         }
     }
 
@@ -77,8 +85,23 @@ impl FixtureIdentity {
 /// Returns a message naming the command and directory when Cargo cannot start,
 /// or the log paths when they cannot be created.
 pub(super) fn spawn_build(identity: &FixtureIdentity) -> Result<RunningBuild, String> {
-    let mut command = hermetic_cargo_build(&identity.root, &identity.target_dir)?;
-    command.args(["build", "-vv", "--color", "never"]);
+    spawn_build_in(identity, &identity.cargo_home)
+}
+
+/// Starts a build against `cargo_home` instead of the fixture's own.
+///
+/// This is the narrow seam the offline-failure regression needs: a build
+/// pointed at an unfetched home must fail at once rather than resolving.
+///
+/// # Errors
+///
+/// Returns the same errors as [`spawn_build`].
+pub(super) fn spawn_build_in(
+    identity: &FixtureIdentity,
+    cargo_home: &Utf8Path,
+) -> Result<RunningBuild, String> {
+    let mut command = hermetic_cargo_build(&identity.root, &identity.target_dir, cargo_home);
+    command.args(["build", "-vv", "--color", "never", "--frozen"]);
     spawn_redirected(identity, command)
 }
 
@@ -142,6 +165,18 @@ fn spawn_redirected(
 /// success.
 pub(super) fn build_log(identity: &FixtureIdentity) -> Result<BuildLog, String> {
     spawn_build(identity)?.wait_within(FIXTURE_BUILD_BOUND)
+}
+
+/// Runs a build against `cargo_home` and returns its log.
+///
+/// # Errors
+///
+/// Returns the same errors as [`build_log`].
+pub(super) fn build_log_in(
+    identity: &FixtureIdentity,
+    cargo_home: &Utf8Path,
+) -> Result<BuildLog, String> {
+    spawn_build_in(identity, cargo_home)?.wait_within(FIXTURE_BUILD_BOUND)
 }
 
 /// Reads the theorem suite the fixture's build script generated.

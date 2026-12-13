@@ -9,7 +9,7 @@ use std::ffi::OsStr;
 use camino::Utf8PathBuf;
 use rstest::rstest;
 
-use super::super::{CargoSubcommand, prepared_command};
+use super::{CargoInvocation, CargoSubcommand, run_cargo};
 
 /// An absolute fixture root inside the platform's temporary directory.
 ///
@@ -72,9 +72,14 @@ fn prepared_commands_pin_the_build_directory_only_for_a_plain_build(
 ) {
     let manifest = fixture_root();
     let target = manifest.join("target");
+    let invocation = CargoInvocation {
+        manifest_dir: &manifest,
+        target_dir: &target,
+        cargo_home: &manifest,
+        subcommand,
+    };
 
-    let command = prepared_command(subcommand, &manifest, &target)
-        .expect("an absolute fixture target is accepted");
+    let command = run_cargo(&invocation);
 
     let expected = match expectation {
         BuildDirExpectation::PinnedToTarget => EnvState::Exported(target.to_string()),
