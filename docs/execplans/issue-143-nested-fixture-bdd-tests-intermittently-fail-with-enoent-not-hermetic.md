@@ -596,9 +596,22 @@ Dropped with the concurrency premise: `fixture_barrier`, `RunningBuild` and its
 bounded cleanup, `fixture_logs`, the two real-concurrent-build regressions in
 `build_suite_bdd`, `fixture_isolation_proptests`, `command_run`, and the
 duplicate `build_support_manifest` (which ADR-0020 now owns inside
-`fixture_crate`). The tolerances remain exceeded for the reasons already
-recorded; this reconciliation is smaller than the third, because it removes
-more than it adds. No escalation record exists for it either.
+`fixture_crate`).
+
+The reconciliation also brings the candidate back inside every tolerance the
+earlier delivery records breached. Measured against `0945f96c`, the final
+candidate changes 17 non-ExecPlan files (15 of them non-documentation), adds
+713 net Rust and test lines, and adds 67 documentation lines outside the
+ExecPlan. That is inside the plan's limits of 18 files, 900 code lines and 250
+documentation lines, so the breaches reported in the first and second delivery
+records no longer describe the delivered change: they are preserved above as
+the history of the superseded candidates, not as an open exception. The
+interface trigger is also unchanged in kind rather than newly crossed.
+`hermetic_cargo` keeps its three-argument signature, and the one new
+`test-helpers` export is `hermetic_cargo_build`, a thin wrapper that adds the
+plain-build pin; `suite_candidates` and `candidate_suite_paths` stay inside the
+private `fixture_inspection` module and are not re-exported. No escalation is
+required for this candidate, and none is claimed as given.
 
 [^pr281]: GitHub pull request #281,
     <https://github.com/leynos/theoremc/pull/281>.
