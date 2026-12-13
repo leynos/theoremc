@@ -1,17 +1,22 @@
 //! Unit tests for the fixture Cargo runner.
 //!
-//! They cover the Kani probe-and-run policy and the child build's flag
-//! composition, both of which decide whether a scenario runs or skips.
+//! They cover the Kani probe-and-run policy, the bounded probe's three
+//! outcomes, and the child build's flag composition, all of which decide
+//! whether a scenario runs or skips.
 
 use std::cell::Cell;
 use std::env::VarError;
 use std::ffi::{OsStr, OsString};
+use std::path::PathBuf;
+use std::time::Duration;
 
+use cap_std::ambient_authority;
+use cap_std::fs::PermissionsExt;
 use rstest::rstest;
 
 use super::{
-    KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from,
-    reject_unfilterable_flags, run_kani_check,
+    KaniAvailability, KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from,
+    probe_kani_within, reject_unfilterable_flags, run_kani_check,
 };
 
 /// The loader failure observed when Kani's toolchain cannot start.
@@ -56,7 +61,12 @@ fn only_the_exact_value_one_makes_the_failed_probe_fatal(
     let os_value = value.map(OsStr::new);
     let invoked = Cell::new(false);
 
-    let outcome = run_kani_check("listing", false, os_value, recording_run(&invoked));
+    let outcome = run_kani_check(
+        "listing",
+        Err("the cargo kani --version probe failed".to_owned()),
+        os_value,
+        recording_run(&invoked),
+    );
 
     assert!(
         !invoked.get(),
@@ -85,8 +95,13 @@ fn only_the_exact_value_one_makes_the_failed_probe_fatal(
 fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
     let invoked = Cell::new(false);
 
-    let outcome = classify_kani_run("listing", false, false, recording_run(&invoked))
-        .expect("an unavailable optional tool should skip rather than fail");
+    let outcome = classify_kani_run(
+        "listing",
+        Err("the cargo kani --version probe failed".to_owned()),
+        false,
+        recording_run(&invoked),
+    )
+    .expect("an unavailable optional tool should skip rather than fail");
 
     assert!(!invoked.get(), "a failed probe must not start the Kani run");
     assert_eq!(
@@ -102,8 +117,13 @@ fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
 fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
     let invoked = Cell::new(false);
 
-    let error = classify_kani_run("listing", false, true, recording_run(&invoked))
-        .expect_err("a required Kani must not skip when the probe fails");
+    let error = classify_kani_run(
+        "listing",
+        Err("the cargo kani --version probe failed".to_owned()),
+        true,
+        recording_run(&invoked),
+    )
+    .expect_err("a required Kani must not skip when the probe fails");
 
     assert!(!invoked.get(), "a failed probe must not start the Kani run");
     assert!(
@@ -115,7 +135,7 @@ fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
 /// Checks that a successful probe returns the run output unchanged.
 #[test]
 fn a_successful_probe_reports_the_run_output() {
-    let outcome = classify_kani_run("listing", true, false, || Ok("harnesses".to_owned()))
+    let outcome = classify_kani_run("listing", Ok(()), false, || Ok("harnesses".to_owned()))
         .expect("a successful run should report its output");
 
     assert_eq!(
@@ -137,7 +157,7 @@ fn a_successful_probe_reports_the_run_output() {
 #[case::run_failure("verification", "cargo kani failed with status exit status: 1")]
 #[case::fixture_build_failure("listing", "could not compile fixture crate")]
 fn a_failure_after_a_successful_probe_fails_the_check(#[case] check: &str, #[case] error: &str) {
-    let failure = classify_kani_run(check, true, false, || Err(error.to_owned()))
+    let failure = classify_kani_run(check, Ok(()), false, || Err(error.to_owned()))
         .expect_err("a failure after a successful probe must fail the check");
 
     assert_eq!(
@@ -305,5 +325,88 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
         reject_unfilterable_flags(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
         Ok(()),
         "flags without --force-warn must be accepted"
+    );
+}
+
+/// A stub `sh` script named `name`, on `PATH`, for the probe tests.
+///
+/// The probe spawns `program kani --version`, so the stub answers the probe
+/// without a compiler. The directory is returned to keep the stub alive.
+#[cfg(unix)]
+fn stub_program(name: &str, body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let temp = tempfile::tempdir().expect("create a scratch directory");
+    let dir = cap_std::fs::Dir::open_ambient_dir(temp.path(), ambient_authority())
+        .expect("open the directory");
+    dir.write(name, format!("#!/bin/sh\n{body}\n"))
+        .expect("write the stub");
+    dir.set_permissions(name, cap_std::fs::Permissions::from_mode(0o755))
+        .expect("make the stub executable");
+    let path = temp.path().join(name);
+    (temp, path)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_probe_that_succeeds_reports_kani_as_available() {
+    let (_temp, program) = stub_program("cargo-ok", "exit 0");
+
+    let outcome = probe_kani_within(&program, Duration::from_secs(10));
+
+    assert!(
+        matches!(outcome, Ok(KaniAvailability::Available)),
+        "a successful probe must report availability, got {outcome:?}",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_probe_that_fails_carries_the_reason_from_stderr() -> Result<(), String> {
+    let (_temp, program) = stub_program(
+        "cargo-missing",
+        "echo \"error: no such command: 'kani'\" >&2; exit 101",
+    );
+
+    let outcome = probe_kani_within(&program, Duration::from_secs(10));
+
+    let Ok(KaniAvailability::Unavailable(reason)) = outcome else {
+        return Err(format!(
+            "a failing probe must report unavailability, got {outcome:?}"
+        ));
+    };
+    if !reason.contains("no such command") {
+        return Err(format!(
+            "the reason must come from the probe's stderr, got: {reason}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_probe_that_cannot_start_is_an_error_not_a_skip() {
+    let missing = PathBuf::from("/nonexistent/cargo-for-the-kani-probe");
+
+    let outcome = probe_kani_within(&missing, Duration::from_secs(10));
+
+    assert!(
+        outcome.is_err(),
+        "a probe that cannot start must fail the test, got {outcome:?}",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_probe_that_outlives_its_deadline_reports_a_timeout() {
+    let (_temp, program) = stub_program("cargo-hung", "exec sleep 30");
+    let started = std::time::Instant::now();
+
+    let outcome = probe_kani_within(&program, Duration::from_millis(300));
+
+    assert!(
+        matches!(outcome, Ok(KaniAvailability::TimedOut(_))),
+        "a hung probe must be distinguishable from a missing one, got {outcome:?}",
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(20),
+        "the probe must return at its deadline",
     );
 }

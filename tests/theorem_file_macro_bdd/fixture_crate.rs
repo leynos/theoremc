@@ -3,18 +3,18 @@
 //! This module is the filesystem side of `theorem_file_macro_bdd.rs`: it
 //! creates isolated Cargo projects that include the real build script and
 //! generated-suite helpers from the root crate. It depends on `cargo_runner`
-//! for serialized Cargo execution, keeping fixture layout separate from
-//! process orchestration.
+//! for serialized, bounded Cargo execution, keeping fixture layout separate
+//! from process orchestration.
 
 use camino::Utf8Path;
-use theoremc_core::path_format::{normalize_path_separators, toml_basic_string_value};
+use test_helpers::{
+    FixtureCrate as CommonFixtureCrate, build_support_dependency_for, checkout_root, toml_path,
+};
 
 use super::cargo_runner::{
-    CargoGuard, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
+    CargoRunFailure, CargoSubcommand, cargo_run, cargo_run_denying_warnings,
 };
-use test_helpers::FixtureCrate as CommonFixtureCrate;
 
-const ROOT_MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 pub(crate) struct TheoremFixtureSpec<'a> {
     pub(crate) path: &'a str,
     pub(crate) content: &'a str,
@@ -22,24 +22,15 @@ pub(crate) struct TheoremFixtureSpec<'a> {
 
 /// Selects whether a fixture consumer registers `cfg(kani)`.
 ///
-/// A consumer that registers it proves the generated gate stays silent when
-/// the `cfg` is expected. A consumer that does not proves the generated gate
-/// still suppresses the resulting `unexpected_cfgs` warning.
+/// A consumer that registers it proves the generated gate stays silent when the
+/// `cfg` is expected. A consumer that does not proves the generated gate still
+/// suppresses the resulting `unexpected_cfgs` warning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConsumerCfgRegistration {
     /// The consumer declares `check-cfg` for `cfg(kani)`.
     Registered,
     /// The consumer declares no `cfg(kani)` registration.
     Unregistered,
-}
-
-/// Selects whether a fixture Cargo invocation denies warnings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DenyWarnings {
-    /// Keep the invocation's own lint levels.
-    No,
-    /// Deny warnings in the child build.
-    Yes,
 }
 
 pub(crate) struct FixtureCrate {
@@ -56,7 +47,7 @@ impl FixtureCrate {
         lib_rs: &str,
         registration: ConsumerCfgRegistration,
     ) -> Result<Self, String> {
-        let cargo_toml = fixture_cargo_toml_for_consumer(ROOT_MANIFEST_DIR, registration);
+        let cargo_toml = fixture_cargo_toml_for_consumer(&checkout_root(), registration);
         Ok(Self {
             inner: CommonFixtureCrate::new(&cargo_toml, lib_rs)?,
         })
@@ -66,61 +57,58 @@ impl FixtureCrate {
         self.inner.write(path, contents)
     }
 
+    /// Builds the fixture with the fixture lock held and the deadline applied.
+    pub(crate) fn cargo_build(&self) -> Result<(), CargoRunFailure> {
+        self.cargo_run(CargoSubcommand::Build).map(|_| ())
+    }
+
     /// Builds the fixture with `-D warnings` in the child Cargo process.
-    pub(crate) fn cargo_build_denying_warnings(
-        &self,
-        guard: &CargoGuard<'_>,
-    ) -> Result<(), String> {
-        self.run(CargoSubcommand::Build, DenyWarnings::Yes, guard)
-            .map(|_| ())
+    pub(crate) fn cargo_build_denying_warnings(&self) -> Result<(), CargoRunFailure> {
+        cargo_run_denying_warnings(
+            self.inner.manifest_dir(),
+            self.inner.target_dir(),
+            CargoSubcommand::Build,
+        )
+        .map(|()| ())
     }
 
-    pub(crate) fn cargo_kani_list(&self, guard: &CargoGuard<'_>) -> Result<String, String> {
-        self.run(CargoSubcommand::KaniList, DenyWarnings::No, guard)
+    pub(crate) fn cargo_kani_list(&self) -> Result<String, CargoRunFailure> {
+        self.cargo_run(CargoSubcommand::KaniList)
     }
 
-    pub(crate) fn cargo_kani_verify(&self, guard: &CargoGuard<'_>) -> Result<String, String> {
-        self.run(CargoSubcommand::Kani, DenyWarnings::No, guard)
+    pub(crate) fn cargo_kani_verify(&self) -> Result<String, CargoRunFailure> {
+        self.cargo_run(CargoSubcommand::Kani)
     }
 
-    pub(crate) fn cargo_build(&self, guard: &CargoGuard<'_>) -> Result<(), String> {
-        self.run(CargoSubcommand::Build, DenyWarnings::No, guard)
-            .map(|_| ())
-    }
-
-    /// Runs one subcommand against this fixture, so every call site shares one
-    /// statement of the manifest directory, target directory, and guard.
-    fn run(
-        &self,
-        subcommand: CargoSubcommand,
-        denial: DenyWarnings,
-        guard: &CargoGuard<'_>,
-    ) -> Result<String, String> {
-        let manifest_dir = self.inner.manifest_dir();
-        let target_dir = self.inner.target_dir();
-        match denial {
-            DenyWarnings::Yes => {
-                cargo_run_denying_warnings(manifest_dir, target_dir, subcommand, guard)
-                    .map(|()| String::new())
-            }
-            DenyWarnings::No => cargo_run_output(manifest_dir, target_dir, subcommand, guard),
-        }
+    fn cargo_run(&self, subcommand: CargoSubcommand) -> Result<String, CargoRunFailure> {
+        cargo_run_output_for(
+            self.inner.manifest_dir(),
+            self.inner.target_dir(),
+            subcommand,
+        )
     }
 }
 
-pub(crate) fn fixture_cargo_toml_for(root_manifest_dir: &str) -> String {
-    fixture_cargo_toml_for_consumer(root_manifest_dir, ConsumerCfgRegistration::Unregistered)
+/// Runs `subcommand` in the fixture crate, bounded and serialized.
+fn cargo_run_output_for(
+    manifest_dir: &Utf8Path,
+    target_dir: &Utf8Path,
+    subcommand: CargoSubcommand,
+) -> Result<String, CargoRunFailure> {
+    let () = cargo_run(manifest_dir, target_dir, subcommand)?;
+    Ok(String::new())
+}
+
+/// Builds the manifest a macro fixture uses for `checkout_root`.
+pub(crate) fn fixture_cargo_toml_for(checkout_root: &Utf8Path) -> String {
+    fixture_cargo_toml_for_consumer(checkout_root, ConsumerCfgRegistration::Unregistered)
 }
 
 /// Builds the fixture manifest for the requested `cfg(kani)` registration.
 pub(crate) fn fixture_cargo_toml_for_consumer(
-    root_manifest_dir: &str,
+    checkout_root: &Utf8Path,
     registration: ConsumerCfgRegistration,
 ) -> String {
-    let normalized_root_manifest_dir = normalize_path_separators(root_manifest_dir);
-    let escaped_root_manifest_dir = toml_basic_string_value(&normalized_root_manifest_dir);
-    let build_support_dir = format!("{normalized_root_manifest_dir}/crates/theoremc-build-support");
-    let escaped_build_support_dir = toml_basic_string_value(&build_support_dir);
     let lint_table = match registration {
         ConsumerCfgRegistration::Registered => concat!(
             "[lints.rust]\n",
@@ -134,16 +122,17 @@ pub(crate) fn fixture_cargo_toml_for_consumer(
             "name = \"theorem_file_macro_fixture\"\n",
             "version = \"0.1.0\"\n",
             "edition = \"2024\"\n\n",
+            "[workspace]\n\n",
             "[dependencies]\n",
-            "theoremc = {{ path = \"{root_manifest_dir}\", features = [\"test-support\"] }}\n\n",
+            "theoremc = {{ path = {root}, features = [\"test-support\"] }}\n\n",
             "[dev-dependencies]\n",
-            "theoremc = {{ path = \"{root_manifest_dir}\", features = [\"test-support\"] }}\n\n",
+            "theoremc = {{ path = {root}, features = [\"test-support\"] }}\n\n",
             "[build-dependencies]\n",
-            "theoremc-build-support = {{ path = \"{build_support_dir}\" }}\n\n",
+            "{build_support}\n\n",
             "{lint_table}",
         ),
-        root_manifest_dir = escaped_root_manifest_dir,
-        build_support_dir = escaped_build_support_dir,
+        root = toml_path(checkout_root),
+        build_support = build_support_dependency_for(checkout_root),
         lint_table = lint_table,
     )
 }
@@ -159,112 +148,77 @@ pub(crate) const FIXTURE_LIB_RS: &str = concat!(
 );
 
 pub(crate) fn run_valid_fixture_build(spec: &TheoremFixtureSpec<'_>) -> Result<(), String> {
-    run_fixture_build(FIXTURE_LIB_RS, spec)
+    run_fixture_build(FIXTURE_LIB_RS, spec).map_err(|error| error.to_string())
 }
 
-pub(crate) fn run_fixture_build(lib_rs: &str, spec: &TheoremFixtureSpec<'_>) -> Result<(), String> {
-    let guard = CargoGuard::acquire();
-    let fixture = FixtureCrate::new(lib_rs)?;
-    fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_build(&guard)
+pub(crate) fn run_fixture_build(
+    lib_rs: &str,
+    spec: &TheoremFixtureSpec<'_>,
+) -> Result<(), CargoRunFailure> {
+    let fixture = fixture_with(lib_rs, spec)?;
+    fixture.cargo_build()
 }
 
 /// Builds an independent consumer with warnings denied.
 ///
 /// `registration` decides whether the consumer declares `check-cfg` for
-/// `cfg(kani)`. The generated gate must compile under both configurations, so
-/// a strict-warning build is the proof rather than a plain build.
+/// `cfg(kani)`. The generated gate must compile under both configurations, so a
+/// strict-warning build is the proof rather than a plain build.
 pub(crate) fn run_fixture_build_denying_warnings(
     lib_rs: &str,
     registration: ConsumerCfgRegistration,
     spec: &TheoremFixtureSpec<'_>,
-) -> Result<(), String> {
-    let guard = CargoGuard::acquire();
-    let fixture = FixtureCrate::new_for_consumer(lib_rs, registration)?;
-    fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_build_denying_warnings(&guard)
+) -> Result<(), CargoRunFailure> {
+    let fixture =
+        FixtureCrate::new_for_consumer(lib_rs, registration).map_err(CargoRunFailure::NotRun)?;
+    fixture
+        .write(Utf8Path::new(spec.path), spec.content)
+        .map_err(CargoRunFailure::NotRun)?;
+    fixture.cargo_build_denying_warnings()
+}
+
+/// Creates a fixture crate with `lib_rs` and writes the theorem document.
+fn fixture_with(
+    lib_rs: &str,
+    spec: &TheoremFixtureSpec<'_>,
+) -> Result<FixtureCrate, CargoRunFailure> {
+    let fixture = FixtureCrate::new(lib_rs).map_err(CargoRunFailure::NotRun)?;
+    fixture
+        .write(Utf8Path::new(spec.path), spec.content)
+        .map_err(CargoRunFailure::NotRun)?;
+    Ok(fixture)
+}
+
+/// Returns the message of a build that finished with a non-zero status.
+///
+/// A timeout is not evidence of the diagnostic under test: the command was
+/// killed mid-flight, and its partial output can contain the expected text for
+/// an unrelated reason. A caller asserting a compile failure therefore accepts
+/// only [`CargoRunFailure::Failed`].
+///
+/// # Errors
+///
+/// Returns a message naming the actual failure for every other variant.
+pub(crate) fn completed_build_failure(failure: CargoRunFailure) -> Result<String, String> {
+    match failure {
+        CargoRunFailure::Failed(message) => Ok(message),
+        other => Err(format!("expected a completed failing build, got {other:?}")),
+    }
 }
 
 /// Builds the fixture crate and runs `cargo kani` over every generated harness.
 pub(crate) fn build_fixture_and_verify_kani_harnesses(
     spec: &TheoremFixtureSpec<'_>,
-) -> Result<String, String> {
-    let guard = CargoGuard::acquire();
-    let fixture = FixtureCrate::new(FIXTURE_LIB_RS)?;
-    fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_kani_verify(&guard)
+) -> Result<String, CargoRunFailure> {
+    fixture_with(FIXTURE_LIB_RS, spec)?.cargo_kani_verify()
 }
 
 pub(crate) fn build_fixture_and_list_kani_harnesses(
     spec: &TheoremFixtureSpec<'_>,
-) -> Result<String, String> {
-    let guard = CargoGuard::acquire();
-    let fixture = FixtureCrate::new(FIXTURE_LIB_RS)?;
-    fixture.write(Utf8Path::new(spec.path), spec.content)?;
-    fixture.cargo_kani_list(&guard)
+) -> Result<String, CargoRunFailure> {
+    fixture_with(FIXTURE_LIB_RS, spec)?.cargo_kani_list()
 }
 
-mod tests {
-    //! Tests for Cargo TOML fixture generation.
-
-    use rstest::rstest;
-
-    use super::{ConsumerCfgRegistration, fixture_cargo_toml_for, fixture_cargo_toml_for_consumer};
-
-    /// `fixture_cargo_toml` reads `ROOT_MANIFEST_DIR`, which is set at compile
-    /// time, so these cases pass a path directly to the builder.
-    #[rstest]
-    #[case::windows_backslashes(
-        r"C:\Users\user\projects\theoremc",
-        "\"C:/Users/user/projects/theoremc\"",
-        Some('\\')
-    )]
-    #[case::nested_quotes(
-        "/home/user/project's/\"theoremc\"",
-        "path = \"/home/user/project's/\\\"theoremc\\\"\"",
-        None
-    )]
-    fn fixture_cargo_toml_renders_paths_safely(
-        #[case] root: &str,
-        #[case] expected: &str,
-        #[case] forbidden: Option<char>,
-    ) {
-        let toml = fixture_cargo_toml_for(root);
-
-        assert!(
-            toml.contains(expected),
-            "expected {expected:?} in the fixture manifest; got:\n{toml}",
-        );
-        if let Some(character) = forbidden {
-            assert!(
-                !toml.contains(character),
-                "TOML must not contain {character:?} after normalization; got:\n{toml}",
-            );
-        }
-        assert!(
-            toml.contains("theoremc-build-support = { path = "),
-            "the build-support dependency should be present; got:\n{toml}",
-        );
-    }
-
-    /// Asserts whether the manifest carries a `cfg(kani)` registration.
-    fn declares_cfg_kani(registration: ConsumerCfgRegistration) -> bool {
-        fixture_cargo_toml_for_consumer("/repo", registration)
-            .contains("check-cfg = [\"cfg(kani)\"]")
-    }
-
-    #[rstest]
-    #[case::registered(ConsumerCfgRegistration::Registered, true)]
-    #[case::unregistered(ConsumerCfgRegistration::Unregistered, false)]
-    fn consumer_manifest_matches_its_cfg_kani_registration(
-        #[case] registration: ConsumerCfgRegistration,
-        #[case] expected: bool,
-    ) {
-        assert_eq!(
-            declares_cfg_kani(registration),
-            expected,
-            "consumer manifest should {}a cfg(kani) registration",
-            if expected { "carry " } else { "omit " },
-        );
-    }
-}
+#[cfg(test)]
+#[path = "fixture_crate_tests.rs"]
+mod tests;

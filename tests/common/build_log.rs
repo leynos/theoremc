@@ -3,6 +3,7 @@
 use theoremc_core::schema::StrNewtype;
 
 use super::ExpectedFragment;
+use super::command_reader::TRUNCATION_NOTE;
 
 /// Combined stdout and stderr emitted by a fixture `cargo build` run.
 pub struct BuildLog(pub(super) String);
@@ -37,6 +38,42 @@ impl BuildLog {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Returns an error when the retained log was truncated.
+    ///
+    /// A truncated log can omit a later `Compiling` line, so a reuse assertion
+    /// over it would pass without proving that nothing else was built.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reason the log cannot prove reuse when the reader cut it off.
+    pub fn require_complete(&self) -> Result<(), String> {
+        if self.0.contains(TRUNCATION_NOTE) {
+            Err(format!(
+                "the build log was truncated, so it cannot prove reuse:\n{}",
+                self.0
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Returns the packages Cargo reported as `Compiling` in a `-vv` log.
+    ///
+    /// A warm shared target prints no `Compiling` line for a unit it reuses, so
+    /// this is the query that proves reuse: a second fixture build should report
+    /// only its own package. The names are returned in log order, with
+    /// repetitions kept, because a repeated name means Cargo built more than one
+    /// unit of that package.
+    #[must_use]
+    pub fn compiled_packages(&self) -> Vec<String> {
+        self.0
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("Compiling "))
+            .filter_map(|rest| rest.split_whitespace().next())
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Asserts whether the log contains or omits `needle`.
@@ -82,3 +119,7 @@ pub fn toml_section(document: &str, section_name: &str) -> Option<String> {
 
     in_section.then(|| format!("{}\n", body_lines.join("\n")))
 }
+
+#[cfg(test)]
+#[path = "build_log_tests.rs"]
+mod tests;
