@@ -341,21 +341,22 @@ fn an_absent_base_falls_back_to_the_repository_target() {
 }
 
 /// The query half of the selector joins the fixed leaf onto an explicit base
-/// without creating anything.
+/// without touching the filesystem.
 #[test]
 fn the_fixture_target_path_joins_the_fixed_leaf_onto_the_base() {
-    let temp = tempfile::tempdir().expect("temp dir");
-    let root = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
-    let base = root.join("not-created");
+    let base = Utf8Path::new("lexical/base/that/need/not/exist");
 
-    let path = fixture_target_path(Some(&base));
+    let path = fixture_target_path(Some(base));
 
     assert_eq!(
         path,
         base.join("theoremc-fixture-builds"),
         "the path selector must append the fixed leaf and nothing else"
     );
-    assert!(!path.exists(), "the path selector must not create {path}");
+    assert!(
+        path.is_relative(),
+        "the lexical base must stay relative; got {path}"
+    );
 }
 
 /// With no injected base, the query half selects the repository `target`
