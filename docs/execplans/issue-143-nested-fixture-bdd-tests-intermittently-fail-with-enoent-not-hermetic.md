@@ -529,6 +529,32 @@ the file and code counts remain over the plan's thresholds for the same reason,
 and the documentation count stays inside its 250-line threshold. No escalation
 record exists for this second rebase either.
 
+## Third reconciliation: merge of #284 (2026-12-13)
+
+`main` advanced again, from `21314426` to `a9334791` (#199/#284, "Fetch once,
+then run the BDD tests' nested cargo calls --frozen"). #284 re-architected the
+fixture test support — a dedicated fixture Cargo home, `--frozen` builds,
+committed template locks (`lock_file.rs`), a `rustflags` module,
+`mockable::Env` injection, and a rewritten Cargo runner — over the same files
+this plan changes. #284 does not by itself resolve issue #143: it still uses
+the scan-only suffix uniqueness, not the atomic reservation this plan adds, so
+the two bodies of work are complementary but overlapping.
+
+The reconciliation keeps #284's foundation and re-lays this plan's behaviour on
+top: the atomic `create_dir` reservation sits on #284's `first_unused_suffix`
+as its in-use check; `hermetic_cargo_build` is re-added over #284's
+three-argument `hermetic_cargo` to pin `CARGO_BUILD_BUILD_DIR` for a plain
+build only; `fixture_build`/`fixture_crate` carry the `RunningBuild`, bounded
+log and `build_log_in` seams over #284's Cargo home and seeded lock; the runner
+keeps #284's `CargoInvocation`/`Env` design and re-applies the plain-build pin
+in `run_cargo`. The branch's separate `cargo_runner_kani` module is dropped
+because #284's runner now owns the Kani policy.
+
+The tolerances remain exceeded for the same reasons recorded above; this
+reconciliation adds no feature scope, only the conflict resolution and the
+`build_log_in` seam that #284's own offline-failure test requires. No
+escalation record exists for this reconciliation either.
+
 [^issue]: GitHub issue #143,
     <https://github.com/leynos/theoremc/issues/143>.
 [^pull]: GitHub pull request #289,
