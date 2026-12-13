@@ -182,28 +182,32 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
     );
 }
 
-/// Checks that a joined crate attribute cannot suppress a lint the strict
-/// build exists to detect.
-#[test]
-fn a_joined_lint_suppressing_crate_attribute_is_rejected() {
-    let error = reject_unfilterable_flags(&flags(&["-Zcrate-attr=allow(unexpected_cfgs)"]))
-        .expect_err("an injected allow attribute must fail the strict build");
-    assert!(
-        error.contains("crate attribute"),
-        "the error must name the crate attribute, got: {error}"
-    );
-}
-
-/// Checks that the separated spelling of `-Zcrate-attr` is rejected too.
+/// Checks that an injected lint-suppressing crate attribute is rejected in
+/// every spelling, including behind a comment.
 ///
-/// The value arrives as its own inherited entry, so the joined-only check
-/// would miss it.
-#[test]
-fn a_separated_lint_suppressing_crate_attribute_is_rejected() {
-    let error = reject_unfilterable_flags(&flags(&["-Zcrate-attr", "allow(unexpected_cfgs)"]))
-        .expect_err("a separated allow attribute must fail the strict build");
+/// A crate attribute is passed to rustc verbatim, so a comment does not change
+/// what it reads, and `-Zcrate-attr` takes its value joined, separated or split
+/// across a bare `-Z`. A check that only looked at the joined form, or only the
+/// first token, would let one of these through.
+#[rstest]
+#[case::joined(&["-Zcrate-attr=allow(unexpected_cfgs)"], "crate attribute")]
+#[case::separated(
+    &["-Zcrate-attr", "allow(unexpected_cfgs)"],
+    "allow(unexpected_cfgs)"
+)]
+#[case::split_after_z(&["-Z", "crate-attr=allow(unexpected_cfgs)"], "crate attribute")]
+#[case::commented(
+    &["-Zcrate-attr=// note\n#[allow(unexpected_cfgs)]"],
+    "crate attribute"
+)]
+fn a_lint_suppressing_crate_attribute_is_rejected(
+    #[case] inherited: &[&str],
+    #[case] expected: &str,
+) {
+    let error = reject_unfilterable_flags(&flags(inherited))
+        .expect_err("an injected suppression must fail the strict build");
     assert!(
-        error.contains("allow(unexpected_cfgs)"),
+        error.contains(expected),
         "the error must name the injected attribute, got: {error}"
     );
 }
@@ -242,23 +246,5 @@ fn the_inherited_flags_are_read_through_the_environment() {
         inherited_rustflags(&environment),
         Ok(flags(&["-Zthreads=8", "-D"])),
         "the encoded value must come from the injected environment"
-    );
-}
-
-/// Checks that a commented-out `allow` at the start of an attribute is still a
-/// suppression.
-///
-/// A crate attribute is passed through verbatim, so a leading comment does not
-/// change what rustc reads; the first word is a comment marker, not the level,
-/// which a first-token-only check would miss.
-#[test]
-fn a_commented_lint_attribute_is_rejected() {
-    let error = reject_unfilterable_flags(&flags(&[
-        "-Zcrate-attr=// comment\n#[allow(unexpected_cfgs)]",
-    ]))
-    .expect_err("a commented allow attribute must fail the strict build");
-    assert!(
-        error.contains("crate attribute"),
-        "the error must name the crate attribute, got: {error}"
     );
 }
