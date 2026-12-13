@@ -112,7 +112,7 @@ mod tests {
     use camino::Utf8PathBuf;
     use cap_std::{ambient_authority, fs_utf8::Dir};
 
-    use super::{classify_entry, package_directories, read_suite};
+    use super::{classify_entry, hash_directories, package_directories, read_suite};
 
     /// Opens a fresh scratch directory as a `build` directory.
     ///
@@ -226,20 +226,35 @@ mod tests {
         assert_eq!(read_suite(&build_dir, "none-0123abcd").expect("read"), None);
     }
 
-    /// A missing package directory reads as having no hashed children.
+    /// `hash_directories` on a missing package directory reads as absent.
     ///
-    /// The newer layout puts `build/<package>/<hash>/out`; when the package
-    /// directory is absent, its hashed children are absent too, not an error.
+    /// The newer layout puts `build/<package>/<hash>/out`. This calls the
+    /// function directly so it exercises its own `NotFound` branch, which the
+    /// `package_directories` path never reaches for an absent directory.
     #[test]
-    fn a_missing_package_directory_yields_no_hashed_children() {
+    fn hash_directories_tolerates_a_missing_package_directory() {
         let (_scratch, _root, build_dir) = scratch_build_dir();
 
-        let names = package_directories(&build_dir, "pkg").expect("list the package directories");
+        let names =
+            hash_directories(&build_dir, "pkg").expect("a missing package directory is absent");
 
         assert!(
             names.is_empty(),
-            "a missing package directory must yield no children, got {names:?}",
+            "a missing package directory must yield no hashed children, got {names:?}",
         );
+    }
+
+    /// `hash_directories` lists a present package directory's hashed children.
+    #[test]
+    fn hash_directories_lists_a_present_package_directory() {
+        let (_scratch, _root, build_dir) = scratch_build_dir();
+        build_dir
+            .create_dir_all("pkg/0123abcd")
+            .expect("create a hashed package directory");
+
+        let names = hash_directories(&build_dir, "pkg").expect("list the hashed children");
+
+        assert_eq!(names, ["pkg/0123abcd"], "the hashed child must be listed");
     }
 
     /// A listing entry that vanished mid-scan is skipped, not failed.

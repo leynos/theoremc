@@ -57,20 +57,49 @@ pub(super) fn terminate_process_group(pid: u32) -> Result<(), String> {
     let group = pid.to_string();
     let mut failure = None;
     for signal in ["-TERM", "-KILL"] {
-        let outcome = std::process::Command::new("pkill")
+        // `pkill` is bounded like the reap: a stalled `pkill` must not block
+        // cleanup any longer than the child itself may. It is killed if it
+        // outlives the grace period, and the timeout is reported.
+        let mut command = std::process::Command::new("pkill");
+        command
             .args([signal, "-g", &group])
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-        match outcome {
+            .stderr(std::process::Stdio::null());
+        match run_within(&mut command, Duration::from_secs(5)) {
             // `pkill` exits 1 when it matched nothing, which for a group
             // already gone is success, not failure.
             Ok(status) if status.success() || status.code() == Some(1) => {}
             Ok(status) => failure = Some(format!("pkill {signal} exited with {status}")),
-            Err(error) => failure = Some(format!("could not run pkill {signal}: {error}")),
+            Err(error) => failure = Some(format!("pkill {signal}: {error}")),
         }
     }
     failure.map_or(Ok(()), Err)
+}
+
+/// Runs `command`, killing it if it outlives `bound`.
+///
+/// A signalling helper that itself stalls would defeat the bound on cleanup, so
+/// this reaps the helper under the same kind of deadline as the build child.
+#[cfg(unix)]
+fn run_within(command: &mut std::process::Command, bound: Duration) -> Result<ExitStatus, String> {
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("could not start: {error}"))?;
+    let deadline = Instant::now() + bound;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(None) => {
+                drop(child.kill());
+                drop(child.wait());
+                return Err(format!("still running after {bound:?}, killed"));
+            }
+            Err(error) => return Err(format!("could not wait: {error}")),
+        }
+    }
 }
 
 /// Leaves descendants alone on non-Unix platforms.
@@ -79,6 +108,10 @@ pub(super) fn terminate_process_group(pid: u32) -> Result<(), String> {
 /// reaped directly and its descendants exit on their own. Keeping the no-op
 /// here lets the shared helpers compile on every platform.
 #[cfg(not(unix))]
-fn terminate_process_group(_pid: u32) -> Result<(), String> {
+pub(super) fn terminate_process_group(_pid: u32) -> Result<(), String> {
     Ok(())
 }
+
+#[cfg(all(test, unix))]
+#[path = "fixture_cleanup_tests.rs"]
+mod tests;
