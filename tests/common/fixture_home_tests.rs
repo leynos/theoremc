@@ -67,11 +67,11 @@ fn a_relative_fixture_home_is_resolved_to_an_absolute_path() -> Result<(), Strin
     if home.is_absolute() && home.file_name() == Some(expected_name.as_str()) {
         Ok(())
     } else {
-        Err(format!(
-            "{} must be absolute and keep the configured name so a build cannot \
-             resolve it from its own directory",
-            home.as_str(),
-        ))
+        let message = concat!(
+            " must be absolute and keep the configured name so a build cannot ",
+            "resolve it from its own directory",
+        );
+        Err(format!("{home}{message}"))
     }
 }
 
