@@ -92,12 +92,42 @@ fn run_within(command: &mut std::process::Command, bound: Duration) -> Result<Ex
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            Ok(None) => {
-                drop(child.kill());
-                drop(child.wait());
-                return Err(format!("still running after {bound:?}, killed"));
-            }
+            Ok(None) => return Err(stop_after_timeout(&mut child, bound)),
             Err(error) => return Err(format!("could not wait: {error}")),
+        }
+    }
+}
+
+/// Kills a helper that outlived its bound and reaps it without blocking.
+///
+/// The kill itself can fail and the child can ignore it, so the message states
+/// only what actually happened: whether the kill was delivered, and whether the
+/// helper was then reaped inside a further grace period. A child still running
+/// after that is reported as unreaped rather than as killed.
+#[cfg(unix)]
+fn stop_after_timeout(child: &mut std::process::Child, bound: Duration) -> String {
+    let mut notes = vec![format!("still running after {bound:?}")];
+    if let Err(error) = child.kill() {
+        notes.push(format!("could not signal it: {error}"));
+    }
+    let reap_deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                notes.push("killed and reaped".to_owned());
+                return notes.join("; ");
+            }
+            Ok(None) if Instant::now() < reap_deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(None) => {
+                notes.push("not reaped within the grace period".to_owned());
+                return notes.join("; ");
+            }
+            Err(error) => {
+                notes.push(format!("could not reap it: {error}"));
+                return notes.join("; ");
+            }
         }
     }
 }
