@@ -523,7 +523,7 @@ kept `main`'s `prepared_command` dispatch, so the strict-warning path pins the
 build directory for a plain build exactly as the ordinary path does.
 
 Measured against `21314426`, the candidate changes 28 non-ExecPlan files, adds
-1,410 net nonblank, non-comment Rust lines, and adds 91 documentation lines
+1,408 net nonblank, non-comment Rust lines, and adds 91 documentation lines
 outside the ExecPlan. The later count includes the review repairs that bounded
 every fixture build and routed spawn and log failures through one diagnostic:
 they extend the plan's diagnostic requirement rather than adding scope, and the
