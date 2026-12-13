@@ -210,7 +210,6 @@ pub(super) fn run_locked(
     let outcome = {
         // The lock is what covers this host; it is held for the whole call.
         let _held = lock;
-        let started = Instant::now();
         Ok(match run_within_deadline(command, deadline) {
             Ok(output) => FixtureOutcome::Completed(output),
             Err(CommandFailure::Timeout {

@@ -5,7 +5,10 @@
 //! runner watching, a fast command, a background descendant, and the
 //! status-file mapping the runner relies on.
 
+#[cfg(target_os = "linux")]
 use std::process::Command;
+
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
@@ -309,6 +312,7 @@ fn a_delayed_check_still_reports_an_overrun() -> Result<(), String> {
 /// A sample taken after the launch would miss the time the command spent
 /// running before the sample, so an overrun could be reported as completed.
 /// This asserts the ordering the script must keep.
+#[cfg(target_os = "linux")]
 #[test]
 fn the_supervisor_samples_the_clock_before_launching() {
     let script = super::SUPERVISOR_SCRIPT;
