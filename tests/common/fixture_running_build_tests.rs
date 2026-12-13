@@ -1,4 +1,4 @@
-//! Tests for recognising the shared build-directory lock notice.
+//! Tests for recognizing the shared build-directory lock notice.
 
 use super::contains_build_directory_lock;
 
