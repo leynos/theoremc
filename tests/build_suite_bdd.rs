@@ -8,16 +8,16 @@ use std::time::{Duration, Instant};
 use camino::Utf8Path;
 use rstest_bdd_macros::{given, scenario, then};
 use test_helpers::{
-    BARRIER_READY_FILE, BARRIER_RELEASE_FILE, FixtureCrate, RunningBuild, SUITE_FIXTURE_LIB_RS,
-    TRIVIAL_THEOREM, await_path, build_support_fixture_manifest, install_barrier,
-    precompile_barrier,
+    BARRIER_READY_FILE, BARRIER_RELEASE_FILE, FIXTURE_BUILD_BOUND, FixtureCrate, RunningBuild,
+    SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM, await_path, build_support_fixture_manifest,
+    install_barrier, precompile_barrier,
 };
 
 fn generated_suite_contents(fixture: &FixtureCrate) -> Result<String, String> {
     fixture.generated_suite_contents()
 }
 
-/// Builds `fixture` under a local deadline, reaping it if it overruns.
+/// Builds `fixture` under the shared local deadline, reaping it if it overruns.
 fn bounded_build(fixture: &FixtureCrate) -> Result<(), String> {
     fixture
         .spawn_cargo_build()?
@@ -205,15 +205,6 @@ fn require_barrier_ready(builder: &FixtureCrate) -> Result<(), String> {
     )
 }
 
-/// The two builds are given a finite local bound even outside nextest.
-const CONCURRENT_BUILD_BOUND: Duration = Duration::from_secs(3600);
-
-/// The bound applied to every other fixture build in this binary.
-///
-/// Nextest bounds each test, but a direct `cargo test` run does not, so every
-/// child here carries its own deadline and is reaped when it expires.
-const FIXTURE_BUILD_BOUND: Duration = Duration::from_secs(3600);
-
 /// Waits until `build` reports Cargo's shared build-directory lock wait.
 ///
 /// The message proves the second invocation reached the lock the first holds;
@@ -285,8 +276,8 @@ fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Resul
     drop(sibling);
     first.write(Utf8Path::new(BARRIER_RELEASE_FILE), "release")?;
 
-    first_build.wait_within(CONCURRENT_BUILD_BOUND)?;
-    second_build.wait_within(CONCURRENT_BUILD_BOUND)?;
+    first_build.wait_within(FIXTURE_BUILD_BOUND)?;
+    second_build.wait_within(FIXTURE_BUILD_BOUND)?;
     require_only_own_theorem(
         &generated_suite_contents(&first)?,
         "concurrent_first",
@@ -354,7 +345,7 @@ fn a_sibling_build_and_clean_up_do_not_disturb_another_fixtures_suite() -> Resul
     }
     drop(sibling);
     builder.write(Utf8Path::new(BARRIER_RELEASE_FILE), "release")?;
-    builder_build.wait_within(CONCURRENT_BUILD_BOUND)?;
+    builder_build.wait_within(FIXTURE_BUILD_BOUND)?;
     require_only_own_theorem(
         &generated_suite_contents(&builder)?,
         "sibling_kept",

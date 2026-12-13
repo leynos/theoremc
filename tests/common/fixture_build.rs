@@ -27,7 +27,7 @@ const BUILD_SUBDIRECTORY: &str = "debug/build";
 /// fixture build that never finishes must fail with the child reaped rather
 /// than hang the suite. An hour matches the bound the concurrency suite applies
 /// to its own builds and is well inside the nested-build allowance.
-pub(super) const FIXTURE_BUILD_BOUND: Duration = Duration::from_secs(3600);
+pub const FIXTURE_BUILD_BOUND: Duration = Duration::from_secs(3600);
 
 /// Identifies the fixture whose build or lookup is being described.
 #[derive(Clone)]
