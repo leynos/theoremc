@@ -243,9 +243,9 @@ fn a_fast_command_under_a_short_deadline_completes() -> Result<(), String> {
 /// Non-Linux hosts run the command directly under the runner's own deadline;
 /// the outcome must still be `TimedOut`, which is what the Kani probe and the
 /// negative-build assertions rely on.
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 #[test]
-fn an_overrun_is_a_timeout_on_non_linux_hosts() -> Result<(), String> {
+fn an_overrun_is_a_timeout_on_non_linux_unix_hosts() -> Result<(), String> {
     let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
     let directory = camino::Utf8Path::from_path(temp.path())
         .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?;
