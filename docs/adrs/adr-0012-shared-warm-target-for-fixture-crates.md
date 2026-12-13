@@ -132,8 +132,12 @@ Trade-offs and limits:
   failure names the crate, and the fix is the missing manifest in the fetch
   list.
 - The dedicated home duplicates the registry cache: the fixture graphs need
-  about 300 MB on a cold host. It lives under `target/`, so `cargo clean`
-  removes it and the next run fetches it again.
+  about 300 MB on a cold host. By default it lives under `target/`, so
+  `cargo clean` removes it and the next run fetches it again. That automatic
+  removal holds only while the home sits inside the target being cleaned: an
+  exported `THEOREMC_FIXTURE_CARGO_HOME`, or a `CARGO_TARGET_DIR` pointing
+  outside the checkout, leaves the home somewhere `cargo clean` does not reach,
+  and it must then be removed or refetched by hand.
 - The outer `cargo nextest run` and `cargo test --doc` still use the caller's
   `$CARGO_HOME`, so `make test` itself can still wait on the caller's package
   cache at start-up. Only the nested fixture builds are isolated. Coordinating

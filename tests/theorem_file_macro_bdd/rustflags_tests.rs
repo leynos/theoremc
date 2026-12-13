@@ -200,6 +200,8 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
     &["-Zcrate-attr=// note\n#[allow(unexpected_cfgs)]"],
     "crate attribute"
 )]
+#[case::underscore_joined(&["-Zcrate_attr=allow(unexpected_cfgs)"], "crate attribute")]
+#[case::underscore_split(&["-Z", "crate_attr=allow(unexpected_cfgs)"], "crate attribute")]
 #[case::behind_a_string_literal(
     &["-Zcrate-attr=cfg_attr(all(), doc = \"https://example.invalid\", allow(unexpected_cfgs))"],
     "crate attribute"
