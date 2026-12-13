@@ -129,7 +129,7 @@ fn a_build_that_cannot_start_names_the_command_and_the_missing_directory() {
 ///
 /// The redirection happens before Cargo starts, so a missing target directory
 /// fails here rather than in the child. Without the identity, the error names
-/// only a path the caller may not recognise.
+/// only a path the caller may not recognize.
 #[test]
 fn an_uncreatable_build_log_names_the_fixture() {
     let scratch = tempfile::tempdir().expect("create a scratch directory");
