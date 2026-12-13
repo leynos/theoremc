@@ -9,11 +9,16 @@ use std::collections::HashSet;
 use std::sync::{Arc, Barrier};
 
 use camino::Utf8Path;
+use rstest::{fixture, rstest};
 
 use super::super::fixture_isolation::{first_unused_suffix, suffix_is_taken, unique_suffix};
 use super::Reservations;
 
-/// Opens a scratch directory as the shared target a reservation lives in.
+/// A scratch target directory and its owner, shared by the reservation tests.
+///
+/// The `TempDir` is returned with the path so each test keeps it alive for its
+/// whole body; dropping it removes the scratch tree the markers live in.
+#[fixture]
 fn scratch_target() -> (tempfile::TempDir, camino::Utf8PathBuf) {
     let temp = tempfile::tempdir().expect("create a scratch target");
     let root = Utf8Path::from_path(temp.path())
@@ -60,9 +65,11 @@ fn race_allocators(target: &Utf8Path, count: usize, offered: &[String]) -> Vec<S
 }
 
 /// A suffix another allocator already claimed is skipped.
-#[test]
-fn a_pre_existing_reservation_marker_is_skipped() {
-    let (_temp, root) = scratch_target();
+#[rstest]
+fn a_pre_existing_reservation_marker_is_skipped(
+    scratch_target: (tempfile::TempDir, camino::Utf8PathBuf),
+) {
+    let (_temp, root) = scratch_target;
     let reservations = Reservations::open_or_create(&root).expect("open the reservation root");
     assert!(
         reservations.claim("already").expect("claim the first name"),
@@ -86,9 +93,11 @@ fn a_pre_existing_reservation_marker_is_skipped() {
 ///
 /// A non-atomic check would hand one name to several workers, because each can
 /// scan before any of them writes. The barrier makes that overlap likely.
-#[test]
-fn competing_allocators_never_receive_the_same_suffix() {
-    let (_temp, root) = scratch_target();
+#[rstest]
+fn competing_allocators_never_receive_the_same_suffix(
+    scratch_target: (tempfile::TempDir, camino::Utf8PathBuf),
+) {
+    let (_temp, root) = scratch_target;
     let contested: Vec<String> = (0..8).map(|index| format!("contested{index}")).collect();
 
     let reserved: HashSet<String> = race_allocators(&root, 6, &contested).into_iter().collect();
@@ -104,9 +113,11 @@ fn competing_allocators_never_receive_the_same_suffix() {
 ///
 /// The scan runs before the claim, so an earlier process's build output is
 /// skipped and no marker is left behind for it.
-#[test]
-fn a_stale_build_directory_is_skipped_before_a_marker_is_written() {
-    let (_temp, root) = scratch_target();
+#[rstest]
+fn a_stale_build_directory_is_skipped_before_a_marker_is_written(
+    scratch_target: (tempfile::TempDir, camino::Utf8PathBuf),
+) {
+    let (_temp, root) = scratch_target;
     let build = root.join("debug/build");
     cap_std::fs_utf8::Dir::create_ambient_dir_all(&build, cap_std::ambient_authority())
         .expect("create the build directory");
