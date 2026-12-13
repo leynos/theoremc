@@ -74,6 +74,7 @@ fn unaligned<'a>(
 /// Every registry package in every template exists at the same name, version
 /// and source in the workspace lock.
 #[test]
+/// Checks that every template resolves only packages the root lock resolves.
 fn every_template_resolves_only_packages_the_workspace_lock_resolves() -> Result<(), String> {
     let root = registry_packages(&lock_packages(LockText(ROOT_LOCK))?);
     let mut problems = Vec::new();
@@ -81,9 +82,9 @@ fn every_template_resolves_only_packages_the_workspace_lock_resolves() -> Result
         let packages = registry_packages(&lock_packages(LockText(template.lock))?);
         for (name, version, source) in unaligned(&packages, &root) {
             problems.push(format!(
-                "{} resolves {name} {version} from {source}, which the root lock does not; \
+                "{} resolves {} {} from {}, which the root lock does not; \
                  run `make fixture-locks`",
-                template.path
+                template.path, name, version, source
             ));
         }
     }
@@ -97,6 +98,7 @@ fn every_template_resolves_only_packages_the_workspace_lock_resolves() -> Result
 /// Each template records its own root package exactly once, without a source,
 /// so the rename a fixture applies has one unambiguous target.
 #[test]
+/// Checks that each template names its root package exactly once.
 fn each_template_names_its_root_package_once() -> Result<(), String> {
     let mut problems = Vec::new();
     for template in &TEMPLATES {
@@ -129,6 +131,7 @@ fn each_template_names_its_root_package_once() -> Result<(), String> {
 /// A template never names another template's root, so a fixture cannot be
 /// seeded with a lock belonging to a different dependency graph.
 #[test]
+/// Checks that no template resolves another template's root.
 fn no_template_resolves_another_templates_root() -> Result<(), String> {
     let mut problems = Vec::new();
     for template in &TEMPLATES {

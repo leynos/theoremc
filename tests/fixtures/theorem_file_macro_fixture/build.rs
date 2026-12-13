@@ -5,6 +5,9 @@
 //! lock beside this project is consumed by the tests; nothing builds the
 //! template itself.
 
+/// Emits the `cfg` and rerun directives Cargo needs, propagating any error the
+/// build-support crate reports so the build fails rather than continuing with a
+/// half-configured crate.
 fn main() -> Result<(), theoremc_build_support::BuildScriptError> {
     let build_output = theoremc_build_support::prepare_build_script()?;
 

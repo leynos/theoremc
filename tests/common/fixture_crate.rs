@@ -8,8 +8,8 @@ use filetime::FileTime;
 
 use super::fixture_inspection::{find_suite_in_build_root, path_is_present};
 use super::fixture_isolation::{
-    FixtureEnvironment, FixtureLock, first_unused_suffix, fixture_cargo_home, seeded_lock,
-    shared_target_dir, suffix_is_taken, unique_suffix, with_unique_package_name,
+    Env, FixtureLock, first_unused_suffix, fixture_cargo_home, seeded_lock, shared_target_dir,
+    suffix_is_taken, unique_suffix, with_unique_package_name,
 };
 use super::lock_file::PackageName;
 
@@ -94,7 +94,7 @@ impl FixtureCrate {
         cargo_toml: &str,
         lib_rs: &str,
         lock: FixtureLock,
-        environment: &impl FixtureEnvironment,
+        environment: &impl Env,
     ) -> Result<Self, String> {
         let target_dir = shared_target_dir()?;
         let cargo_home = fixture_cargo_home(environment)?;

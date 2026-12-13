@@ -2,7 +2,13 @@
 
 TARGET ?= cargo-theorem
 
-export PATH := $(HOME)/.cargo/bin:$(HOME)/.bun/bin:$(PATH)
+# `install-kani` puts the front end in the caller's cargo home, so the caller's
+# bin directory has to stay on `PATH`: a fixture build replaces `CARGO_HOME`
+# with the fixture home, and Cargo then looks for an external subcommand in the
+# fixture home's `bin` and on `PATH` only. A host whose `CARGO_HOME` is not the
+# default would otherwise install Kani where neither `make kani` nor the Kani
+# probe can find it.
+export PATH := $(if $(CARGO_HOME),$(CARGO_HOME)/bin:,$(HOME)/.cargo/bin:)$(HOME)/.bun/bin:$(PATH)
 
 CARGO ?= cargo
 WHITAKER ?= whitaker

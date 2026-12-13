@@ -261,16 +261,16 @@ pub(super) fn shared_target_dir() -> Result<Utf8PathBuf, String> {
 /// relative home would send every fixture to a different, empty cache.
 ///
 /// `environment` supplies `THEOREMC_FIXTURE_CARGO_HOME`; a test binary passes
-/// [`ProcessEnvironment`] and a test passes its own map.
+/// [`PROCESS_ENVIRONMENT`] and a test passes its own [`Env`].
 ///
 /// # Errors
 ///
 /// Returns an error when the directory cannot be created or its absolute path
 /// cannot be resolved.
-pub fn fixture_cargo_home(environment: &impl FixtureEnvironment) -> Result<Utf8PathBuf, String> {
+pub fn fixture_cargo_home(environment: &impl Env) -> Result<Utf8PathBuf, String> {
     prepared_cargo_home(
         environment
-            .value(FIXTURE_CARGO_HOME_VARIABLE)
+            .string(FIXTURE_CARGO_HOME_VARIABLE)
             .map(Utf8PathBuf::from),
     )
 }
@@ -278,38 +278,22 @@ pub fn fixture_cargo_home(environment: &impl FixtureEnvironment) -> Result<Utf8P
 /// Reads the configuration values fixture builds are chosen by.
 ///
 /// This is the injected seam the working agreements require for behaviour that
-/// depends on the environment. One method is the whole surface, so a narrow
-/// trait is proportionate where `mockable::Env` — which this workspace does not
-/// depend on — would not be. A test supplies a map; a test binary supplies
-/// [`ProcessEnvironment`] once, at its entry.
-pub trait FixtureEnvironment {
-    /// Returns `name`'s value, or `None` when it is unset or not UTF-8.
-    fn value(&self, name: &str) -> Option<String>;
-}
+/// depends on the environment, and it is [`mockable::Env`] rather than a
+/// bespoke trait, so a test supplies [`mockable::MockEnv`] and production
+/// supplies [`mockable::DefaultEnv`]. The one value a fixture reads is a
+/// string, so [`mockable::Env::string`] is the whole surface used here.
+pub use mockable::{DefaultEnv, Env};
+
+/// The test implementation of [`Env`], re-exported so a test crate needs no
+/// direct `mockable` dependency of its own.
+pub use mockable::MockEnv;
 
 /// The process environment, read at a test binary's composition root.
 ///
 /// This is the only place a fixture helper touches the ambient environment:
 /// everything below it takes the value as an argument, so a test can supply its
 /// own environment without mutating process state.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ProcessEnvironment;
-
-/// The process environment, for a test binary to pass to fixture helpers.
-///
-/// Naming it keeps the composition root visible at each call site: a binary
-/// passes `&PROCESS_ENVIRONMENT`, and a test passes its own.
-pub const PROCESS_ENVIRONMENT: ProcessEnvironment = ProcessEnvironment;
-
-impl FixtureEnvironment for ProcessEnvironment {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "this is the fixture harness composition root: the test binary supplies the ambient environment here and every helper below takes the resolved value"
-    )]
-    fn value(&self, name: &str) -> Option<String> {
-        std::env::var(name).ok()
-    }
-}
+pub const PROCESS_ENVIRONMENT: DefaultEnv = DefaultEnv;
 
 /// Creates the Cargo home `configured` names and returns its absolute path.
 ///

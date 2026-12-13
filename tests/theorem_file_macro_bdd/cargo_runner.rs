@@ -85,9 +85,13 @@ pub(crate) static FIXTURE_CARGO_LOCK: Mutex<()> = Mutex::new(());
 /// is supplied by the caller rather than read here, so a test can drive an
 /// invocation against its own environment.
 pub(crate) struct CargoInvocation<'a> {
+    /// The fixture's own directory, where Cargo finds its manifest.
     pub(crate) manifest_dir: &'a Utf8Path,
+    /// The warm target directory every fixture shares.
     pub(crate) target_dir: &'a Utf8Path,
+    /// The resolved fixture Cargo home, whose package cache the run takes.
     pub(crate) cargo_home: &'a Utf8Path,
+    /// The Cargo subcommand and its fixed arguments.
     pub(crate) subcommand: CargoSubcommand,
 }
 

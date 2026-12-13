@@ -1,5 +1,7 @@
 //! Regression tests for the lock-file reader.
 
+use rstest::rstest;
+
 use super::LockText;
 use super::lock_packages;
 
@@ -23,6 +25,7 @@ const SAMPLE: &str = concat!(
 );
 
 #[test]
+/// Checks that each entry is read with its source.
 fn reads_each_entry_with_its_source() {
     let packages = lock_packages(LockText(SAMPLE)).expect("the sample lock is readable");
 
@@ -45,6 +48,7 @@ fn reads_each_entry_with_its_source() {
 }
 
 #[test]
+/// Checks that a header alone declares no package.
 fn reads_an_empty_lock_as_no_entries() {
     let packages = lock_packages(LockText("version = 4\n")).expect("an empty lock is readable");
 
@@ -52,6 +56,7 @@ fn reads_an_empty_lock_as_no_entries() {
 }
 
 #[test]
+/// Checks that a dependency string cannot overwrite the entry's own fields.
 fn a_dependency_string_does_not_overwrite_a_field() {
     let lock = concat!(
         "[[package]]\n",
@@ -71,24 +76,22 @@ fn a_dependency_string_does_not_overwrite_a_field() {
     );
 }
 
-#[test]
-fn an_entry_without_a_version_is_an_error() {
-    let result = lock_packages(LockText("[[package]]\nname = \"fixture_template\"\n"));
+/// Checks that an entry missing a required field is an error naming it.
+///
+/// The two cases differ only in which field is absent and which message the
+/// reader produces, so one table covers both and keeps the exact text checked.
+#[rstest]
+#[case::without_version(
+    "[[package]]\nname = \"fixture_template\"\n",
+    "lock entry fixture_template has no version"
+)]
+#[case::without_name("[[package]]\nversion = \"0.1.0\"\n", "lock entry has no name")]
+fn an_entry_missing_a_field_is_an_error(#[case] lock: &str, #[case] message: &str) {
+    let result = lock_packages(LockText(lock));
 
     assert_eq!(
         result,
-        Err("lock entry fixture_template has no version".to_owned()),
+        Err(message.to_owned()),
         "a malformed entry must not read as a complete one",
-    );
-}
-
-#[test]
-fn an_entry_without_a_name_is_an_error() {
-    let result = lock_packages(LockText("[[package]]\nversion = \"0.1.0\"\n"));
-
-    assert_eq!(
-        result,
-        Err("lock entry has no name".to_owned()),
-        "an unnamed entry must not read as a complete one",
     );
 }

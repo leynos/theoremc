@@ -12,7 +12,7 @@
 //! reads the suite back may pass a minimal library instead.
 
 use super::fixture_crate::FixtureCrate;
-use super::fixture_isolation::{FixtureEnvironment, FixtureLock};
+use super::fixture_isolation::{Env, FixtureLock};
 
 /// Fixture library source that compiles the generated theorem suite.
 ///
@@ -77,7 +77,7 @@ pub fn build_support_fixture_manifest(package_name: &str) -> String {
 pub fn build_support_fixture(
     package_name: &str,
     lib_rs: &str,
-    environment: &impl FixtureEnvironment,
+    environment: &impl Env,
 ) -> Result<FixtureCrate, String> {
     FixtureCrate::new(
         &build_support_fixture_manifest(package_name),

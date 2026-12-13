@@ -778,7 +778,14 @@ suite.
   home stall behind any other `cargo` on the machine, which is what issue #199
   recorded. One home for all fixtures keeps that lock private without giving
   each fixture a cold cache. It sits inside `target/`, so `make clean` removes
-  it and the next run fetches it again.
+  it and the next run fetches it again. The value is read through the injected
+  `mockable::Env` seam: the test binaries pass `DefaultEnv`, the home tests pass
+  `MockEnv`, and `FixtureCrate` and the Kani step resolve the path once and
+  hand it to each Cargo run, so nothing below the boundary reads the process
+  environment. Because a fixture run replaces `CARGO_HOME`, Cargo finds an
+  external subcommand only in that home's `bin` and on `PATH`; the Makefile
+  keeps `$(CARGO_HOME)/bin` on `PATH` so the Kani `install-kani` placed is the
+  one `make kani` finds.
 - Fixture builds run `--frozen`, so their dependency graph must be complete
   before the tests start. `make fetch` is a prerequisite of `make test` and runs
   `cargo fetch --locked` for the workspace and, with

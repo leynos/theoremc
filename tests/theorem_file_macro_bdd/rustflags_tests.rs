@@ -176,3 +176,42 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
         "flags without --force-warn must be accepted"
     );
 }
+
+/// Checks that a joined crate attribute cannot suppress a lint the strict
+/// build exists to detect.
+#[test]
+fn a_joined_lint_suppressing_crate_attribute_is_rejected() {
+    let error = reject_unfilterable_flags(&flags(&["-Zcrate-attr=allow(unexpected_cfgs)"]))
+        .expect_err("an injected allow attribute must fail the strict build");
+    assert!(
+        error.contains("crate attribute"),
+        "the error must name the crate attribute, got: {error}"
+    );
+}
+
+/// Checks that the separated spelling of `-Zcrate-attr` is rejected too.
+///
+/// The value arrives as its own inherited entry, so the joined-only check
+/// would miss it.
+#[test]
+fn a_separated_lint_suppressing_crate_attribute_is_rejected() {
+    let error = reject_unfilterable_flags(&flags(&["-Zcrate-attr", "allow(unexpected_cfgs)"]))
+        .expect_err("a separated allow attribute must fail the strict build");
+    assert!(
+        error.contains("allow(unexpected_cfgs)"),
+        "the error must name the injected attribute, got: {error}"
+    );
+}
+
+/// Checks that a crate attribute which sets no lint level is allowed.
+///
+/// Rejecting every crate attribute would break an inherited `feature(...)`,
+/// which cannot hide a warning.
+#[test]
+fn a_crate_attribute_without_a_lint_level_is_accepted() {
+    assert_eq!(
+        reject_unfilterable_flags(&flags(&["-Zcrate-attr=feature(nightly)"])),
+        Ok(()),
+        "a crate attribute that sets no lint level must be accepted"
+    );
+}

@@ -65,10 +65,14 @@ fn without_lint_overrides(inherited: &[String]) -> Vec<String> {
 ///
 /// `--force-warn` cannot be overridden, including by the appended
 /// `-D warnings`, and an `@file` response is expanded after this filter runs,
-/// so either could let a warning pass the strict consumer build. Both are
-/// rejected before the child Cargo process starts.
+/// so either could let a warning pass the strict consumer build. A crate
+/// attribute can suppress a lint at the crate root, where no command-line
+/// denial reaches it: `-Zcrate-attr=allow(unexpected_cfgs)` injects exactly
+/// such a suppression. All three are rejected before the child Cargo process
+/// starts.
 pub(crate) fn reject_unfilterable_flags(inherited: &[String]) -> Result<(), String> {
-    for flag in inherited {
+    let mut index = 0;
+    while let Some(flag) = inherited.get(index) {
         if flag == "--force-warn" || flag.starts_with("--force-warn=") {
             return Err(format!(
                 "an inherited `--force-warn` would defeat the strict consumer build: {flag}"
@@ -79,8 +83,43 @@ pub(crate) fn reject_unfilterable_flags(inherited: &[String]) -> Result<(), Stri
                 "an inherited response file could bypass the strict consumer build: {flag}"
             ));
         }
+        if let Some(attribute) = injecting_crate_attribute(inherited, index)
+            && attribute_mentions_a_lint_level(attribute)
+        {
+            return Err(format!(
+                "an inherited crate attribute could suppress a lint the strict consumer build must detect: {attribute}"
+            ));
+        }
+        index += 1;
     }
     Ok(())
+}
+
+/// Returns the crate attribute `inherited[index]` injects, if any.
+///
+/// `-Zcrate-attr` takes its value joined (`-Zcrate-attr=...`) or as the next
+/// argument. Both spellings are read here so a separated value cannot slip
+/// past the joined-only check.
+fn injecting_crate_attribute(inherited: &[String], index: usize) -> Option<&str> {
+    let flag = inherited.get(index)?;
+    if let Some(joined) = flag.strip_prefix("-Zcrate-attr=") {
+        return Some(joined);
+    }
+    if flag == "-Zcrate-attr" {
+        return inherited.get(index + 1).map(String::as_str);
+    }
+    None
+}
+
+/// Reports whether `attribute` sets a lint level.
+///
+/// An attribute such as `allow(unexpected_cfgs)` names its level first, so
+/// looking for the four level words is enough; a boolean-only attribute such
+/// as `feature(foo)` is not a suppression and passes.
+fn attribute_mentions_a_lint_level(attribute: &str) -> bool {
+    attribute
+        .split(['=', '(', ',', ')'])
+        .any(|word| matches!(word.trim(), "allow" | "warn" | "expect" | "deny" | "forbid"))
 }
 
 /// Resolves the inherited flags from the two environment reads.

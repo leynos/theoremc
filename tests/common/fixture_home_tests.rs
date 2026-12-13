@@ -7,11 +7,13 @@
 
 use camino::{Utf8Path, Utf8PathBuf};
 
+use mockable::MockEnv;
+
 use super::{
-    FIXTURE_CARGO_HOME_VARIABLE, FixtureEnvironment, fixture_cargo_home, prepared_cargo_home,
-    resolved_cargo_home,
+    FIXTURE_CARGO_HOME_VARIABLE, fixture_cargo_home, prepared_cargo_home, resolved_cargo_home,
 };
 
+/// Checks that an unconfigured home sits beside the shared target.
 #[test]
 fn the_fixture_home_falls_back_beside_the_shared_target() {
     let home = resolved_cargo_home(None);
@@ -23,6 +25,7 @@ fn the_fixture_home_falls_back_beside_the_shared_target() {
     );
 }
 
+/// Checks that a configured home wins over the fallback.
 #[test]
 fn an_exported_fixture_home_wins() {
     let home = resolved_cargo_home(Some(Utf8PathBuf::from("/elsewhere/fixture-home")));
@@ -41,6 +44,7 @@ fn an_exported_fixture_home_wins() {
 /// relative home would therefore send each fixture to a different, empty
 /// cache, and every frozen build would fail. The value is injected rather than
 /// exported, so the test mutates no process state.
+/// Checks that a relative home comes back absolute and keeps its name.
 #[test]
 fn a_relative_fixture_home_is_resolved_to_an_absolute_path() -> Result<(), String> {
     // A unique directory in the working directory, so a relative name can be
@@ -64,13 +68,13 @@ fn a_relative_fixture_home_is_resolved_to_an_absolute_path() -> Result<(), Strin
         Ok(())
     } else {
         Err(format!(
-            "{home} must be absolute and keep the configured name \
-             so a build cannot resolve it from its own directory"
+            "{home} must be absolute and keep the configured name so a build cannot \
+             resolve it from its own directory"
         ))
     }
 }
 
-/// An absolute configured home is kept as it is.
+/// Checks that an absolute configured home survives unchanged.
 #[test]
 fn an_absolute_fixture_home_is_unchanged() -> Result<(), String> {
     let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
@@ -94,34 +98,28 @@ fn an_absolute_fixture_home_is_unchanged() -> Result<(), String> {
 }
 
 /// An environment holding one fixed variable value.
-struct MapEnvironment {
-    name: String,
-    value: String,
-}
-
-impl MapEnvironment {
-    /// Configures `name` with `value`, and nothing else.
-    fn new(name: &str, value: &str) -> Self {
-        Self {
-            name: name.to_owned(),
-            value: value.to_owned(),
-        }
-    }
-}
-
-impl FixtureEnvironment for MapEnvironment {
-    fn value(&self, name: &str) -> Option<String> {
-        (name == self.name).then(|| self.value.clone())
-    }
+///
+/// [`MockEnv`] is the seam's test implementation, so a case supplies exactly
+/// the value it wants read and nothing else.
+fn environment_with(name: &str, value: &str) -> MockEnv {
+    let expected_key = name.to_owned();
+    let returned_value = value.to_owned();
+    let mut environment = MockEnv::new();
+    environment
+        .expect_string()
+        .withf(move |key| key == expected_key)
+        .returning(move |_| Some(returned_value.clone()));
+    environment
 }
 
 /// An environment with nothing configured.
-struct EmptyEnvironment;
-
-impl FixtureEnvironment for EmptyEnvironment {
-    fn value(&self, _name: &str) -> Option<String> {
-        None
-    }
+///
+/// `MockEnv` panics on an unrecorded call, so the expectation is declared and
+/// answers `None`, which is how an unset variable reads.
+fn empty_environment() -> MockEnv {
+    let mut environment = MockEnv::new();
+    environment.expect_string().returning(|_| None);
+    environment
 }
 
 /// The configured value is honoured through the public seam.
@@ -137,7 +135,7 @@ fn a_configured_home_reaches_the_public_seam() -> Result<(), String> {
         .canonicalize_utf8()
         .map_err(|error| error.to_string())?;
     let configured = root.join("injected-home");
-    let environment = MapEnvironment::new(FIXTURE_CARGO_HOME_VARIABLE, configured.as_str());
+    let environment = environment_with(FIXTURE_CARGO_HOME_VARIABLE, configured.as_str());
 
     let home = fixture_cargo_home(&environment)?;
 
@@ -153,7 +151,7 @@ fn a_configured_home_reaches_the_public_seam() -> Result<(), String> {
 /// An unset value falls back beside the shared target through the seam.
 #[test]
 fn an_unset_home_reaches_the_public_fallback() -> Result<(), String> {
-    let home = fixture_cargo_home(&EmptyEnvironment)?;
+    let home = fixture_cargo_home(&empty_environment())?;
 
     if home
         .as_str()

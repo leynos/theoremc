@@ -84,12 +84,17 @@ crates.io index again. Issue #199 records the stall.
   `THEOREMC_FIXTURE_CARGO_HOME` when it is set, and otherwise from
   `<repository>/target/theoremc-fixture-cargo-home`, canonicalized so a
   relative configuration cannot be resolved against a fixture's own working
-  directory. `make fetch` populates that home and `make test` and `make kani`
-  each export its path, so the fetch and the builds agree on one directory. The
-  home has its own `.package-cache`, so a fixture build never contends for the
-  caller's lock, and the caller's target stays warm. This is the only way to
-  satisfy the contention criterion: no Cargo flag avoids the lock, so the lock
-  has to be a different file.
+  directory. The value is read through an injected `mockable::Env`: the test
+  binary supplies `DefaultEnv` at its composition root and each home test
+  supplies a `MockEnv`, so no test mutates process state. The resolver returns
+  the home once, and every fixture Cargo run and the Kani probe take that
+  resolved path, so an invocation cannot resolve a different home from the one
+  the build used. `make fetch` populates that home and `make test` and
+  `make kani` each export its path, so the fetch and the builds agree on one
+  directory. The home has its own `.package-cache`, so a fixture build never
+  contends for the caller's lock, and the caller's target stays warm. This is
+  the only way to satisfy the contention criterion: no Cargo flag avoids the
+  lock, so the lock has to be a different file.
 - **`--frozen` on every fixture build.** A build or a `cargo build -vv` in the
   fixture suites passes `--frozen`, which implies `--locked` and `--offline`.
   `cargo kani` is deliberately left without it, because the Kani driver manages
@@ -103,6 +108,12 @@ crates.io index again. Issue #199 records the stall.
   both locks offline, and `tests/fixture_lock_contract.rs` holds every
   template's registry packages to the root lock by name, version and source
   (concordat NC-001).
+- **The caller's cargo bin stays on `PATH`.** `install-kani` puts the front
+  end in `$CARGO_HOME/bin`, while a fixture run replaces `CARGO_HOME` with the
+  fixture home and lets Cargo find an external subcommand in that home's `bin`
+  and on `PATH` only. The Makefile therefore prepends `$(CARGO_HOME)/bin` when
+  `CARGO_HOME` is set, so the Kani the installer placed is the Kani the probe
+  and the run find.
 - **`make fetch` before anything that builds a frozen fixture.** Both
   `make test` and `make kani` depend on it. The proofs workflow runs
   `make kani` and never ran a fetch of its own, so without the dependency its

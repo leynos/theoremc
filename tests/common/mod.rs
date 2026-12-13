@@ -21,8 +21,7 @@ pub use fixture_crate::{
     BUILD_DISCOVERY_SOURCE, BUILD_SCRIPT_SOURCE, BUILD_SUITE_SOURCE, FixtureCrate, TRIVIAL_THEOREM,
 };
 pub use fixture_isolation::{
-    FixtureEnvironment, FixtureLock, PROCESS_ENVIRONMENT, ProcessEnvironment, fixture_cargo_home,
-    seeded_lock,
+    Env, FixtureLock, MockEnv, PROCESS_ENVIRONMENT, fixture_cargo_home, seeded_lock,
 };
 pub use hermetic_cargo::hermetic_cargo;
 pub use lock_file::{LockPackage, LockText, PackageName, lock_packages};
