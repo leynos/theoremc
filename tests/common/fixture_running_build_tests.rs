@@ -23,13 +23,11 @@ fn a_package_cache_notice_does_not_count() {
     );
 }
 
-/// The match is anchored on the full notice, not a prefix of the build path.
+/// A lock notice for another target must not be read as this lock.
 #[test]
-fn an_unrelated_line_does_not_count() {
+fn another_lock_notice_does_not_count() {
     assert!(
-        !contains_build_directory_lock(
-            "    Blocking waiting for file lock on build directoryless state"
-        ),
+        !contains_build_directory_lock("    Blocking waiting for file lock on build outputs"),
         "only the exact build-directory notice is accepted",
     );
 }
