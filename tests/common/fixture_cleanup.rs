@@ -110,6 +110,18 @@ fn stop_after_timeout(child: &mut std::process::Child, bound: Duration) -> Strin
     stop_after_timeout_within(child, bound, Duration::from_secs(5))
 }
 
+/// What a reap attempt observed, once the kill has been sent.
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+pub(super) enum Reap {
+    /// The child exited within the grace period.
+    Exited,
+    /// The child was still running when the grace period ended.
+    StillRunning,
+    /// Reading the child's status failed.
+    Failed,
+}
+
 /// As [`stop_after_timeout`], with an injectable reap grace for testing.
 #[cfg(unix)]
 fn stop_after_timeout_within(
@@ -117,35 +129,45 @@ fn stop_after_timeout_within(
     bound: Duration,
     grace: Duration,
 ) -> String {
-    let mut notes = vec![format!("still running after {bound:?}")];
     let signalled = child.kill().is_ok();
+    let reap = reap_after_signal(child, grace);
+    describe_stop(bound, signalled, reap)
+}
+
+/// Waits up to `grace` for the child to exit, then reports what it observed.
+#[cfg(unix)]
+fn reap_after_signal(child: &mut std::process::Child, grace: Duration) -> Reap {
+    let deadline = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return Reap::Exited,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(None) => return Reap::StillRunning,
+            Err(_) => return Reap::Failed,
+        }
+    }
+}
+
+/// Renders the stop report from the signal and reap outcomes.
+///
+/// This is pure, so every combination of a delivered or failed signal and an
+/// exited, running or unreadable child is tested directly, without depending on
+/// whether a real process happens to survive `SIGKILL`.
+pub(super) fn describe_stop(bound: Duration, signalled: bool, reap: Reap) -> String {
+    let mut notes = vec![format!("still running after {bound:?}")];
     if !signalled {
         notes.push("the signal was not delivered".to_owned());
     }
-    let reap_deadline = Instant::now() + grace;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) if signalled => {
-                notes.push("killed and reaped".to_owned());
-                return notes.join("; ");
-            }
-            Ok(Some(_)) => {
-                notes.push("reaped without a delivered signal".to_owned());
-                return notes.join("; ");
-            }
-            Ok(None) if Instant::now() < reap_deadline => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Ok(None) => {
-                notes.push("not reaped within the grace period".to_owned());
-                return notes.join("; ");
-            }
-            Err(error) => {
-                notes.push(format!("could not reap it: {error}"));
-                return notes.join("; ");
-            }
-        }
-    }
+    let reap_note = match (reap, signalled) {
+        (Reap::Exited, true) => "killed and reaped",
+        (Reap::Exited, false) => "reaped without a delivered signal",
+        (Reap::StillRunning, _) => "not reaped within the grace period",
+        (Reap::Failed, _) => "could not read the child's status while reaping",
+    };
+    notes.push(reap_note.to_owned());
+    notes.join("; ")
 }
 
 /// Leaves descendants alone on non-Unix platforms.

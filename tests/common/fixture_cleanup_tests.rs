@@ -7,7 +7,7 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::{run_within, stop_after_timeout, stop_after_timeout_within};
+use super::{Reap, describe_stop, run_within, stop_after_timeout};
 
 /// A command that finishes well inside the bound reports its status.
 #[test]
@@ -90,31 +90,53 @@ fn a_helper_stopped_after_the_bound_reports_killed_and_reaped() {
     );
 }
 
-/// A helper that ignores the signal and is not reaped is reported as such.
+/// Every signal-and-reap combination is reported for what it is.
 ///
-/// The helper ignores `SIGTERM`, and a zero reap grace means the child will not
-/// be observed to exit inside it. The message must say the child was not reaped
-/// within the grace period and must not claim "killed and reaped", so it never
-/// asserts a cleanup it did not establish.
+/// The reporting is pure (`describe_stop`), so this covers a delivered or
+/// failed signal against an exited, still-running or unreadable child without
+/// depending on whether a real process happens to survive `SIGKILL`.
 #[test]
-fn an_unreaped_helper_is_reported_as_not_reaped() {
-    let mut child = Command::new("sh")
-        .args(["-c", "trap '' TERM; exec sleep 30"])
-        .spawn()
-        .expect("start a helper that ignores SIGTERM");
+fn stop_reports_the_signal_and_reap_outcomes() {
+    let cases = [
+        (true, Reap::Exited, "killed and reaped", false),
+        (
+            false,
+            Reap::Exited,
+            "reaped without a delivered signal",
+            true,
+        ),
+        (
+            true,
+            Reap::StillRunning,
+            "not reaped within the grace period",
+            false,
+        ),
+        (
+            true,
+            Reap::Failed,
+            "could not read the child's status",
+            false,
+        ),
+    ];
 
-    let report = stop_after_timeout_within(&mut child, Duration::from_millis(10), Duration::ZERO);
-
-    // The helper ignores SIGTERM, so the kill signal does not stop it.
-    drop(child.kill());
-    drop(child.wait());
-
-    assert!(
-        report.contains("not reaped within the grace period"),
-        "the report must say the helper was not reaped in time: {report}",
-    );
-    assert!(
-        !report.contains("killed and reaped"),
-        "the report must not claim a reap it did not observe: {report}",
-    );
+    for (signalled, reap, expected, signal_failure) in cases {
+        let report = describe_stop(Duration::from_millis(10), signalled, reap);
+        assert!(
+            report.contains("still running after"),
+            "the report must say the helper outlived its bound: {report}",
+        );
+        assert!(
+            report.contains(expected),
+            "the report must contain {expected:?}: {report}",
+        );
+        assert_eq!(
+            report.contains("the signal was not delivered"),
+            signal_failure,
+            "the signal-failure note must appear only when the signal failed: {report}",
+        );
+        assert!(
+            signalled || !report.contains("killed and reaped"),
+            "the report must never claim a kill after a failed signal: {report}",
+        );
+    }
 }
