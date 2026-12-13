@@ -522,12 +522,13 @@ added the prepared-command build-directory suite. Both are kept. The merge also
 kept `main`'s `prepared_command` dispatch, so the strict-warning path pins the
 build directory for a plain build exactly as the ordinary path does.
 
-Measured against `21314426`, the candidate changes 26 non-ExecPlan files, adds
-1,358 net nonblank, non-comment Rust lines, and adds 91 documentation lines
+Measured against `21314426`, the candidate changes 28 non-ExecPlan files, adds
+1,410 net nonblank, non-comment Rust lines, and adds 91 documentation lines
 outside the ExecPlan. The later count includes the review repairs that bounded
 every fixture build and routed spawn and log failures through one diagnostic:
-they extend the plan's diagnostic requirement rather than adding scope. The
-tolerance breach reported above therefore stands unchanged in kind: the file
-and code counts remain over the plan's thresholds for the same reason, and the
-documentation count stays inside its 250-line threshold. No escalation record
-exists for this second rebase either.
+they extend the plan's diagnostic requirement rather than adding scope, and the
+runner split that kept every file inside the 400-line limit counts the same
+way. The tolerance breach reported above therefore stands unchanged in kind:
+the file and code counts remain over the plan's thresholds for the same reason,
+and the documentation count stays inside its 250-line threshold. No escalation
+record exists for this second rebase either.
