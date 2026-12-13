@@ -420,6 +420,23 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       repository's gates and CI run on Linux, where the full guarantee holds.
       The ADR and guide state the platform boundary rather than claiming a
       portable clock.
+- [x] (2026-12-13T08:30Z) `main` advanced four commits mid-review, and the PR
+      conflicted, so GitHub could not build the merge commit and stopped
+      reporting CI. The branch's 31 commits conflicted in the same eight files
+      on every replay step, so the net change was replayed as one commit onto
+      `main` (`a9d6cca`), keeping the original series at
+      `refs/recovery/i197/pre-rebase-2`.
+- [x] (2026-12-13T09:10Z) The replay's first hosted Proofs run failed both Kani
+      scenarios. The merged `cargo_run` helper discarded the command's stdout,
+      so the listing was empty. The runner now returns the combined output and
+      the discarding wrapper is gone (`7d176cce`); CI and Proofs both pass on
+      that head. A local cold fixture build again exceeded the 540-second
+      default on the first run, which is the documented case: with
+      `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS=1140` all 38 non-Kani macro
+      scenarios pass in 1615 s. The two Kani scenarios time out locally at
+      their own 1080-second bound, because `cargo kani` does a cold build of the
+      whole graph on this saturated host; hosted Proofs, with Kani installed on
+      a dedicated runner, passes them.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
