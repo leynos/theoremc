@@ -11,6 +11,8 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "linux"))]
+use super::bounded_command::CommandFailure;
 use super::bounded_command::{CommandOutput, run_within_deadline};
 #[cfg(target_os = "linux")]
 use super::command_supervisor;
@@ -205,9 +207,24 @@ pub(super) fn run_locked(
         command_supervisor::outcome(result, &status, deadline, started.elapsed())
     };
     #[cfg(not(target_os = "linux"))]
-    let outcome = run_within_deadline(command, deadline)
-        .map(FixtureOutcome::Completed)
-        .map_err(|failure| failure.to_string());
+    let outcome = {
+        // The lock is what covers this host; it is held for the whole call.
+        let _held = lock;
+        let started = Instant::now();
+        Ok(match run_within_deadline(command, deadline) {
+            Ok(output) => FixtureOutcome::Completed(output),
+            Err(CommandFailure::Timeout {
+                deadline: overran,
+                elapsed,
+                output,
+            }) => FixtureOutcome::TimedOut {
+                deadline: overran,
+                elapsed,
+                output,
+            },
+            Err(failure @ CommandFailure::Spawn(_)) => return Err(failure.to_string()),
+        })
+    };
     outcome
 }
 

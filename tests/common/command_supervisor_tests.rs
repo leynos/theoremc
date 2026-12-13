@@ -303,3 +303,25 @@ fn a_delayed_check_still_reports_an_overrun() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The supervisor samples the clock before it starts the command.
+///
+/// A sample taken after the launch would miss the time the command spent
+/// running before the sample, so an overrun could be reported as completed.
+/// This asserts the ordering the script must keep.
+#[test]
+fn the_supervisor_samples_the_clock_before_launching() {
+    let script = super::SUPERVISOR_SCRIPT;
+    let sampled = script
+        .find("started=$(clock)")
+        .expect("the supervisor must sample the clock into `started`");
+    let launched = script
+        .find("( \"$@\"; code=$?")
+        .expect("the supervisor must launch the command in a subshell");
+
+    assert!(
+        sampled < launched,
+        "the clock must be sampled before the command starts, so a slow start cannot \
+         shrink the measured budget; sampled at {sampled}, launched at {launched}",
+    );
+}

@@ -14,13 +14,19 @@
 //! The runner reads the command's own exit code from the status file, because
 //! the supervisor always exits by signal.
 
+#[cfg(target_os = "linux")]
 use std::process::Command;
+
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
 use camino::{Utf8Path, Utf8PathBuf};
 
+#[cfg(target_os = "linux")]
 use super::bounded_command::{CommandFailure, CommandOutput};
+
+#[cfg(target_os = "linux")]
 use super::fixture_command::FixtureOutcome;
 
 /// How long beyond the command's own deadline the outer runner waits.
@@ -42,9 +48,10 @@ const SUPERVISOR_FAILURE: &str = "supervisor-failure";
 /// A POSIX shell supervisor that enforces the deadline if this process dies.
 ///
 /// The command runs in a subshell that writes its exit status to `status`, and
-/// this shell polls for that file in one-second steps and compares the wall
-/// clock (`date +%s`, POSIX) against the deadline, so a slow scheduler delays a
-/// check but never extends the counted budget. It always ends by killing the
+/// this shell samples `/proc/uptime` (monotonic, hundredths of a second) before
+/// starting the command and then polls the status file in one-second steps,
+/// comparing the elapsed time against the deadline, so a slow scheduler delays
+/// a check but never extends the counted budget. It always ends by killing the
 /// whole process group (`kill -KILL 0`): after a command that finished, that
 /// removes any background descendant still holding the inherited lock, and
 /// after an overrun it ends the command itself. The runner places the supervisor
@@ -65,16 +72,16 @@ const SUPERVISOR_SCRIPT: &str = concat!(
     "    printf '%s' \"$value\"\n",
     "}\n",
     "if ! : > \"$status\"; then exit 1; fi\n",
+    "if ! started=$(clock); then\n",
+    "    printf '%s' supervisor-failure > \"$status\"\n",
+    "    kill -KILL 0\n",
+    "fi\n",
     "( \"$@\"; code=$?\n",
     "  if finished=$(clock); then\n",
     "      printf '%s %s' \"$code\" \"$finished\" > \"$status\"\n",
     "  else\n",
     "      printf '%s' supervisor-failure > \"$status\"\n",
     "  fi ) &\n",
-    "if ! started=$(clock); then\n",
-    "    printf '%s' supervisor-failure > \"$status\"\n",
-    "    kill -KILL 0\n",
-    "fi\n",
     "budget=$((deadline * 100))\n",
     "while [ ! -s \"$status\" ]; do\n",
     "    if ! now=$(clock); then\n",

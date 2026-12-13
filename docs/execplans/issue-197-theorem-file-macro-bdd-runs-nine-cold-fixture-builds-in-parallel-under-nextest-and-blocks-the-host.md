@@ -437,6 +437,17 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       their own 1080-second bound, because `cargo kani` does a cold build of the
       whole graph on this saturated host; hosted Proofs, with Kani installed on
       a dedicated runner, passes them.
+- [x] (2026-12-13T10:30Z) A post-replay reassessment found three defects in the
+      Linux-only supervisor: the clock was sampled after the command started, so
+      a slow start could shrink the measured budget (`the_supervisor_samples_the
+      _clock_before_launching` asserts the order); the non-Linux path turned a
+      timeout into an error instead of `FixtureOutcome::TimedOut`; and the
+      module's imports were not gated, so a non-Linux build would warn under
+      `-D warnings`. All three are fixed and the stale `date +%s` description is
+      corrected. A true non-Linux build is not available here: the only extra
+      target installed is Windows, and its cross-build fails in a third-party C
+      dependency (`blake3`), so the non-Linux path is checked by inspection and
+      by the gated imports rather than executed.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
