@@ -5,7 +5,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (reconciled with PR #258; awaiting implementation approval)
+Status: DRAFT (rebased onto the 4.4.1 capture implementation; awaiting
+implementation approval)
 
 Branch: `5-1-1-internal-backend-neutral-harness-plan`
 
@@ -221,6 +222,11 @@ The measured comparisons and estimates appear under Plan of work.
   `975b660a0b3c796f41fbc7913b522c6c75090441`. The only resolution retained both
   the 4.2.1 and 5.1.1 index entries. Range-diff preserved the series. Revised
   the plan and roadmap for this parent.
+- [x] (2026-12-12) Replayed all three planning commits onto the remote
+  target of PR #259, `4-4-1-backend-provider-contract` at
+  `e3baf24ce8b4aed3cbba7ea18721b108f8a41cb6`. The child patch was identical
+  before this baseline refresh. PR #258 closed without merging. PR #311
+  delivered 4.4.1 to `main` at `ac1b305dca698380842a1699092ba66008bfe6f7`.
 - [ ] Explicit approval for implementation.
 - [ ] EP-M0 record final parent, dependency contracts and green baseline.
 - [ ] EP-M1 share syntax validation and implement typed leaf values.
@@ -502,27 +508,22 @@ Implementation awaits approval.
 
 ## Context and orientation
 
-The revised plan is reconciled against 4.4.1 pull request #258 at head
-975b660a0b3c796f41fbc7913b522c6c75090441. That revision records the
-approval-ready 4.4.1 plan. PR #257 (4.2.1) is merged at 5367a19; workspace
-resolution and its bounded command runner are already part of the repository
-baseline. PR #258 was open at reconciliation on 2 December 2026. PR #259
-targets that parent. Milestones that consume Verus, production-to-proof mirror
-checking, or their gates depend on those 4.4.1 deliverables being merged and
-available on the stack base.
+The target of PR #259 includes workspace resolution and the bounded runner from
+PR #257, the approved 4.4.1 plan and the initial verified capture kernel. The
+complete provider implementation landed separately through PR #311. Its proof
+inventory also covers protected input binding. Use the complete landing as the
+implementation prerequisite at EP-M0.
 
 ### Stack maintenance
 
-PR #259 owns only the child range above PR #258. Preserve its old head, parent
-boundary and expected remote SHA before synchronization. On parent movement,
-fetch both PRs and inspect the stack map. Replay only the child's commits onto
-the new parent when integration is needed. Compare the old and new ranges with
-`git range-diff`, inspect the parent-relative diff, rerun the gates and publish
-with an explicit lease. After a squash merge, inspect GitHub's updated child
-head and base first. If necessary replay from the **old parent tip** onto fresh
-`origin/main`, retarget the child to `main` and recheck the diff and gates.
-Preserve recovery refs until parity is confirmed. Use `gh stack link` with
-existing PR numbers for the hosted chain; prune only after acceptance.
+The branch of closed PR #258 remains the remote target of PR #259 as of
+12 December 2026. Preserve the inherited boundary recorded in Progress and the
+child head before any further synchronization. Fetch the live refs and inspect
+the hosted base, stack and ancestry for any server-side replay. When moving to
+`main`, verify the landing of #311 and replay only the child range above the
+inherited 4.4.1 tip. Compare both series with `git range-diff`, inspect the
+target-relative patch and rerun the gates before publishing with an explicit
+lease. Retain recovery refs until remote parity is confirmed.
 
 ### The workspace and current pipeline
 
@@ -596,16 +597,14 @@ as separate evidence.
 `theoremc-core` uses `rstest`, `proptest` and `googletest`. The macro crate
 already uses `insta`. Workspace tests run through cargo-nextest, with doctests
 run separately. The existing Kani installation and proof targets are separate
-from the emerging Verus tooling.
+from the Verus tooling.
 
-The 4.4.1 EP-M0 log records Verus `0.2026.11.29.f823b28` and four verified
-probe functions with zero errors. The 4.4.1 plan introduces a pinned Verus tool
-through the shared `rust-prover-tools` installer, Make targets for installation
-and proof execution, CI wiring, production-to-proof mirror checking in the
-ordinary test gate, and negative controls. Reuse those repository mechanisms
-and conventions once their implementation is merged. Do not prescribe a
-separate Verus version pin, checksum format, installer, workflow, mirror
-framework, or test-gate integration.
+The target pins Verus `0.2026.11.29.f823b28` under `tools/verus/`. It provides
+`make install-verus` and `make verus` through `rust-prover-tools`, the proof
+entry point `verus/runner_contract.rs`, the path-filtered workflow
+`.github/workflows/verus.yml` and the ordinary test gate's mirror checker in
+`crates/theoremc-runner/tests/verus_mirror.rs`. Extend this infrastructure and
+retain the upstream controls.
 
 The test target fetches the locked graph, warms nested trybuild fixtures, runs
 workspace Nextest and then doctests. Lint includes Python docstring coverage,
@@ -635,14 +634,10 @@ each change and use the exact Make targets present on the rebased candidate.
 
 ## Conformance basis
 
-The conformance basis is the repository documentation and the inherited
-implementation at 4.4.1 head 975b660a0b3c796f41fbc7913b522c6c75090441, with
-workspace and package resolution from merged PR #257 at 5367a19. PR #258 is
-still in progress. The published head records the approval-ready plan. Local
-upstream commit `0c4dde9` records approval. Implementation evidence from that
-worktree is provisional. The 5.1.1 plan treats the infrastructure described by
-4.4.1 as an explicit upstream dependency and must verify concrete target names
-and APIs again after the parent lands.
+The conformance basis includes the repository documentation, the inherited
+revision in Progress and the 4.4.1 delivery in PR #311. At EP-M0 confirm the
+implementation base contains both the capture and protected binding proofs and
+recheck the mirror inventory and CI paths against that revision.
 
 There is no repository Terms of Reference document. The roadmap, accepted ADRs,
 RFC 0001, theorem design, and theorem-file specification define the
@@ -1001,11 +996,11 @@ Estimate. `git show 5367a19 --numstat` counts 4,666 Rust lines under test,
 fixture, and snapshot paths and 4,373 other Rust lines. The observed ratio is
 about 1.07 test-category lines per other Rust line. The 4.2.1 plan separately
 records a 9,663-line total against a 3,400-line budget, so line-volume
-uncertainty remains substantial. At 4.4.1 local HEAD `0c4dde9`, its in-progress
-worktree measures 403 lines in `capture_accounting.rs` (414 including the
-root), 137 in `capture.rs`, 80 in `capture_tests.rs`, and 141 each in the
-mirror checker and Makefile contract. Those are current worktree measurements,
-not a completed 4.4.1 total.
+uncertainty remains substantial. At the recorded PR target, the capture proof
+is 415 lines (426 including its entry point), `capture.rs` is 147 lines,
+`capture_tests.rs` is 87 lines, the mirror checker is 158 lines and the
+Makefile contract is 147 lines. These counts measure the capture increment
+only. The landed implementation also splits the tail proof into a submodule.
 
 For this narrower feature, estimate 1,350 non-test production lines, 500
 Rustdoc/doctest lines, 250 fixture lines, 900 exhaustive-oracle lines, 850
@@ -1492,3 +1487,6 @@ add `insta = "1.47.2"` for snapshots.
   cross-category error selection. The estimates, delivery boundaries, proof
   inventory and roadmap now include the flat kernel and its nested successor.
   Implementation awaits approval.
+- 2026-12-12: refreshed the PR target, proof inventory and capture measurements
+  after replay. EP-M0 must check the complete provider landing from PR #311
+  before implementation.
