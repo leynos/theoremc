@@ -540,6 +540,15 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       `-D warnings` with all features. Every fixture suite ran in its own process
       and serialized on the cross-process lock, which is the guarantee this
       change provides on top of #284's frozen builds.
+- [x] (2026-12-13T19:20Z) The first hosted run of the merged head failed both
+      CI and Proofs for two merge-specific reasons. The macro fixture manifest
+      had no `[workspace]` table: #284 kept sources in `$TMPDIR`, so Cargo never
+      treated the fixture as a workspace member, but this branch moves sources
+      under `target/`, inside the repository, where Cargo refuses a fixture that
+      is not its own workspace root. The table and a regression test were added.
+      And `steps.rs` reached 402 lines once both branches' steps combined, over
+      Whitaker's 400-line limit; the Kani steps moved to a new `kani_steps.rs`.
+      Both are fixed and pushed.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
