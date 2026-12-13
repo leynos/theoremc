@@ -13,6 +13,8 @@
 
 use std::time::Duration;
 
+use proptest::prelude::*;
+
 use test_helpers::{DEFAULT_FIXTURE_COMMAND_TIMEOUT, TEST_FIXTURE_BUDGET};
 use toml::Value;
 
@@ -119,6 +121,11 @@ fn allowance_of(entry: &Value) -> Result<Duration, String> {
         .ok_or_else(|| "the group's period and terminate-after overflow a duration".to_owned())
 }
 
+/// The fixture group admits one test at a time.
+///
+/// This is the whole point of the configuration: nextest gives each test its own
+/// process, so a limit above one would let the cold fixture builds start
+/// together again, exactly as they did in issue #197.
 #[test]
 fn the_fixture_group_runs_one_test_at_a_time() -> Result<(), String> {
     let config = parse(CONFIG)?;
@@ -138,9 +145,11 @@ fn the_fixture_group_runs_one_test_at_a_time() -> Result<(), String> {
 /// The complete filter is asserted rather than searched for substrings: a filter
 /// joining the three binaries with `&` contains every one of them and yet selects
 /// nothing, so presence alone would not prove the suites are serialized.
-const REMAINING_FILTER_TERMS: &str = "binary(=lint_workspace_execution) | \
-     binary(=lint_policy_contract) | binary_id(=theoremc-macros::expand) | \
-     (package(=theoremc) & test(/^arg_lowering::compile_fail_tests::/))";
+const REMAINING_FILTER_TERMS: &str = concat!(
+    "binary(=lint_workspace_execution) | ",
+    "binary(=lint_policy_contract) | binary_id(=theoremc-macros::expand) | ",
+    "(package(=theoremc) & test(/^arg_lowering::compile_fail_tests::/))",
+);
 
 /// Returns the filter this contract requires, in the order it must appear.
 fn required_filter() -> String {
@@ -151,6 +160,10 @@ fn required_filter() -> String {
     format!("{} | {REMAINING_FILTER_TERMS}", binaries.join(" | "))
 }
 
+/// The group's override selects every fixture binary, and nothing else.
+///
+/// The filter is compared in full rather than searched: a filter joining the
+/// binaries with `&` contains each name and still selects nothing.
 #[test]
 fn the_group_override_covers_every_fixture_suite() -> Result<(), String> {
     let config = parse(CONFIG)?;
@@ -185,14 +198,20 @@ fn require_allowance_above(bound: Duration, what: &str) -> Result<(), String> {
     }
 }
 
+/// The group's per-test allowance is longer than the exported fixture deadline,
+/// so an overrun is reported by this repository's code with the command's
+/// output, rather than by nextest killing the test with a bare timeout notice.
 #[test]
 fn the_group_allowance_exceeds_the_fixture_deadline() -> Result<(), String> {
     require_allowance_above(DEFAULT_FIXTURE_COMMAND_TIMEOUT, "exported fixture deadline")
 }
 
+/// The per-test budget is strictly inside the group's allowance.
+///
 /// The allowance bounds a whole test, and one test's fixture commands share
-/// [`TEST_FIXTURE_BUDGET`]; the budget must stay strictly inside the allowance
-/// or the clamp never decides anything.
+/// [`TEST_FIXTURE_BUDGET`]; if the budget were not strictly smaller, the clamp
+/// would never decide anything and a stalled build would be killed by nextest
+/// instead of reported here.
 #[test]
 fn the_group_allowance_exceeds_the_per_test_budget() -> Result<(), String> {
     require_allowance_above(TEST_FIXTURE_BUDGET, "per-test fixture budget")
@@ -259,6 +278,9 @@ fn the_filter_names_each_binary_exactly() -> Result<(), String> {
     }
 }
 
+/// A duration must carry a unit, and each unit is read at its own scale; a
+/// bare number would otherwise be read as seconds and silently change every
+/// allowance in the file.
 #[test]
 fn the_duration_parser_rejects_a_bare_number() {
     assert!(
@@ -275,4 +297,43 @@ fn the_duration_parser_rejects_a_bare_number() {
         Ok(Duration::from_secs(60)),
         "a second suffix must be understood",
     );
+}
+
+proptest! {
+    /// Every well-formed duration parses to the value its suffix names.
+    ///
+    /// The allowances in this file are all durations, so the parser converts
+    /// them into the bounds the contract compares. A suffix read at the wrong
+    /// scale would still parse, so each scale is asserted directly.
+    #[test]
+    fn a_duration_parses_at_the_scale_its_suffix_names(amount in 0_u64..1_000_000) {
+        let seconds = format!("{amount}s");
+        let minutes = format!("{amount}m");
+        let hours = format!("{amount}h");
+
+        prop_assert_eq!(parse_duration(&seconds), Ok(Duration::from_secs(amount)));
+        prop_assert_eq!(
+            parse_duration(&minutes),
+            Ok(Duration::from_secs(amount * 60)),
+        );
+        prop_assert_eq!(
+            parse_duration(&hours),
+            Ok(Duration::from_secs(amount * 3_600)),
+        );
+    }
+
+    /// A duration whose multiplication overflows is an error, not a wrapped
+    /// value.
+    ///
+    /// A wrapped allowance could be smaller than the deadline it is meant to
+    /// bound, so the contract would pass on a nonsensical configuration. The
+    /// range starts at `2^60`, which overflows both a minute and an hour scale.
+    #[test]
+    fn a_duration_that_overflows_is_an_error(amount in (1_u64 << 60)..=u64::MAX) {
+        let minutes = format!("{amount}m");
+        let hours = format!("{amount}h");
+
+        prop_assert!(parse_duration(&minutes).is_err());
+        prop_assert!(parse_duration(&hours).is_err());
+    }
 }

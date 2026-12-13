@@ -146,11 +146,13 @@ fn repository_root() -> Utf8PathBuf {
         .to_path_buf()
 }
 
-/// Returns the absolute target directory shared by every fixture crate.
+/// Creates and returns the absolute target directory shared by every fixture
+/// crate.
 ///
 /// It sits inside the caller's `CARGO_TARGET_DIR` when one is exported, else
 /// inside the repository's `target`, so it is warm on a second run and `cargo
-/// clean` removes it.
+/// clean` removes it. The name says "ensure" because the call creates the
+/// directory as well as resolving it.
 ///
 /// # Errors
 ///
@@ -159,7 +161,7 @@ fn repository_root() -> Utf8PathBuf {
     clippy::disallowed_methods,
     reason = "fixture crates must share the target directory the host Cargo invocation is using, so the helper reads the ambient CARGO_TARGET_DIR"
 )]
-pub fn shared_target_dir() -> Result<Utf8PathBuf, String> {
+pub fn ensure_shared_target_dir() -> Result<Utf8PathBuf, String> {
     let base = std::env::var("CARGO_TARGET_DIR")
         .map_or_else(|_| repository_root().join("target"), Utf8PathBuf::from);
     let directory = base.join("theoremc-fixture-builds");
@@ -176,7 +178,7 @@ pub fn shared_target_dir() -> Result<Utf8PathBuf, String> {
 /// sources directory cannot be mistaken for a generated build directory.
 const SOURCES_DIR_NAME: &str = "sources";
 
-/// Returns the directory every fixture crate's sources are created in.
+/// Creates and returns the directory every fixture crate's sources live in.
 ///
 /// The sources live inside the shared target rather than in `$TMPDIR` so that
 /// `cargo clean` removes them with the artefacts they produced, and so that an
@@ -186,8 +188,8 @@ const SOURCES_DIR_NAME: &str = "sources";
 /// # Errors
 ///
 /// Returns an error when the directory cannot be created or its path resolved.
-pub fn shared_target_sources_dir() -> Result<Utf8PathBuf, String> {
-    let directory = shared_target_dir()?.join(SOURCES_DIR_NAME);
+pub fn ensure_shared_target_sources_dir() -> Result<Utf8PathBuf, String> {
+    let directory = ensure_shared_target_dir()?.join(SOURCES_DIR_NAME);
     Dir::create_ambient_dir_all(&directory, ambient_authority())
         .map_err(|error| error.to_string())?;
     directory

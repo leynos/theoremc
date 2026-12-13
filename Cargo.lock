@@ -2104,10 +2104,12 @@ dependencies = [
  "derive_more",
  "filetime",
  "proptest",
+ "rstest",
  "rustix",
  "tempfile",
  "the-newtype",
  "theoremc-core",
+ "toml 0.8.23",
 ]
 
 [[package]]

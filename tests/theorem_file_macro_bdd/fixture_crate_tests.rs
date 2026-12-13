@@ -8,6 +8,10 @@ use camino::Utf8Path;
 
 use super::{CargoRunFailure, completed_build_failure, fixture_cargo_toml_for};
 
+/// The manifest is its own workspace root.
+///
+/// Without the empty table, a fixture created inside the repository tree would
+/// be a candidate member of the repository workspace.
 #[test]
 fn the_manifest_is_its_own_workspace_root() {
     let manifest = fixture_cargo_toml_for(Utf8Path::new("/checkout"));
@@ -18,6 +22,10 @@ fn the_manifest_is_its_own_workspace_root() {
     );
 }
 
+/// The build-support crate comes from the checkout, by a stable path.
+///
+/// A copied crate would be a different unit per fixture, so nothing would be
+/// reused from the shared target.
 #[test]
 fn the_manifest_names_the_checkout_build_support_by_path() {
     let manifest = fixture_cargo_toml_for(Utf8Path::new("/checkout"));
@@ -28,6 +36,7 @@ fn the_manifest_names_the_checkout_build_support_by_path() {
     );
 }
 
+/// The theorem crate comes from the checkout, not from a registry copy.
 #[test]
 fn the_manifest_names_the_checkout_root_by_path() {
     let manifest = fixture_cargo_toml_for(Utf8Path::new("/checkout"));

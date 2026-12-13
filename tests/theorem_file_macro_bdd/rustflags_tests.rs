@@ -10,6 +10,11 @@ fn flags(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
 
+/// Composing drops inherited lint overrides, keeps the standard flags, and
+/// appends the warning denial.
+///
+/// A `--cap-lints` or `--allow` inherited from the host would otherwise
+/// neutralize `-D warnings`, which is the whole point of the strict build.
 #[rstest]
 #[case::drops_cap_lints(&["--cap-lints", "warn"], &["-Zthreads=8", "-D", "warnings"])]
 #[case::drops_joined_allow(&["--allow=unused"], &["-Zthreads=8", "-D", "warnings"])]
@@ -142,5 +147,29 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
         super::reject_unfilterable_flags(&flags(&["-Zthreads=8", "--cfg=kani", "-Cdebuginfo=1"])),
         Ok(()),
         "flags without --force-warn must be accepted"
+    );
+}
+
+/// The injectable reader sees the real precedence rules without an environment
+/// mutation.
+///
+/// The closure stands in for `std::env::var`, so this test can prove that an
+/// encoded value wins over the legacy one even when both are present, which is
+/// Cargo's own rule.
+#[test]
+fn the_injected_reader_keeps_the_encoded_variable_authoritative() {
+    let read = |variable: &str| match variable {
+        "CARGO_ENCODED_RUSTFLAGS" => Ok("-Zthreads=8\u{1f}-Dwarnings".to_owned()),
+        "RUSTFLAGS" => Ok("--cfg=kani".to_owned()),
+        _ => Err(VarError::NotPresent),
+    };
+
+    let inherited =
+        super::inherited_rustflags_with(read).expect("a readable pair of variables must compose");
+
+    assert_eq!(
+        inherited,
+        flags(&["-Zthreads=8", "-Dwarnings"]),
+        "an encoded value must hide the legacy variable",
     );
 }

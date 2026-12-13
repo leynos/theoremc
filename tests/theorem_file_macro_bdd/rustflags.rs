@@ -117,27 +117,54 @@ pub(super) fn non_unicode(variable: &str) -> String {
     format!("{variable} is not valid Unicode")
 }
 
-/// Returns the inherited compiler arguments, preserving encoded boundaries.
+/// Returns the inherited compiler arguments from the real environment.
+///
+/// This is the composition-root wrapper; the precedence and Unicode rules are
+/// applied by [`inherited_rustflags_with`], which takes the reads as arguments.
+///
+/// # Errors
+///
+/// Returns an error naming the selected variable when its value is not valid
+/// Unicode.
+pub(super) fn inherited_rustflags() -> Result<Vec<String>, String> {
+    inherited_rustflags_with(read_environment)
+}
+
+/// Reads one variable from the real process environment.
+///
+/// This is the composition root for the flag policy. Everything that decides
+/// how a value is interpreted takes the value as an argument, so the policy can
+/// be tested without mutating the process environment, which the workspace's
+/// testing policy forbids.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the fixture build must inherit the host Cargo invocation's rustflags, so it composes them exactly as the Makefile recipes do"
+)]
+fn read_environment(variable: &str) -> Result<String, VarError> {
+    std::env::var(variable)
+}
+
+/// Returns the inherited compiler arguments, reading them through `read`.
 ///
 /// Cargo prefers `CARGO_ENCODED_RUSTFLAGS` and separates its arguments with the
 /// unit separator rather than whitespace, so an encoded value is read as
 /// distinct arguments. When neither variable is set the inherited list is empty
 /// rather than an error: most invocations run without one.
 ///
+/// This is the injectable seam: production code calls [`inherited_rustflags`],
+/// which supplies [`read_environment`], while a test can supply a closure over
+/// a fixed map and prove the precedence rules without touching the process
+/// environment.
+///
 /// # Errors
 ///
 /// Returns an error naming the selected variable when its value is not valid
 /// Unicode. A present `CARGO_ENCODED_RUSTFLAGS`, including an empty value,
 /// hides `RUSTFLAGS` entirely, so only the selected read has to be Unicode.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the fixture build must inherit the host Cargo invocation's rustflags, so it composes them exactly as the Makefile recipes do"
-)]
-pub(super) fn inherited_rustflags() -> Result<Vec<String>, String> {
-    inherited_rustflags_from(
-        std::env::var("CARGO_ENCODED_RUSTFLAGS"),
-        std::env::var("RUSTFLAGS"),
-    )
+pub(super) fn inherited_rustflags_with(
+    read: impl Fn(&str) -> Result<String, VarError>,
+) -> Result<Vec<String>, String> {
+    inherited_rustflags_from(read("CARGO_ENCODED_RUSTFLAGS"), read("RUSTFLAGS"))
 }
 
 #[cfg(test)]

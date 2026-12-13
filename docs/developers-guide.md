@@ -78,11 +78,14 @@ lines from the returned paths.
 
 Discovery and suite generation belong to the workspace-internal
 `theoremc-build-support` crate. `build.rs` uses this crate as a build
-dependency, and direct unit tests live with it. Root behavioural tests copy it
-as a path dependency into temporary fixture crates, so they exercise the same
-Cargo crate boundary as the production build script. Do not share build-support
-source via `#[path]`: build support may move internally without coupling the
-build script, the root library, and tests to file placement.
+dependency, and direct unit tests live with it. Root behavioural tests name it
+by path from their generated fixture manifests and do not copy it, so they
+exercise the same Cargo crate boundary as the production build script and the
+shared fixture target compiles the crate once (see
+[ADR-0020](adrs/adr-0020-serialize-and-bound-fixture-cargo-commands.md)). Do
+not share build-support source via `#[path]`: build support may move internally
+without coupling the build script, the root library, and tests to file
+placement.
 
 ### 1.3 Build-support discovery module (`crates/theoremc-build-support/src/discovery.rs`)
 
@@ -722,8 +725,8 @@ suite.
   one binary legitimately uses only part of it, scope an
   `#[expect(dead_code, reason = "...")]` to that `mod` item rather than
   allowing the lint for the file.
-- Every fixture workspace declares `[workspace]` in its root manifest, and the
-  root is a fresh temporary directory, so Cargo never walks up into the
+- Every fixture manifest declares an empty `[workspace]` table, and its root
+  lives under `<shared-target>/sources`, so Cargo never walks up into the
   theoremc checkout. The real-Cargo resolution fixtures live in
   `crates/cargo-theorem/tests/common/workspace_fixture.rs`; their binaries are
   in the `nested-cargo-builds` group with

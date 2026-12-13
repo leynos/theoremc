@@ -77,8 +77,11 @@ pub enum FixtureOutcome {
 /// started, or when the wait for the command fails. An overrun is *not* an error
 /// here: it is reported as [`FixtureOutcome::TimedOut`], because a build timeout
 /// and a build failure need different diagnostics.
-pub fn run_fixture_command(command: Command) -> Result<FixtureOutcome, FixtureCommandError> {
-    let deadline = command_deadline(fixture_command_timeout(), remaining_fixture_budget());
+pub fn run_fixture_command(
+    command: Command,
+    budget: &FixtureBudget,
+) -> Result<FixtureOutcome, FixtureCommandError> {
+    let deadline = command_deadline(fixture_command_timeout(), budget.remaining(Instant::now()));
     run_fixture_command_within(command, deadline)
 }
 
@@ -92,27 +95,45 @@ fn command_deadline(configured: Duration, remaining: Duration) -> Duration {
     configured.min(remaining)
 }
 
-/// Returns the time left in this test's fixture budget.
+/// One test's allowance for all of its fixture commands.
 ///
-/// The budget starts at the test's first fixture command and is spent by every
-/// later one, including the gaps between them. It is thread-scoped, which is the
-/// scope that *is* the test under both runners this repository uses: nextest
-/// runs each test in its own process, and libtest — which `make kani` invokes
-/// directly — runs each test on its own freshly spawned thread. A process-wide
-/// clock would instead be shared by every test in a libtest binary.
-///
-/// Callers that apply a longer, purpose-specific bound, such as the Kani
-/// command, clamp it with this value so one test's commands cannot sum past
-/// nextest's per-test allowance.
-#[must_use]
-pub fn remaining_fixture_budget() -> Duration {
-    thread_local! {
-        /// When this test's first fixture command started.
-        static STARTED: Instant = Instant::now();
+/// The value is created explicitly at the test boundary ([`Self::start`]) and
+/// passed in, so the budget is not hidden global state: a test can construct one
+/// with a stub clock, and [`Self::remaining`] is a pure query.
+#[derive(Debug, Clone, Copy)]
+pub struct FixtureBudget {
+    /// When the test's budget started.
+    started: Instant,
+    /// How much time the test may spend in total.
+    total: Duration,
+}
+
+impl FixtureBudget {
+    /// Starts a budget at `now`, with the production total.
+    #[must_use]
+    pub const fn start(now: Instant) -> Self {
+        Self::with_total(now, TEST_FIXTURE_BUDGET)
     }
-    STARTED
-        .with(|started| TEST_FIXTURE_BUDGET.saturating_sub(started.elapsed()))
-        .max(MINIMUM_FIXTURE_DEADLINE)
+
+    /// Starts a budget at `now` with an explicit total.
+    #[must_use]
+    pub const fn with_total(now: Instant, total: Duration) -> Self {
+        Self {
+            started: now,
+            total,
+        }
+    }
+
+    /// Returns the time left at `now`, never less than one command's minimum.
+    ///
+    /// This is a pure query: it neither reads a clock nor changes the budget, so
+    /// calling it twice with the same `now` gives the same answer.
+    #[must_use]
+    pub fn remaining(&self, now: Instant) -> Duration {
+        self.total
+            .saturating_sub(now.saturating_duration_since(self.started))
+            .max(MINIMUM_FIXTURE_DEADLINE)
+    }
 }
 
 /// The least time a fixture command is ever given.
@@ -142,8 +163,27 @@ pub fn run_fixture_command_within(
     command: Command,
     deadline: Duration,
 ) -> Result<FixtureOutcome, FixtureCommandError> {
+    run_fixture_command_in(command, deadline, FixtureLock::acquire_for)
+}
+
+/// Runs `command` with a caller-supplied lock acquisition and `deadline`.
+///
+/// This is the injectable seam: production callers use
+/// [`run_fixture_command_within`], which takes the shared lock, while a test can
+/// supply a scratch-directory lock and prove the entry point waits for it.
+///
+/// # Errors
+///
+/// Returns [`FixtureCommandError::Lock`] when `acquire` fails, and
+/// [`FixtureCommandError::Command`] when the command cannot be started or
+/// waiting for it fails.
+pub fn run_fixture_command_in(
+    command: Command,
+    deadline: Duration,
+    acquire: impl FnOnce(Duration) -> Result<FixtureLock, String>,
+) -> Result<FixtureOutcome, FixtureCommandError> {
     let started = Instant::now();
-    let lock = FixtureLock::acquire_for(deadline).map_err(FixtureCommandError::Lock)?;
+    let lock = acquire(deadline).map_err(FixtureCommandError::Lock)?;
     let left = deadline.saturating_sub(started.elapsed());
     run_locked(&lock, command, left).map_err(FixtureCommandError::Command)
 }
@@ -159,6 +199,8 @@ pub enum FixtureCommandError {
     /// The command could not be started, or waiting for it failed.
     Command(String),
 }
+
+impl std::error::Error for FixtureCommandError {}
 
 impl std::fmt::Display for FixtureCommandError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -259,3 +301,7 @@ fn deadline_from_override(raw: Option<&std::ffi::OsStr>) -> Duration {
 #[cfg(test)]
 #[path = "fixture_command_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "fixture_command_lock_tests.rs"]
+mod lock_tests;

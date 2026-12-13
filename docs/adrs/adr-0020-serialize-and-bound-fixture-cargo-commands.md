@@ -252,6 +252,12 @@ future change can revisit it with the cost in view.
   because the shared target would otherwise let two fixtures read each other's
   generated suite.
 - A developer can raise the deadline for a slow host without editing code.
+- The per-test budget is an explicit value passed from the test boundary, so a
+  test's total fixture time is visible at its call sites rather than held in
+  process-global state.
+- The four small pure relations that decide safety — the retention cap,
+  `toml_path`, `parse_duration` and the deadline clamp — carry property tests
+  over arbitrary inputs, alongside the example tests that state each contract.
 
 ## Alternatives considered
 
@@ -280,3 +286,12 @@ lock cannot describe it.
 ## Amendments
 
 None. This record amends ADR-0012 and is not itself amended.
+
+## Verification notes
+
+- The non-Linux Unix fallback is compiled under `-D warnings` for
+  `x86_64-unknown-freebsd` but is not executed by this repository's gates or by
+  the hosted checks, which run on Linux. An operator on a non-Linux Unix host
+  is the only place that branch runs.
+- The supervisor's clock is `/proc/uptime`, which is Linux-only; it is read in
+  whole-second steps and compared in hundredths.

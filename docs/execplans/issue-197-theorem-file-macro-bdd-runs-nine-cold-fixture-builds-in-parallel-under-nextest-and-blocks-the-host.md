@@ -451,6 +451,37 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       x86_64-unknown-freebsd --all-targets` with `-D warnings` now compiles the
       fallback path cleanly, and `an_overrun_is_a_timeout_on_non_linux_hosts`
       exercises its timeout mapping.
+- [x] (2026-12-13T16:00Z) The formal CodeRabbit review on `45ae571` raised
+      24 inline comments and four failed pre-merge checks. All were addressed:
+      backslash-continued literals became `concat!()` (with explicit named
+      arguments, because `format_args!` cannot capture names from an expanded
+      macro); the thread-local budget became an explicit `FixtureBudget` with a
+      pure `remaining(&self, now)` and stub-clock tests; the entry point gained
+      `run_fixture_command_in`, exercised by a scratch-lock test that proves a
+      held lock stops the command and a completed command held the lock
+      throughout; the outcome-to-failure mappings for `CargoRunFailure` and
+      `build_log_outcome` are pure and tested (a timeout is never `Failed`);
+      `kani_deadline` is pure and tested; `compiled_packages` has direct tests;
+      the supervisor script-text test was removed in favour of the behavioural
+      delayed-check test plus a recorded descendant-pid check; property tests
+      were added for the retention cap, `toml_path`, `parse_duration` and
+      `command_deadline`; `stub_program` and `lock_directory` are fallible
+      `rstest` fixtures; the non-Unix lock open now goes through the
+      capability directory; `toml_path` no longer rewrites Unix backslashes;
+      both injected-environment seams (`RUSTFLAGS` and
+      `THEOREMC_REQUIRE_KANI`) take a reader closure; and the test modules were
+      split to stay under 400 lines. Developer-guide sections 1.2 and around
+      725 were corrected and the plan's revision note and Decision log record
+      the changes and the non-Linux execution limitation.
+- [x] (2026-12-13T17:10Z) The lint gates found only mechanical issues, all
+      fixed: the budget constructors are `const fn`; the lock probe became a
+      named `Probe` type with `lock_is_free`, so it is neither nested past the
+      ceiling nor shadowed; the `rstest` fixture rebinding and the scoped
+      outcome binding were renamed; a `Duration` subtraction uses
+      `saturating_sub`; `panic_in_result_fn` was avoided by returning errors in
+      the two probe tests; the overflow proptest range uses `1 << 60` instead of
+      integer division; and `kani_outcome_with` takes `Option<&OsStr>` while the
+      environment read keeps its documented `#[expect(clippy::disallowed_methods)]`.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
@@ -540,6 +571,29 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
   `/usr/bin/time -v`, which is not installed on this host. Rationale: the
   quantity measured is wall-clock time and invocation count; the tool is
   incidental.
+- Decision: make the per-test budget an explicit `FixtureBudget` value created
+  at the test boundary and passed down, not a thread-local. Rationale: with
+  nextest every test is its own process, so a thread-local was not shared with
+  anything and only hid where the clock started; an explicit value also makes
+  `remaining` a pure query of an injected `now`, which is testable with a stub
+  clock rather than the real one.
+- Decision: cover the retention cap, `toml_path`, `parse_duration` and the
+  deadline clamp with `proptest` blocks in the existing modules, keeping the
+  named example tests. Rationale: those four are small pure inputs-to-output
+  relations over large input spaces (arbitrary bytes, arbitrary paths,
+  arbitrary durations), which is exactly where examples stop paying; the
+  examples still state the contract directly and are kept for readability.
+- Decision: replace the supervisor script-text ordering test with the existing
+  behavioural delayed-check test, and prove descendant termination in the bound
+  test through a recorded pid. Rationale: asserting the position of a substring
+  in `SUPERVISOR_SCRIPT` tests the source text rather than the behaviour; the
+  delayed-check test already fails if the clock is sampled after completion,
+  and the pid probe checks the effect a failed supervisor exit cannot show.
+- Limitation recorded: the non-Linux Unix fallback (`run_locked` without the
+  supervisor) is compiled under `-D warnings` for `x86_64-unknown-freebsd` but
+  cannot run in this host's gates or the hosted Linux checks, so CI does not
+  execute it. The local FreeBSD cross-check is recorded in the Verification
+  log; an operator on a non-Linux Unix host is the only place the branch runs.
 - Deviation recorded at a tolerance threshold: the change is 31 non-ExecPlan
   files (24 Rust, 7 Markdown/config) and about 1,860 net Rust lines, against
   the initial estimate of 20 files and 1,800 lines. Rationale for continuing
@@ -805,26 +859,65 @@ re-running the gate before the fix.
 The helper surface added to `test_helpers`:
 
 ```rust
+pub struct FixtureBudget { /* started, total */ }
+impl FixtureBudget {
+    pub fn start(now: Instant) -> Self;
+    pub fn with_total(now: Instant, total: Duration) -> Self;
+    pub fn remaining(&self, now: Instant) -> Duration; // pure
+}
+
 pub fn FixtureLock::acquire() -> Result<FixtureLock, String>;
-pub fn run_fixture_command(command: Command) -> Result<FixtureOutcome, String>;
+pub fn FixtureLock::acquire_in(
+    directory: &Utf8Path,
+    wait: Duration,
+) -> Result<FixtureLock, String>;
+pub fn run_fixture_command(
+    command: Command,
+    budget: &FixtureBudget,
+) -> Result<FixtureOutcome, FixtureCommandError>;
 pub fn run_fixture_command_within(
     command: Command,
     deadline: Duration,
-) -> Result<FixtureOutcome, String>;
+) -> Result<FixtureOutcome, FixtureCommandError>;
+pub fn run_fixture_command_in(
+    command: Command,
+    deadline: Duration,
+    acquire: impl FnOnce(Duration) -> Result<FixtureLock, String>,
+) -> Result<FixtureOutcome, FixtureCommandError>;
 pub fn run_within_deadline(
     command: Command,
     deadline: Duration,
 ) -> Result<CommandOutput, CommandFailure>;
 pub const DEFAULT_FIXTURE_COMMAND_TIMEOUT: Duration; // 540 s
+pub const TEST_FIXTURE_BUDGET: Duration; // 1140 s
 ```
 
 `FixtureLock` is the RAII guard over the advisory lock, held for one fixture
 command. `run_within_deadline` is the bounded process runner underneath, with
-process-group cleanup on Unix. `DEFAULT_FIXTURE_COMMAND_TIMEOUT` is overridable
-through `FIXTURE_TIMEOUT_ENV`. The macro fixture stops carrying its own copy of
+process-group cleanup on Unix. `run_fixture_command_in` and
+`FixtureLock::acquire_in` are the injectable seams a test uses to work against
+a scratch directory instead of the shared target. `FixtureBudget` is created
+explicitly at the test boundary and passed in; `remaining` takes the clock as
+an argument, so it neither reads nor writes state. The per-test budget started
+as a thread-local and was made an explicit value after the Unit Architecture
+review asked for it. `DEFAULT_FIXTURE_COMMAND_TIMEOUT` is overridable through
+`FIXTURE_TIMEOUT_ENV`. The macro fixture stops carrying its own copy of
 `theoremc_core::path_format`'s helpers, and uses `test_helpers::toml_path`
 instead.
 
 ## Revision note
 
-Initial draft, 2026-11-23. No revisions yet.
+Initial draft, 2026-11-23.
+
+- (2026-12-11) Milestone 1 shipped with a 540-second fixture deadline, a
+  Linux-only POSIX `sh` supervisor that outlives a cancelled owner, a
+  1140-second per-test budget and an unlocked Kani probe. The Decision log and
+  the Milestone 1 revision note record each change and why.
+- (2026-12-13) The formal CodeRabbit review asked for four things this plan had
+  not recorded: an explicit `FixtureBudget` value instead of thread-local
+  state; property tests for the retention cap, `toml_path`, `parse_duration` and
+  `command_deadline`; a behavioural replacement for the supervisor script-text
+  test; and developer-guide corrections. All four are implemented and the
+  property tests are recorded in ADR-0020. The non-Linux Unix fallback cannot
+  be executed by the hosted checks, so that limitation is recorded in the
+  Decision log rather than left implicit.

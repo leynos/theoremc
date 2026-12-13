@@ -10,11 +10,11 @@
 //! build would start at once. See `test_helpers::FixtureLock`.
 
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use camino::Utf8Path;
 use test_helpers::{
-    CommandFailure, FixtureOutcome, hermetic_cargo, remaining_fixture_budget, run_fixture_command,
+    CommandFailure, FixtureBudget, FixtureOutcome, hermetic_cargo, run_fixture_command,
     run_fixture_command_within, run_within_deadline,
 };
 
@@ -92,10 +92,20 @@ pub(crate) fn cargo_run_output(
     manifest_dir: &Utf8Path,
     target_dir: &Utf8Path,
     subcommand: CargoSubcommand,
+    budget: &FixtureBudget,
 ) -> Result<String, CargoRunFailure> {
     let mut command = hermetic_cargo(manifest_dir, target_dir);
     command.args(subcommand.args());
-    run_locked_command(command, subcommand)
+    run_locked_command(command, subcommand, budget)
+}
+
+/// The deadline a Kani command is given, given the test's remaining budget.
+///
+/// Pure so a test can prove it never exceeds either bound: the Kani command
+/// compiles the whole graph, so it gets more than a plain build, but it must
+/// still fit inside the test's per-test allowance.
+fn kani_deadline(remaining: Duration) -> Duration {
+    KANI_COMMAND_DEADLINE.min(remaining)
 }
 
 /// Runs `command` under the fixture lock and maps the outcome to a failure.
@@ -106,16 +116,29 @@ pub(crate) fn cargo_run_output(
 fn run_locked_command(
     command: Command,
     subcommand: CargoSubcommand,
+    budget: &FixtureBudget,
 ) -> Result<String, CargoRunFailure> {
     let outcome = match subcommand {
-        CargoSubcommand::Build => run_fixture_command(command)
+        CargoSubcommand::Build => run_fixture_command(command, budget)
             .map_err(|reason| CargoRunFailure::NotRun(reason.to_string()))?,
         CargoSubcommand::KaniList | CargoSubcommand::Kani => {
-            let deadline = KANI_COMMAND_DEADLINE.min(remaining_fixture_budget());
+            let deadline = kani_deadline(budget.remaining(Instant::now()));
             run_fixture_command_within(command, deadline)
                 .map_err(|error| CargoRunFailure::NotRun(error.to_string()))?
         }
     };
+    outcome_to_result(outcome, subcommand)
+}
+
+/// Maps a fixture outcome onto a Cargo run result.
+///
+/// Pure, so a test can prove an overrun is a `TimedOut` failure and never a
+/// `Failed` one: the Kani scenarios skip only for an unusable environment, and a
+/// timeout must not be read as that.
+fn outcome_to_result(
+    outcome: FixtureOutcome,
+    subcommand: CargoSubcommand,
+) -> Result<String, CargoRunFailure> {
     match outcome {
         FixtureOutcome::Completed(output) if output.is_success() => Ok(output.combined()),
         FixtureOutcome::Completed(output) => Err(CargoRunFailure::Failed(format!(
@@ -130,9 +153,14 @@ fn run_locked_command(
             elapsed,
             output,
         } => Err(CargoRunFailure::TimedOut(format!(
-            "cargo {} did not finish within {deadline:?} (ran for {elapsed:?}); \
-             it printed:\n{output}",
+            concat!(
+                "cargo {} did not finish within {deadline:?} ",
+                "(ran for {elapsed:?}); it printed:\n{output}",
+            ),
             subcommand.label(),
+            deadline = deadline,
+            elapsed = elapsed,
+            output = output,
         ))),
     }
 }
@@ -149,6 +177,7 @@ pub(crate) fn cargo_run_denying_warnings(
     manifest_dir: &Utf8Path,
     target_dir: &Utf8Path,
     subcommand: CargoSubcommand,
+    budget: &FixtureBudget,
 ) -> Result<(), CargoRunFailure> {
     let inherited = super::rustflags::inherited_rustflags().map_err(CargoRunFailure::NotRun)?;
     super::rustflags::reject_unfilterable_flags(&inherited).map_err(CargoRunFailure::NotRun)?;
@@ -160,7 +189,7 @@ pub(crate) fn cargo_run_denying_warnings(
         .args(subcommand.args())
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", encoded);
-    run_locked_command(command, subcommand).map(|_| ())
+    run_locked_command(command, subcommand, budget).map(|_| ())
 }
 
 /// Whether a usable `cargo kani` is available, and why not when it is not.
@@ -182,16 +211,22 @@ pub(crate) enum KaniAvailability {
 /// being unavailable. A timeout is distinguished from unavailability: the first
 /// is a failure of the environment this run must report, the second is a reason
 /// to skip.
-pub(crate) fn kani_is_available() -> Result<KaniAvailability, String> {
-    probe_kani("cargo")
+pub(crate) fn kani_is_available(budget: &FixtureBudget) -> Result<KaniAvailability, String> {
+    probe_kani("cargo", budget)
 }
 
 /// Probes `program kani --version`, using the production deadline.
 ///
 /// Asking for the remaining budget here starts the test's clock, so the probe's
 /// own time is charged to the test rather than being free.
-fn probe_kani(program: impl AsRef<std::ffi::OsStr>) -> Result<KaniAvailability, String> {
-    probe_kani_within(program, KANI_PROBE_DEADLINE.min(remaining_fixture_budget()))
+fn probe_kani(
+    program: impl AsRef<std::ffi::OsStr>,
+    budget: &FixtureBudget,
+) -> Result<KaniAvailability, String> {
+    probe_kani_within(
+        program,
+        KANI_PROBE_DEADLINE.min(budget.remaining(Instant::now())),
+    )
 }
 
 /// Probes `program kani --version` with an explicit deadline.
@@ -313,3 +348,7 @@ where
 #[cfg(test)]
 #[path = "cargo_runner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "kani_policy_tests.rs"]
+mod kani_policy_tests;

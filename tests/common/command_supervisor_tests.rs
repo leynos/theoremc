@@ -14,22 +14,32 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 use cap_std::fs::PermissionsExt;
 
-/// The supervisor enforces its bound without any runner watching it.
+/// The supervisor enforces its bound without any runner watching it, and ends
+/// the command's descendants as well as the command.
 ///
 /// This is the cancelled-owner case: the shell supervisor outlives the process
-/// that started it and kills the whole process group itself. The margin is
-/// shortened so the test does not wait for the production one.
+/// that started it and kills the whole process group itself. The command starts
+/// a background descendant that records its own pid and then waits on it, so the
+/// group is non-empty when the deadline fires. An unsuccessful supervisor exit is
+/// not accepted as proof of termination; the recorded descendant must itself be
+/// observed to stop.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_supervisor_ends_a_command_that_outlives_its_bound() -> Result<(), String> {
-    let mut command = Command::new("sh");
-    command.args(["-c", "exec sleep 30"]);
     let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let status = camino::Utf8Path::from_path(temp.path())
-        .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?
-        .join("fixture-cargo.status");
+    let directory = camino::Utf8Path::from_path(temp.path())
+        .ok_or_else(|| "the scratch path is not UTF-8".to_owned())?;
+    let pid_file = directory.join("descendant.pid");
+    let mut command = Command::new("sh");
+    command.args([
+        "-c",
+        "sh -c 'echo $$ > \"$1\"; exec sleep 30' sh \"$1\" & wait",
+        "sh",
+        pid_file.as_str(),
+    ]);
+    let status = directory.join("fixture-cargo.status");
     let started = std::time::Instant::now();
-    let supervised = super::supervise(&command, Duration::from_millis(100), &status);
+    let supervised = super::supervise(&command, Duration::from_millis(200), &status);
 
     let outcome = super::super::run_within_deadline(supervised, Duration::from_secs(10));
 
@@ -40,7 +50,29 @@ fn the_supervisor_ends_a_command_that_outlives_its_bound() -> Result<(), String>
     if started.elapsed() >= Duration::from_secs(10) {
         return Err("the supervisor must end the command by its own bound".to_owned());
     }
+    let pid = read_text(&pid_file)?.trim().to_owned();
+    if !process_stops_within(&pid, Duration::from_secs(10)) {
+        return Err(format!(
+            "the descendant {pid} must be killed with the supervisor's group"
+        ));
+    }
     Ok(())
+}
+
+/// Polls `pid` until it has stopped, for at most `budget`.
+///
+/// The group kill is a signal, so a single immediate probe can still see the
+/// descendant alive even when the kill worked.
+#[cfg(target_os = "linux")]
+fn process_stops_within(pid: &str, budget: Duration) -> bool {
+    let started = std::time::Instant::now();
+    while started.elapsed() < budget {
+        if !process_is_alive(pid) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    !process_is_alive(pid)
 }
 
 /// A background descendant is killed with the supervisor's group.
@@ -280,8 +312,11 @@ fn a_command_that_runs_past_the_deadline_times_out() -> Result<(), String> {
 /// A delayed check cannot turn an overrun into a completion.
 ///
 /// A three-second `sleep` stub replaces the supervisor's one-second step, so the
-/// command finishes while the supervisor is sleeping past the deadline. The
-/// completion time recorded in the status decides the outcome.
+/// command finishes while the supervisor is sleeping past the deadline. This is
+/// also the behavioural guard for when the supervisor samples its clock: the
+/// recorded completion time is compared with a sample taken *before* the command
+/// started, so a completion after the deadline is an overrun. A sample taken at
+/// or after completion would make the difference zero and report success.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_delayed_check_still_reports_an_overrun() -> Result<(), String> {
@@ -305,27 +340,4 @@ fn a_delayed_check_still_reports_an_overrun() -> Result<(), String> {
         return Err("the supervisor must end the command near its bound".to_owned());
     }
     Ok(())
-}
-
-/// The supervisor samples the clock before it starts the command.
-///
-/// A sample taken after the launch would miss the time the command spent
-/// running before the sample, so an overrun could be reported as completed.
-/// This asserts the ordering the script must keep.
-#[cfg(target_os = "linux")]
-#[test]
-fn the_supervisor_samples_the_clock_before_launching() {
-    let script = super::SUPERVISOR_SCRIPT;
-    let sampled = script
-        .find("started=$(clock)")
-        .expect("the supervisor must sample the clock into `started`");
-    let launched = script
-        .find("( \"$@\"; code=$?")
-        .expect("the supervisor must launch the command in a subshell");
-
-    assert!(
-        sampled < launched,
-        "the clock must be sampled before the command starts, so a slow start cannot \
-         shrink the measured budget; sampled at {sampled}, launched at {launched}",
-    );
 }

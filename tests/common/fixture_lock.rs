@@ -17,7 +17,7 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 #[cfg(unix)]
 use rustix::fd::{AsFd, OwnedFd};
 
-use super::fixture_isolation::shared_target_dir;
+use super::fixture_isolation::ensure_shared_target_dir;
 
 /// The name of the lock file inside the shared fixture target directory.
 const LOCK_FILE_NAME: &str = "fixture-cargo.lock";
@@ -91,7 +91,7 @@ impl FixtureLock {
     /// cannot be opened, or when the lock is still held after `wait`. The
     /// timeout error names the lock path and how long the caller waited.
     pub fn acquire_for(wait: Duration) -> Result<Self, String> {
-        let directory = shared_target_dir()?;
+        let directory = ensure_shared_target_dir()?;
         Self::acquire_in(&directory, wait)
     }
 
@@ -139,16 +139,19 @@ fn open_lock_file(dir: &Dir, path: &Utf8Path) -> Result<LockFile, String> {
 
 /// Opens the lock file with the standard library, creating it if absent.
 ///
-/// The capability handle is not used here because the standard library's
-/// advisory lock lives on its own handle type, and its lock is what this path
-/// exists to reach.
+/// The file is opened through the capability directory, by its relative name,
+/// so this path stays scoped to the fixture target the caller named rather than
+/// re-resolving an ambient path. The capability handle cannot carry the lock
+/// itself: the standard library's advisory lock lives on its own handle type,
+/// so the scoped file is converted to that handle.
 #[cfg(not(unix))]
-fn open_lock_file(_dir: &Dir, path: &Utf8Path) -> Result<LockFile, String> {
-    std::fs::OpenOptions::new()
+fn open_lock_file(dir: &Dir, path: &Utf8Path) -> Result<LockFile, String> {
+    let options = cap_std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .create(true)
-        .open(path)
+        .create(true);
+    dir.open_with(LOCK_FILE_NAME, &options)
+        .map(cap_std::fs_utf8::File::into_std)
         .map_err(|error| format!("could not open the fixture lock {path}: {error}"))
 }
 
@@ -199,8 +202,12 @@ fn lock_within(file: &LockFile, path: &Utf8Path, wait: Duration) -> Result<(), S
 /// Builds the error a caller sees when the lock was held for too long.
 fn lock_timeout(path: &Utf8Path, elapsed: Duration) -> String {
     format!(
-        "timed out after {elapsed:?} waiting for the fixture lock {path}; \
-         another fixture cargo command holds it"
+        concat!(
+            "timed out after {elapsed:?} waiting for the fixture lock {path}; ",
+            "another fixture cargo command holds it",
+        ),
+        elapsed = elapsed,
+        path = path,
     )
 }
 

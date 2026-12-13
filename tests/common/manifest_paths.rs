@@ -37,12 +37,33 @@ pub fn checkout_root() -> Utf8PathBuf {
 /// use test_helpers::toml_path;
 ///
 /// let value = toml_path(camino::Utf8Path::new("/work/checkout"));
-/// assert_eq!(value, "\"/work/checkout\"");
+/// assert_eq!(
+///     value,
+///     "\"/work/checkout\"",
+///     "toml_path must return the checkout path as a quoted TOML string",
+/// );
 /// ```
 #[must_use]
 pub fn toml_path(path: &Utf8Path) -> String {
-    let normalized = normalize_path_separators(path.as_str());
-    format!("\"{}\"", toml_basic_string_value(&normalized))
+    format!(
+        "\"{}\"",
+        toml_basic_string_value(&normalized_for_toml(path))
+    )
+}
+
+/// Returns `path` with native separators replaced by forward slashes.
+///
+/// Only Windows uses a backslash as a separator. On a Unix host a backslash is
+/// an ordinary filename character, so replacing it there would silently point
+/// the dependency at a different directory. `toml_basic_string_value` escapes
+/// whatever remains, so a Windows path still produces a valid, resolvable TOML
+/// value.
+fn normalized_for_toml(path: &Utf8Path) -> String {
+    if cfg!(windows) {
+        normalize_path_separators(path.as_str())
+    } else {
+        path.as_str().to_owned()
+    }
 }
 
 /// Returns the dependency line that points a fixture at the checkout's build
@@ -67,3 +88,7 @@ pub fn build_support_dependency_for(checkout_root: &Utf8Path) -> String {
         toml_path(&checkout_root.join(BUILD_SUPPORT_DIR))
     )
 }
+
+#[cfg(test)]
+#[path = "manifest_paths_tests.rs"]
+mod tests;

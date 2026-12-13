@@ -170,11 +170,11 @@ pub(super) fn outcome(
     clear_status(status);
     match result {
         Ok(output) => match recorded {
-            Some(CommandStatus::SupervisorFailed) => Err(
-                "the fixture supervisor could not run its one-second timer; no deadline \
-                 was enforced"
-                    .to_owned(),
-            ),
+            Some(CommandStatus::SupervisorFailed) => Err(concat!(
+                "the fixture supervisor could not run its one-second timer; ",
+                "no deadline was enforced",
+            )
+            .to_owned()),
             Some(CommandStatus::Exited(code)) => Ok(FixtureOutcome::Completed(CommandOutput {
                 status: std::process::ExitStatus::from_raw(raw_status(code)),
                 stdout: output.stdout,

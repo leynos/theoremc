@@ -173,3 +173,7 @@ fn read_chunk(source: &mut impl Read, buffer: &mut [u8; 8_192]) -> Option<Vec<u8
         }
     }
 }
+
+#[cfg(test)]
+#[path = "command_reader_tests.rs"]
+mod tests;

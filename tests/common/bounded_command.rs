@@ -80,6 +80,8 @@ pub enum CommandFailure {
     },
 }
 
+impl std::error::Error for CommandFailure {}
+
 impl std::fmt::Display for CommandFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -90,8 +92,13 @@ impl std::fmt::Display for CommandFailure {
                 output,
             } => write!(
                 formatter,
-                "the command did not finish within {deadline:?} (ran for {elapsed:?}); \
-                 it printed:\n{output}"
+                concat!(
+                    "the command did not finish within {deadline:?} ",
+                    "(ran for {elapsed:?}); it printed:\n{output}",
+                ),
+                deadline = deadline,
+                elapsed = elapsed,
+                output = output,
             ),
         }
     }

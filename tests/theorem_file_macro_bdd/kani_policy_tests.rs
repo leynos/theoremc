@@ -78,6 +78,7 @@ fn only_the_exact_value_one_makes_the_failed_probe_fatal(
     }
 }
 
+/// An unavailable optional Kani skips the check, naming the probe's reason.
 #[test]
 fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
     let invoked = Cell::new(false);
@@ -93,6 +94,8 @@ fn a_missing_kani_toolchain_skips_the_check_when_kani_is_optional() {
     );
 }
 
+/// A required Kani turns the same unavailability into a failure, naming both
+/// the requirement and the check.
 #[test]
 fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
     let invoked = Cell::new(false);
@@ -107,6 +110,8 @@ fn a_missing_kani_toolchain_fails_the_check_when_kani_is_required() {
     );
 }
 
+/// The probe's own reason reaches both the skip and the refusal, so neither
+/// hides why Kani was judged unusable.
 #[test]
 fn a_probe_reason_reaches_the_skip_and_the_refusal() {
     let optional = classify_kani_run("listing", Err(LOADER_ERROR.to_owned()), false, || {
@@ -131,12 +136,20 @@ fn a_probe_reason_reaches_the_skip_and_the_refusal() {
     );
 }
 
+/// A successful probe reports the run output unchanged.
+///
+/// This is the only path that lets a scenario assert on Kani's real output, so
+/// the classifier must neither trim it nor replace it with a summary.
 #[test]
 fn a_successful_probe_reports_the_run_output() {
     let outcome = classify_kani_run("listing", Ok(()), false, || Ok("harnesses".to_owned()))
         .expect("a successful run should report its output");
 
-    assert_eq!(outcome, KaniOutcome::Ran("harnesses".to_owned()));
+    assert_eq!(
+        outcome,
+        KaniOutcome::Ran("harnesses".to_owned()),
+        "a successful probe and run must return KaniOutcome::Ran with the unchanged output",
+    );
 }
 
 /// Every failure after a successful probe is reported, whatever it says.

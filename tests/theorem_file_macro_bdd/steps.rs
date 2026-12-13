@@ -4,6 +4,10 @@
 //! fixture documents and the assertions each step makes. Keeping them apart
 //! holds both files inside the 400-line limit.
 
+use std::time::Instant;
+
+use test_helpers::FixtureBudget;
+
 use super::fixture_crate::{
     ConsumerCfgRegistration, FIXTURE_LIB_RS, TheoremFixtureSpec, run_fixture_build,
     run_fixture_build_denying_warnings, run_valid_fixture_build,
@@ -45,6 +49,7 @@ fn build_strict_warning_consumer(registration: ConsumerCfgRegistration) -> Resul
             path: "theorems/single.theorem",
             content: VALID_SINGLE_THEOREM,
         },
+        &FixtureBudget::start(Instant::now()),
     )
     .map_err(|error| error.to_string())
 }

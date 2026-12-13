@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
-use super::super::command_reader::{MAX_RETAINED_BYTES, ReaderEvent, forward_chunks};
 use super::CommandFailure;
 use super::run_within_deadline;
 
@@ -23,6 +22,11 @@ fn shell(script: &str) -> Command {
     command
 }
 
+/// Both streams are captured and the child's status is reported as it exited.
+///
+/// This is the baseline the timeout tests build on: a runner that merged the
+/// streams or dropped the exit code could still kill an overrun correctly while
+/// misreporting every successful command.
 #[cfg(unix)]
 #[test]
 fn both_streams_are_captured_and_the_status_is_reported() {
@@ -55,9 +59,12 @@ fn both_streams_are_captured_and_the_status_is_reported() {
 #[cfg(unix)]
 #[test]
 fn output_larger_than_a_pipe_buffer_is_drained_without_deadlocking() {
-    let script = "i=0; while [ $i -lt 2000 ]; do \
-                  printf '0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\\n'; \
-                  i=$((i + 1)); done";
+    let script = concat!(
+        "i=0; while [ $i -lt 2000 ]; do ",
+        "printf '0123456789012345678901234567890123456789012345678901234567890",
+        "123456789012345678901234567890123456789\\n'; ",
+        "i=$((i + 1)); done",
+    );
     let started = Instant::now();
 
     let outcome = run_within_deadline(shell(script), Duration::from_secs(30));
@@ -79,60 +86,10 @@ fn output_larger_than_a_pipe_buffer_is_drained_without_deadlocking() {
     );
 }
 
-/// Forwards an in-memory stream and returns how many bytes entered the channel,
-/// and whether truncation was announced.
+/// A child that outlives its deadline is killed and reported as a timeout.
 ///
-/// The assertion is on what the reader *sends*, not on what a later drain keeps:
-/// a limit applied only when the channel is drained would leave the channel
-/// growing with the child's output, which is the defect this guards.
-fn forwarded_from(input: Vec<u8>) -> (usize, bool) {
-    let (sender, chunks) = std::sync::mpsc::channel();
-    forward_chunks(std::io::Cursor::new(input), &sender);
-    drop(sender);
-
-    let mut forwarded = 0_usize;
-    let mut truncated = false;
-    for event in &chunks {
-        match event {
-            ReaderEvent::Chunk(chunk) => forwarded += chunk.len(),
-            ReaderEvent::Truncated => truncated = true,
-        }
-    }
-    (forwarded, truncated)
-}
-
-/// A stream past the limit must not put its tail into the channel, and must say
-/// it was cut off.
-#[test]
-fn a_stream_past_the_retained_limit_is_cut_off_before_the_channel() {
-    let (forwarded, truncated) = forwarded_from(vec![b'x'; MAX_RETAINED_BYTES + 1]);
-
-    assert_eq!(
-        forwarded, MAX_RETAINED_BYTES,
-        "exactly the retained limit may enter the channel",
-    );
-    assert!(
-        truncated,
-        "the cut-off must be announced so the log is not read as complete",
-    );
-}
-
-/// A stream exactly at the limit is complete, not truncated: marking it would
-/// make every large-but-bounded log look partial.
-#[test]
-fn a_stream_exactly_at_the_retained_limit_is_not_marked() {
-    let (forwarded, truncated) = forwarded_from(vec![b'x'; MAX_RETAINED_BYTES]);
-
-    assert_eq!(
-        forwarded, MAX_RETAINED_BYTES,
-        "output at the limit must be forwarded whole",
-    );
-    assert!(
-        !truncated,
-        "output at the limit must not be marked truncated",
-    );
-}
-
+/// The wait must end at the deadline rather than when the child happens to
+/// finish, or a stalled fixture would hold the lock for its full run.
 #[cfg(unix)]
 #[test]
 fn a_child_that_outlives_its_deadline_fails_with_a_timeout() {
@@ -151,6 +108,10 @@ fn a_child_that_outlives_its_deadline_fails_with_a_timeout() {
     );
 }
 
+/// The output a killed child wrote before the deadline is kept.
+///
+/// A timeout diagnostic without the compiler's last words is much harder to
+/// act on, and the output is already bounded by the reader.
 #[cfg(unix)]
 #[test]
 fn a_timed_out_child_reports_what_it_printed_first() -> Result<(), String> {
@@ -173,6 +134,10 @@ fn a_timed_out_child_reports_what_it_printed_first() -> Result<(), String> {
     }
 }
 
+/// A killed direct child is reaped, not left as a zombie.
+///
+/// The process-table probe counts a zombie as present, so this fails if the
+/// runner kills the child without waiting for it.
 #[cfg(unix)]
 #[test]
 fn a_timed_out_direct_child_is_killed_and_reaped() {
@@ -190,8 +155,10 @@ fn a_timed_out_direct_child_is_killed_and_reaped() {
     let pid = read_pid_file(&pid_file);
     assert!(
         !process_entry_exists(pid.trim()),
-        "process {} must have been killed and reaped, so no process-table entry \
-         (including a zombie) may remain",
+        concat!(
+            "process {} must have been killed and reaped, so no process-table ",
+            "entry (including a zombie) may remain",
+        ),
         pid.trim(),
     );
 }
@@ -210,6 +177,9 @@ fn a_descendant_holding_the_pipe_open_does_not_block_the_runner() {
 
     let mut command = shell("sleep 30 & echo $! > \"$1\"; echo parent-done; exit 0");
     command.arg("sh").arg(&descendant_pid_file);
+    // The guard is installed before the run, so a panic in the runner or an
+    // assertion below still kills the descendant.
+    let _killed_on_drop = KillOnDrop(&descendant_pid_file);
     let outcome = run_within_deadline(command, Duration::from_secs(3));
 
     let output = outcome.expect("the direct child exits at once");
@@ -227,7 +197,21 @@ fn a_descendant_holding_the_pipe_open_does_not_block_the_runner() {
         "the output the child wrote before exiting must be kept, got: {:?}",
         output.stdout,
     );
-    kill_recorded_process(&descendant_pid_file);
+}
+
+/// Kills a recorded process when the scope ends, including during unwinding.
+///
+/// A failed assertion above must not leave a `sleep 30` behind holding the
+/// inherited pipes, so cleanup is scoped rather than a final statement.
+#[cfg(unix)]
+struct KillOnDrop<'a>(&'a std::path::Path);
+
+#[cfg(unix)]
+impl Drop for KillOnDrop<'_> {
+    /// Kills the recorded process, ignoring whether it was already gone.
+    fn drop(&mut self) {
+        kill_recorded_process(self.0);
+    }
 }
 
 /// Reads the pid a child recorded in `path`.
@@ -254,6 +238,10 @@ fn kill_recorded_process(path: &std::path::Path) {
         .status();
 }
 
+/// A program that cannot be spawned is a spawn failure, not a timeout.
+///
+/// This is what the Kani probe relies on to distinguish an absent tool from a
+/// hung one.
 #[test]
 fn a_command_that_cannot_be_started_reports_the_spawn_failure() {
     let command = Command::new("/nonexistent/fixture-cargo-binary");

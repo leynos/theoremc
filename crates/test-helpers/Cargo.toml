@@ -22,6 +22,8 @@ rustix = { version = "1.1.5", features = ["fs", "process"] }
 
 [dev-dependencies]
 proptest = { version = "1.11.0", default-features = false, features = ["std"] }
+rstest = "0.28.0"
+toml = "0.8.23"
 
 [lints]
 workspace = true

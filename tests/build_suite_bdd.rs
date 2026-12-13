@@ -180,9 +180,14 @@ fn require_only_own_package(
         return Ok(());
     }
     Err(format!(
-        "the second fixture build recompiled {foreign:?}; it may report only {own} \
-         (the other fixture is {other}), got:\n{}",
-        log.as_str()
+        concat!(
+            "the second fixture build recompiled {foreign:?}; it may report only {own} ",
+            "(the other fixture is {other}), got:\n{}",
+        ),
+        log.as_str(),
+        foreign = foreign,
+        own = own,
+        other = other,
     ))
 }
 
