@@ -212,7 +212,7 @@ fn require_barrier_ready(builder: &FixtureCrate) -> Result<(), String> {
 fn require_lock_wait(build: &RunningBuild) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(300);
     while Instant::now() < deadline {
-        if build.is_waiting_for_build_lock() {
+        if build.is_waiting_for_build_lock()? {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));

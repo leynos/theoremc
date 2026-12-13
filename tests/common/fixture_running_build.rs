@@ -31,6 +31,18 @@ fn contains_build_directory_lock(stderr: &str) -> bool {
     stderr.contains(BUILD_DIRECTORY_LOCK)
 }
 
+/// Turns an attempted stderr read into the lock observation.
+///
+/// A successful read answers the question either way; a failed read is itself
+/// the answer's problem, so it propagates rather than collapsing into "not
+/// waiting".
+fn observe_build_lock(stderr: Result<Vec<u8>, String>) -> Result<bool, String> {
+    let bytes = stderr?;
+    Ok(contains_build_directory_lock(
+        String::from_utf8_lossy(&bytes).as_ref(),
+    ))
+}
+
 /// Suffix of the file a fixture build redirects its standard output to.
 pub(super) const BUILD_STDOUT_FILE: &str = "build-stdout.log";
 
@@ -110,7 +122,7 @@ impl RunningBuild {
                 BuildPoll::Waiting if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(50));
                 }
-                BuildPoll::Waiting => return Err(self.timeout_diagnostic(timeout)),
+                BuildPoll::Waiting => return Err(self.kill_and_report_timeout(timeout)),
             }
         }
     }
@@ -163,30 +175,34 @@ impl RunningBuild {
     }
 
     /// Kills the child and reports that it outlived its deadline.
-    fn timeout_diagnostic(&mut self, timeout: Duration) -> String {
-        self.abort_in_place(&format!(
+    fn kill_and_report_timeout(&mut self, timeout: Duration) -> String {
+        self.kill_and_report(&format!(
             "{} did not finish within {timeout:?}",
             self.identity.describe(),
         ))
     }
 
-    /// Returns whether the child is waiting for the shared build-directory lock.
+    /// Reports whether the child is waiting for the shared build-directory lock.
     ///
     /// The bare phrase `Blocking waiting for file lock` also covers the package
     /// cache, which two builds can contend on without sharing the build
     /// directory. Only the full build-directory notice is evidence of the lock
     /// this fixture deliberately shares.
-    #[must_use]
-    pub fn is_waiting_for_build_lock(&self) -> bool {
-        read_log(&self.stderr_path()).is_ok_and(|bytes| {
-            contains_build_directory_lock(String::from_utf8_lossy(&bytes).as_ref())
-        })
+    ///
+    /// # Errors
+    ///
+    /// Returns the log read's error rather than reporting an unreadable log as
+    /// "not waiting": a vanished or unreadable stream is a failed observation,
+    /// not evidence that contention did not occur.
+    pub fn is_waiting_for_build_lock(&self) -> Result<bool, String> {
+        observe_build_lock(read_log(&self.stderr_path()))
     }
 
     /// Kills the build, reaps it and reports its output as a failure.
     ///
     /// A concurrency test calls this when the build never reached its barrier:
     /// the exit status and streams explain why, where a bare timeout would not.
+    /// The kill and reap are the reason this is a consuming method, not a query.
     ///
     /// # Errors
     ///
@@ -194,15 +210,16 @@ impl RunningBuild {
     /// they can be read, and otherwise the reason they could not be.
     #[must_use]
     pub fn abort(mut self, reason: &str) -> String {
-        self.abort_in_place(reason)
+        self.kill_and_report(reason)
     }
 
-    /// Kills and reaps the child in place, returning the diagnostic.
+    /// Kills and reaps the child, then reports why it had to be stopped.
     ///
-    /// This form lets a bounded wait report a timeout without consuming the
-    /// value inside its polling loop.
+    /// The kill is in the name because this is not a pure message builder: it
+    /// mutates process state. The in-place form lets a bounded wait report a
+    /// timeout without consuming the value inside its polling loop.
     #[must_use]
-    fn abort_in_place(&mut self, reason: &str) -> String {
+    fn kill_and_report(&mut self, reason: &str) -> String {
         let Some(mut child) = self.child.take() else {
             return format!(
                 "{reason}; {} was already collected",

@@ -1,6 +1,6 @@
 //! Tests for recognizing the shared build-directory lock notice.
 
-use super::contains_build_directory_lock;
+use super::{contains_build_directory_lock, observe_build_lock};
 
 /// The full build-directory notice, as Cargo prints it, counts.
 #[test]
@@ -29,5 +29,15 @@ fn another_lock_notice_does_not_count() {
     assert!(
         !contains_build_directory_lock("    Blocking waiting for file lock on build outputs"),
         "only the exact build-directory notice is accepted",
+    );
+}
+
+/// A readable log without the notice answers `false` rather than erroring.
+#[test]
+fn a_readable_log_without_the_notice_is_false() {
+    assert_eq!(
+        observe_build_lock(Ok(b"Compiling fixture".to_vec())),
+        Ok(false),
+        "a readable log with no lock notice must answer false",
     );
 }

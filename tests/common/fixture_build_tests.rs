@@ -152,6 +152,35 @@ fn an_uncreatable_build_log_names_the_fixture() {
     );
 }
 
+/// The lock-wait predicate reports an unreadable stderr log, not `false`.
+///
+/// The predicate reads the child's redirected stderr, so a removed log must
+/// fail the observation rather than look like a build that simply had not
+/// contended for the lock.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_stderr_makes_the_lock_predicate_fail() {
+    let scratch = tempfile::tempdir().expect("create a scratch directory");
+    let base = utf8_path(&scratch);
+    let fixture = identity("fx_ab_1_0001", &base, &base);
+    let mut command = std::process::Command::new("sh");
+    command.args(["-c", "printf 'building'"]);
+
+    let build = spawn_redirected(&fixture, command).expect("the stub command should start");
+    let dir = Dir::open_ambient_dir(&base, ambient_authority()).expect("open the scratch target");
+    dir.remove_file("fx_ab_1_0001-build-stderr.log")
+        .expect("remove the redirected stderr log");
+
+    let error = build
+        .is_waiting_for_build_lock()
+        .expect_err("an unreadable stderr log must fail the observation");
+
+    assert!(
+        error.contains("fx_ab_1_0001-build-stderr.log"),
+        "the error must name the log it could not read: {error}",
+    );
+}
+
 /// A completed build whose stdout log has vanished keeps its status, identity
 /// and the surviving stderr.
 ///
@@ -196,5 +225,39 @@ fn an_unreadable_log_keeps_the_completed_status_and_surviving_stream() {
     assert!(
         error.contains("unreadable logs"),
         "the error must say which log could not be read: {error}",
+    );
+}
+
+/// An overrunning build is killed, reaped and reported, not left running.
+///
+/// The stub sleeps far longer than the bound, so the bounded wait must reach its
+/// timeout branch and return the kill-and-report diagnostic naming the deadline
+/// and the fixture. A wait that returned early, or that hung instead of
+/// failing, would not produce that error.
+#[cfg(unix)]
+#[test]
+fn a_build_that_overruns_its_deadline_is_killed_and_reported() {
+    let scratch = tempfile::tempdir().expect("create a scratch directory");
+    let base = utf8_path(&scratch);
+    let fixture = identity("fx_ab_1_0001", &base, &base);
+    let mut command = std::process::Command::new("sh");
+    command.args(["-c", "exec sleep 120"]);
+
+    let build = spawn_redirected(&fixture, command).expect("the stub command should start");
+    let error = match build.wait_within(std::time::Duration::from_millis(200)) {
+        Ok(log) => panic!(
+            "an overrunning child must fail the wait, got:\n{}",
+            log.as_str()
+        ),
+        Err(error) => error,
+    };
+
+    assert!(
+        error.contains("did not finish within"),
+        "the error must name the deadline it missed: {error}",
+    );
+    assert!(
+        error.contains("fx_ab_1_0001"),
+        "the error must name the fixture: {error}",
     );
 }

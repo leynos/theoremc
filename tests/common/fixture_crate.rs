@@ -84,7 +84,7 @@ impl FixtureCrate {
     /// manifest names no package, or fixture files cannot be written.
     pub fn new(cargo_toml: &str, lib_rs: &str) -> Result<Self, String> {
         let target_dir = shared_target_dir()?;
-        let reservations = Reservations::open(&target_dir)?;
+        let reservations = Reservations::open_or_create(&target_dir)?;
         let suffix = first_unused_suffix(unique_suffix, |candidate| reservations.claim(candidate))?;
         let (manifest, package_name) = with_unique_package_name(cargo_toml, &suffix)?;
         let temp_parent = std::env::temp_dir();

@@ -801,6 +801,29 @@ suite.
   triaging an intermittent failure: a spawn failure means the directory or
   program was absent, a completed failure means Cargo itself refused, and a
   lookup failure means the build succeeded but wrote its output elsewhere.
+- Fixture helpers that start a Cargo child live in two modules.
+  `tests/common/fixture_barrier.rs` supplies `install_barrier`, which installs
+  a build script that writes `barrier-ready` and then blocks until
+  `barrier-release` appears, and `precompile_barrier`, which builds that script
+  once with the release already present so a measured build reaches the barrier
+  without paying to compile it. `tests/common/fixture_running_build.rs` supplies
+  `RunningBuild`, the handle for a build that has started but not been waited
+  for, with `wait_within`, `abort` and `is_waiting_for_build_lock`.
+  `FixtureCrate::spawn_cargo_build` (`tests/common/fixture_crate.rs`) starts
+  one. The child's streams are redirected to files in the shared target, so a
+  test can inspect what Cargo has said without draining a pipe, and the target
+  rather than the fixture root holds them because the root may already be gone
+  when a failure is reported.
+- Every blocking fixture build carries one deadline,
+  `FIXTURE_BUILD_BOUND` in `tests/common/fixture_build.rs`, re-exported through
+  `tests/common/mod.rs` and `test_helpers`. It is one hour, chosen to sit
+  inside the nested-build allowance while still bounding a direct `cargo test`
+  run, which has no per-test deadline of its own. A child that overruns it is
+  killed, reaped and reported with the missed deadline and the fixture
+  identity; the same diagnostic shape is used when a spawn or a completed build
+  fails. `hermetic_cargo_build` (`tests/common/hermetic_cargo.rs`) is the plain
+  build's command, adding `CARGO_BUILD_BUILD_DIR`; it must not be used for
+  `cargo kani`, which keeps its own build directory.
 - To reproduce an intermittent fixture failure under a different temporary
   root, export it for the run, for example
   `TMPDIR=/data/tmp cargo nextest run -p theoremc --test build_suite_bdd`.

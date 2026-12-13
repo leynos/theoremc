@@ -128,7 +128,7 @@ impl Reservations {
     /// # Errors
     ///
     /// Returns an error when the root cannot be created or opened.
-    pub(super) fn open(target_dir: &Utf8Path) -> Result<Self, String> {
+    pub(super) fn open_or_create(target_dir: &Utf8Path) -> Result<Self, String> {
         let root_path = target_dir.join(RESERVATIONS);
         Dir::create_ambient_dir_all(&root_path, ambient_authority())
             .map_err(|error| path_error("creating", &root_path, &error))?;

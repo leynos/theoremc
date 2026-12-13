@@ -116,6 +116,26 @@ now an atomic one.
   missing operation and path when that happens, but they do not lock the target
   against it.
 
+## Addendum (2026-12-13): bounded fixture builds
+
+A shared warm target means a fixture build can be blocked on the target's
+build-directory lock by another build, so a wait that never returns would hang
+the suite rather than fail it. Nextest bounds each test, but a direct
+`cargo test` run does not, so the helpers carry their own deadline.
+
+- Every blocking fixture build waits with `RunningBuild::wait_within` under
+  `FIXTURE_BUILD_BOUND`, one hour, in `tests/common/fixture_build.rs`. The
+  bound covers the barrier warm-up and the measured builds alike.
+- A child that overruns is killed and reaped, and the failure reports the
+  deadline and the fixture identity. A spawn failure and a completed failure
+  keep their own labelled shapes. No path leaves a child holding the shared
+  lock after the wait returns.
+- The concurrency regression treats a build-directory lock notice as evidence
+  only when the child's stderr matches Cargo's full "Blocking waiting for file
+  lock on build directory" text; a package-cache wait is a different lock and
+  is rejected. The developer's guide records the helpers that start and hold
+  these builds.
+
 ## Consequences
 
 - A run on a warm target takes seconds; the first run pays for the dependencies

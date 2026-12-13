@@ -32,12 +32,12 @@ fn race_allocators(target: &Utf8Path, count: usize, offered: &[String]) -> HashS
         let thread_offered = offered.to_vec();
         workers.push(std::thread::spawn(move || {
             // Reach the barrier before any fallible setup. A worker that
-            // panicked in `Reservations::open` would otherwise never arrive,
+            // panicked in `Reservations::open_or_create` would otherwise never arrive,
             // and the remaining workers would block forever in `wait` while
             // the parent joins them.
             thread_gate.wait();
             let reservations =
-                Reservations::open(&thread_target).expect("open the reservation root");
+                Reservations::open_or_create(&thread_target).expect("open the reservation root");
             let mut candidates =
                 thread_offered
                     .into_iter()
@@ -188,7 +188,7 @@ fn a_scan_that_fails_stops_the_allocation_instead_of_calling_the_name_free() {
 #[test]
 fn a_pre_existing_reservation_marker_is_skipped() {
     let (_temp, root) = scratch_target();
-    let reservations = Reservations::open(&root).expect("open the reservation root");
+    let reservations = Reservations::open_or_create(&root).expect("open the reservation root");
     assert_eq!(
         reservations
             .claim(&Suffix::new("already"))
