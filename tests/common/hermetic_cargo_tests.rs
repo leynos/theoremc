@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 
 use camino::Utf8Path;
+use rstest::{fixture, rstest};
 
 use super::hermetic_cargo;
 
@@ -31,6 +32,10 @@ fn environment(command: &std::process::Command, name: &str) -> EnvState {
 }
 
 /// A prepared command for a fixture whose target and home are both its own.
+///
+/// Every case inspects the same command, so it is a shared `rstest` fixture
+/// rather than a call each test repeats.
+#[fixture]
 fn command() -> std::process::Command {
     hermetic_cargo(
         Utf8Path::new("/fixture"),
@@ -39,20 +44,22 @@ fn command() -> std::process::Command {
     )
 }
 
-#[test]
-fn builds_into_the_target_directory_it_was_given() {
+/// Checks that a fixture build writes into the target it was given.
+#[rstest]
+fn builds_into_the_target_directory_it_was_given(command: std::process::Command) {
     assert_eq!(
-        environment(&command(), "CARGO_TARGET_DIR"),
+        environment(&command, "CARGO_TARGET_DIR"),
         EnvState::Exported("/fixture/target".to_owned()),
         "an exported CARGO_TARGET_DIR must not win",
     );
 }
 
-#[test]
-fn removes_the_variables_that_would_move_or_share_the_build() {
+/// Checks that the variables that would move or share the build are removed.
+#[rstest]
+fn removes_the_variables_that_would_move_or_share_the_build(command: std::process::Command) {
     for variable in ["CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
         assert_eq!(
-            environment(&command(), variable),
+            environment(&command, variable),
             EnvState::Removed,
             "{variable} must be removed, not merely unset in the test"
         );
@@ -60,19 +67,20 @@ fn removes_the_variables_that_would_move_or_share_the_build() {
 }
 
 /// Checks that a fixture build exports its own Cargo home.
-#[test]
-fn resolves_from_the_fixture_cargo_home() {
+#[rstest]
+fn resolves_from_the_fixture_cargo_home(command: std::process::Command) {
     assert_eq!(
-        environment(&command(), "CARGO_HOME"),
+        environment(&command, "CARGO_HOME"),
         EnvState::Exported("/fixture/cargo-home".to_owned()),
         "a fixture build must take its own package-cache lock, not the caller's",
     );
 }
 
-#[test]
-fn runs_in_the_fixture_directory() {
+/// Checks that a fixture build runs in the fixture's manifest directory.
+#[rstest]
+fn runs_in_the_fixture_directory(command: std::process::Command) {
     assert_eq!(
-        command().get_current_dir(),
+        command.get_current_dir(),
         Some(std::path::Path::new("/fixture")),
         "a fixture build must run in the fixture's manifest directory",
     );
