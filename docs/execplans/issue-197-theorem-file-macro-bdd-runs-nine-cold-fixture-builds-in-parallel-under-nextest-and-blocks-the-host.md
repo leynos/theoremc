@@ -444,10 +444,13 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       timeout into an error instead of `FixtureOutcome::TimedOut`; and the
       module's imports were not gated, so a non-Linux build would warn under
       `-D warnings`. All three are fixed and the stale `date +%s` description is
-      corrected. A true non-Linux build is not available here: the only extra
-      target installed is Windows, and its cross-build fails in a third-party C
-      dependency (`blake3`), so the non-Linux path is checked by inspection and
-      by the gated imports rather than executed.
+      corrected. A subsequent reassessment found two residual non-Linux
+      warnings — a rebound-but-unused `started` and a test that read the
+      Linux-gated `SUPERVISOR_SCRIPT` on every target — both fixed. A FreeBSD
+      target was then installed, so `cargo check -p test-helpers --target
+      x86_64-unknown-freebsd --all-targets` with `-D warnings` now compiles the
+      fallback path cleanly, and `an_overrun_is_a_timeout_on_non_linux_hosts`
+      exercises its timeout mapping.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
