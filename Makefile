@@ -140,7 +140,11 @@ clean: ## Remove build artefacts
 # machine. Nothing else uses this home, so it sits inside the target directory
 # and `make clean` removes it with the rest of the build output. `make test`
 # exports the resolved path under the name the fixture helpers read.
-FIXTURE_CARGO_HOME ?= $(CURDIR)/target/theoremc-fixture-cargo-home
+# A host that exports `THEOREMC_FIXTURE_CARGO_HOME` (the name the fixture
+# helpers read) gets the same home here, so the fetch and a directly invoked
+# suite cannot populate different directories. Without one, the home is the
+# repository's, inside the target directory.
+FIXTURE_CARGO_HOME ?= $(if $(THEOREMC_FIXTURE_CARGO_HOME),$(THEOREMC_FIXTURE_CARGO_HOME),$(CURDIR)/target/theoremc-fixture-cargo-home)
 # One committed template per fixture dependency graph. `fixture-locks`
 # regenerates each one's lock; `tests/fixture_lock_contract.rs` holds them to
 # the workspace lock (concordat NC-001).

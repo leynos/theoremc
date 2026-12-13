@@ -3,7 +3,12 @@
 ## Status
 
 Accepted. Fixture crates that integration tests build with `cargo` share one
-warm target directory, start from the workspace lock, and build offline.
+warm target directory and build offline.
+
+Amended by the 2026-11-23 addendum below: the fixture no longer copies the
+workspace `Cargo.lock`; it seeds a committed template lock instead. The
+original decision text is preserved here as history; see
+[Amendments](#amendments).
 
 ## Date
 
@@ -69,6 +74,19 @@ carries serial 0012, and its serial is stable from this point.
 
 References to "ADR 011" or "ADR-011" in earlier discussions describe this
 decision. They are historical context only and do not name a current record.
+
+## Amendments
+
+- **2026-11-06, unique names.** The clock and sequence number alone could
+  repeat after the clock wrapped; a fixture now also takes the first suffix no
+  build directory holds.
+- **2026-11-12, renumbering.** This record moved from serial 011 to 0012 and
+  its serial is stable from that point.
+- **2026-11-23, template locks and a dedicated home.** The decision to copy
+  the workspace `Cargo.lock` into each fixture is replaced: each fixture seeds
+  a committed template lock with only its root entry renamed, resolves from a
+  dedicated Cargo home, and runs `--frozen`. The original decision text above
+  stays as history.
 
 ## Addendum (2026-11-23): fetch once, then build frozen
 

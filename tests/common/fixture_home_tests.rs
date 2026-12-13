@@ -8,6 +8,8 @@
 use camino::{Utf8Path, Utf8PathBuf};
 
 use mockable::MockEnv;
+use rstest::{fixture, rstest};
+use tempfile::TempDir;
 
 use super::{
     FIXTURE_CARGO_HOME_VARIABLE, fixture_cargo_home, prepared_cargo_home, resolved_cargo_home,
@@ -37,19 +39,30 @@ fn an_exported_fixture_home_wins() {
     );
 }
 
-/// A relative configured home must come back absolute.
+/// A temporary directory under the working directory, canonicalized.
+///
+/// Keeping the `TempDir` in the fixture result holds it open for the whole
+/// test, so cleanup happens after the consuming test rather than when a local
+/// binding is dropped.
+#[fixture]
+fn temp_root() -> Result<(TempDir, Utf8PathBuf), String> {
+    let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let root = Utf8Path::from_path(temp.path())
+        .ok_or_else(|| "temp dir path is not valid UTF-8".to_owned())?
+        .canonicalize_utf8()
+        .map_err(|error| error.to_string())?;
+    Ok((temp, root))
+}
+
+/// Checks that a relative home comes back absolute and keeps its name.
 ///
 /// Cargo resolves a relative `CARGO_HOME` against its own working directory,
 /// and every fixture build runs in the fixture's temporary directory. A
 /// relative home would therefore send each fixture to a different, empty
 /// cache, and every frozen build would fail. The value is injected rather than
 /// exported, so the test mutates no process state.
-/// Checks that a relative home comes back absolute and keeps its name.
-#[test]
+#[rstest]
 fn a_relative_fixture_home_is_resolved_to_an_absolute_path() -> Result<(), String> {
-    // A unique directory in the working directory, so a relative name can be
-    // handed over without two runs sharing one path. Keeping the `TempDir` in
-    // scope removes the directory when the test ends.
     let temp = tempfile::Builder::new()
         .prefix("relative-fixture-home-")
         .tempdir_in(".")
@@ -76,15 +89,14 @@ fn a_relative_fixture_home_is_resolved_to_an_absolute_path() -> Result<(), Strin
 }
 
 /// Checks that an absolute configured home survives unchanged.
-#[test]
-fn an_absolute_fixture_home_is_unchanged() -> Result<(), String> {
-    let temp = tempfile::tempdir().map_err(|error| error.to_string())?;
-    // Compare against the canonical spelling: the helper canonicalizes, and a
-    // temporary root containing a symlink would otherwise compare unequal.
-    let root = Utf8Path::from_path(temp.path())
-        .ok_or_else(|| "temp dir path is not valid UTF-8".to_owned())?
-        .canonicalize_utf8()
-        .map_err(|error| error.to_string())?;
+///
+/// The comparison uses the canonical spelling: the helper canonicalizes, and a
+/// temporary root containing a symlink would otherwise compare unequal.
+#[rstest]
+fn an_absolute_fixture_home_is_unchanged(
+    temp_root: Result<(TempDir, Utf8PathBuf), String>,
+) -> Result<(), String> {
+    let (_temp, root) = temp_root?;
     let configured = root.join("fixture-home");
 
     let home = prepared_cargo_home(Some(configured.clone()))?;
