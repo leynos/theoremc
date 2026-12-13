@@ -7,7 +7,7 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::{run_within, stop_after_timeout};
+use super::{run_within, stop_after_timeout, stop_after_timeout_within};
 
 /// A command that finishes well inside the bound reports its status.
 #[test]
@@ -87,5 +87,34 @@ fn a_helper_stopped_after_the_bound_reports_killed_and_reaped() {
     assert!(
         report.contains("killed and reaped"),
         "the report must confirm the observed reap: {report}",
+    );
+}
+
+/// A helper that ignores the signal and is not reaped is reported as such.
+///
+/// The helper ignores `SIGTERM`, and a zero reap grace means the child will not
+/// be observed to exit inside it. The message must say the child was not reaped
+/// within the grace period and must not claim "killed and reaped", so it never
+/// asserts a cleanup it did not establish.
+#[test]
+fn an_unreaped_helper_is_reported_as_not_reaped() {
+    let mut child = Command::new("sh")
+        .args(["-c", "trap '' TERM; exec sleep 30"])
+        .spawn()
+        .expect("start a helper that ignores SIGTERM");
+
+    let report = stop_after_timeout_within(&mut child, Duration::from_millis(10), Duration::ZERO);
+
+    // The helper ignores SIGTERM, so the kill signal does not stop it.
+    drop(child.kill());
+    drop(child.wait());
+
+    assert!(
+        report.contains("not reaped within the grace period"),
+        "the report must say the helper was not reaped in time: {report}",
+    );
+    assert!(
+        !report.contains("killed and reaped"),
+        "the report must not claim a reap it did not observe: {report}",
     );
 }

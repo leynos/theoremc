@@ -100,21 +100,37 @@ fn run_within(command: &mut std::process::Command, bound: Duration) -> Result<Ex
 
 /// Kills a helper that outlived its bound and reaps it without blocking.
 ///
-/// The kill itself can fail and the child can ignore it, so the message states
-/// only what actually happened: whether the kill was delivered, and whether the
-/// helper was then reaped inside a further grace period. A child still running
-/// after that is reported as unreaped rather than as killed.
+/// The kill and the reap are reported separately, because either can fail on
+/// its own: a `kill` error means no signal is known to have been delivered even
+/// if the child later exits, and a child that ignores the signal is not reaped.
+/// The message therefore states what was observed rather than assuming the
+/// kill succeeded.
 #[cfg(unix)]
 fn stop_after_timeout(child: &mut std::process::Child, bound: Duration) -> String {
+    stop_after_timeout_within(child, bound, Duration::from_secs(5))
+}
+
+/// As [`stop_after_timeout`], with an injectable reap grace for testing.
+#[cfg(unix)]
+fn stop_after_timeout_within(
+    child: &mut std::process::Child,
+    bound: Duration,
+    grace: Duration,
+) -> String {
     let mut notes = vec![format!("still running after {bound:?}")];
-    if let Err(error) = child.kill() {
-        notes.push(format!("could not signal it: {error}"));
+    let signalled = child.kill().is_ok();
+    if !signalled {
+        notes.push("the signal was not delivered".to_owned());
     }
-    let reap_deadline = Instant::now() + Duration::from_secs(5);
+    let reap_deadline = Instant::now() + grace;
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => {
+            Ok(Some(_)) if signalled => {
                 notes.push("killed and reaped".to_owned());
+                return notes.join("; ");
+            }
+            Ok(Some(_)) => {
+                notes.push("reaped without a delivered signal".to_owned());
                 return notes.join("; ");
             }
             Ok(None) if Instant::now() < reap_deadline => {
