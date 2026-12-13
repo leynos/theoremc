@@ -8,7 +8,7 @@ TARGET ?= cargo-theorem
 # fixture home's `bin` and on `PATH` only. A host whose `CARGO_HOME` is not the
 # default would otherwise install Kani where neither `make kani` nor the Kani
 # probe can find it.
-export PATH := $(if $(CARGO_HOME),$(CARGO_HOME)/bin:,$(HOME)/.cargo/bin:)$(HOME)/.bun/bin:$(PATH)
+export PATH := $(if $(CARGO_HOME),$(CARGO_HOME)/bin:)$(HOME)/.cargo/bin:$(HOME)/.bun/bin:$(PATH)
 
 CARGO ?= cargo
 WHITAKER ?= whitaker

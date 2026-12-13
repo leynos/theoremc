@@ -5,9 +5,10 @@
 Accepted. Fixture crates that integration tests build with `cargo` share one
 warm target directory and build offline.
 
-Amended by the 2026-11-23 addendum below: the fixture no longer copies the
-workspace `Cargo.lock`; it seeds a committed template lock instead. The
-original decision text is preserved here as history; see
+Amended by [ADR 0019](adr-0019-fetch-once-then-build-fixtures-frozen.md)
+(2026-11-23): the fixture no longer copies the workspace `Cargo.lock`; it seeds
+a committed template lock from a dedicated Cargo home and builds `--frozen`.
+The original decision text is preserved here as history; see
 [Amendments](#amendments).
 
 ## Date
@@ -82,11 +83,12 @@ decision. They are historical context only and do not name a current record.
   build directory holds.
 - **2026-11-12, renumbering.** This record moved from serial 011 to 0012 and
   its serial is stable from that point.
-- **2026-11-23, template locks and a dedicated home.** The decision to copy
-  the workspace `Cargo.lock` into each fixture is replaced: each fixture seeds
-  a committed template lock with only its root entry renamed, resolves from a
-  dedicated Cargo home, and runs `--frozen`. The original decision text above
-  stays as history.
+- **2026-11-23, template locks and a dedicated home.** Amended by
+  [ADR 0019](adr-0019-fetch-once-then-build-fixtures-frozen.md): the decision
+  to copy the workspace `Cargo.lock` into each fixture is replaced — each
+  fixture seeds a committed template lock with only its root entry renamed,
+  resolves from a dedicated Cargo home, and runs `--frozen`. The original
+  decision text above stays as history.
 
 ## Addendum (2026-11-23): fetch once, then build frozen
 
