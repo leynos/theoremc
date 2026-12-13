@@ -23,6 +23,11 @@ pub(crate) struct StandardFlags<'a>(pub(crate) &'a str);
 #[derive(Clone, Copy, Debug)]
 struct CrateAttribute<'a>(&'a str);
 
+/// A `-Z` option's text after the `-Z` prefix, or a whole flag when there is
+/// no prefix.
+#[derive(Clone, Copy, Debug)]
+struct OptionText<'a>(&'a str);
+
 /// The value of `CARGO_ENCODED_RUSTFLAGS`, whose arguments are separated by the
 /// unit separator rather than whitespace.
 #[derive(Clone, Copy, Debug)]
@@ -31,17 +36,6 @@ struct EncodedFlags<'a>(&'a str);
 /// An environment variable's name, as an error reports it.
 #[derive(Clone, Copy, Debug)]
 struct VariableName<'a>(&'a str);
-
-/// One inherited or candidate `rustc` argument.
-///
-/// A `-Z` option, an option value and a plain flag are all arguments, and
-/// naming the type keeps a function's parameters from reading as bare strings.
-#[derive(Clone, Copy, Debug)]
-struct Argument<'a>(&'a str);
-
-/// The name part of a `-Z` option, before any `=`, as written by the caller.
-#[derive(Clone, Copy, Debug)]
-struct OptionName<'a>(&'a str);
 
 /// The development build standard: the parallel `rustc` frontend and, on
 /// Linux, the `mold` linker, matching `.cargo/config.toml` and the Makefile.
@@ -135,47 +129,51 @@ pub(crate) fn reject_unfilterable_flags(inherited: &[String]) -> Result<(), Stri
 ///
 /// `-Zcrate-attr` is spelled joined (`-Zcrate-attr=...`), separated
 /// (`-Zcrate-attr value`) or split (`-Z crate-attr=...`). Rustc normalizes `-`
-/// and `_` in an option name, so `-Zcrate_attr=` is the same option. Every form
-/// is read here so none slips past a joined-only check.
+/// and `_` in an option name, so `-Zcrate_attr=` is the same option.
+///
+/// Every form requires the `-Z` prefix, because a prefix-free argument can be
+/// ordinary `--cfg` input: a bare `crate_attr` is a valid cfg value, and the
+/// argument after it is not an injected attribute.
 fn injecting_crate_attribute(inherited: &[String], index: usize) -> Option<CrateAttribute<'_>> {
-    let flag = Argument(inherited.get(index)?.as_str());
-    if let Some(joined) = joined_crate_attribute(flag) {
-        return Some(CrateAttribute(joined));
+    let flag = OptionText(inherited.get(index)?.as_str());
+    if let Some(attribute) = flag
+        .0
+        .strip_prefix("-Z")
+        .and_then(|option| crate_attribute_value(OptionText(option)))
+    {
+        return Some(CrateAttribute(attribute));
     }
-    if is_bare_crate_attribute(flag) {
+    if flag
+        .0
+        .strip_prefix("-Z")
+        .is_some_and(|option| is_crate_attribute_option(OptionText(option)))
+    {
         return inherited.get(index + 1).map(|value| CrateAttribute(value));
     }
-    if flag.0 == "-Z" {
-        return inherited
+    if flag.0 == "-Z"
+        && let Some(attribute) = inherited
             .get(index + 1)
-            .and_then(|value| joined_crate_attribute(Argument(value)))
-            .map(CrateAttribute);
+            .and_then(|value| crate_attribute_value(OptionText(value)))
+    {
+        return Some(CrateAttribute(attribute));
     }
     None
 }
 
-/// Returns the attribute a `crate-attr=...` option names, with or without a
-/// leading `-Z`, comparing the option name with `-` and `_` treated alike.
+/// Returns the value of a `crate-attr=...` option, if the name matches.
 ///
-/// The optional prefix lets the same check read a joined `-Zcrate-attr=...`
-/// flag and the value that follows a bare `-Z`.
-fn joined_crate_attribute(option: Argument<'_>) -> Option<&str> {
-    let without_prefix = option.0.strip_prefix("-Z").unwrap_or(option.0);
-    let (name, value) = without_prefix.split_once('=')?;
-    (normalize_option_name(OptionName(name)) == "crate-attr").then_some(value)
+/// `option` is the text after any `-Z`, so the same check serves the joined and
+/// split spellings. A `--cfg crate_attr=...` value has no `-Z` prefix and
+/// reaches this function only through text that does, so it is not mistaken for
+/// an injected attribute.
+fn crate_attribute_value(option: OptionText<'_>) -> Option<&str> {
+    let (name, value) = option.0.split_once('=')?;
+    is_crate_attribute_option(OptionText(name)).then_some(value)
 }
 
-/// Reports whether `flag` is a separated `-Zcrate-attr`, whose value is the
-/// next argument and whose option name may use either spelling.
-fn is_bare_crate_attribute(flag: Argument<'_>) -> bool {
-    flag.0
-        .strip_prefix("-Z")
-        .is_some_and(|option| normalize_option_name(OptionName(option)) == "crate-attr")
-}
-
-/// Canonicalizes an option name the way rustc does, with `_` read as `-`.
-fn normalize_option_name(name: OptionName<'_>) -> String {
-    name.0.replace('_', "-")
+/// Reports whether `name` is the `crate-attr` option, with `_` read as `-`.
+fn is_crate_attribute_option(name: OptionText<'_>) -> bool {
+    name.0.replace('_', "-") == "crate-attr"
 }
 
 /// Reports whether `attribute` sets a lint level.

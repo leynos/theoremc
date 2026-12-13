@@ -201,6 +201,11 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
     "crate attribute"
 )]
 #[case::underscore_joined(&["-Zcrate_attr=allow(unexpected_cfgs)"], "crate attribute")]
+#[case::separated_hyphen(&["-Zcrate-attr", "allow(unexpected_cfgs)"], "crate attribute")]
+#[case::separated_underscore(
+    &["-Zcrate_attr", "allow(unexpected_cfgs)"],
+    "crate attribute"
+)]
 #[case::underscore_split(&["-Z", "crate_attr=allow(unexpected_cfgs)"], "crate attribute")]
 #[case::behind_a_string_literal(
     &["-Zcrate-attr=cfg_attr(all(), doc = \"https://example.invalid\", allow(unexpected_cfgs))"],
@@ -252,5 +257,22 @@ fn the_inherited_flags_are_read_through_the_environment() {
         inherited_rustflags(&environment),
         Ok(flags(&["-Zthreads=8", "-D"])),
         "the encoded value must come from the injected environment"
+    );
+}
+
+/// Checks that a `--cfg` value is not mistaken for an injected attribute.
+///
+/// A conditional-compilation key may name anything, including text that looks
+/// like the crate attribute; only a `-Z` option injects one, so a plain value
+/// must pass the bypass check — both a `key=value` pair and a bare key whose
+/// next argument happens to be a lint flag.
+#[rstest]
+#[case::cfg_key_value(&["--cfg", "crate_attr=allow(unexpected_cfgs)"])]
+#[case::cfg_bare_key_before_a_denial(&["--cfg", "crate_attr", "--deny=unused_variables"])]
+fn a_cfg_value_resembling_a_crate_attribute_is_accepted(#[case] inherited: &[&str]) {
+    assert_eq!(
+        reject_unfilterable_flags(&flags(inherited)),
+        Ok(()),
+        "a cfg value with no -Z prefix must be accepted"
     );
 }
