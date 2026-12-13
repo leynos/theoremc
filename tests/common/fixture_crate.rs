@@ -82,8 +82,9 @@ impl FixtureCrate {
     /// build runs `--frozen` and would rather fail than re-resolve.
     ///
     /// `environment` supplies the fixture Cargo home. A test binary passes
-    /// [`ProcessEnvironment`](super::fixture_isolation::ProcessEnvironment); a
-    /// test passes its own, so no fixture helper reads ambient state.
+    /// [`PROCESS_ENVIRONMENT`](super::fixture_isolation::PROCESS_ENVIRONMENT);
+    /// a test passes its own [`Env`], so no fixture helper reads ambient
+    /// state.
     ///
     /// # Errors
     ///

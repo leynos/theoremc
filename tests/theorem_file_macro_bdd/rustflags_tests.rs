@@ -244,3 +244,21 @@ fn the_inherited_flags_are_read_through_the_environment() {
         "the encoded value must come from the injected environment"
     );
 }
+
+/// Checks that a commented-out `allow` at the start of an attribute is still a
+/// suppression.
+///
+/// A crate attribute is passed through verbatim, so a leading comment does not
+/// change what rustc reads; the first word is a comment marker, not the level,
+/// which a first-token-only check would miss.
+#[test]
+fn a_commented_lint_attribute_is_rejected() {
+    let error = reject_unfilterable_flags(&flags(&[
+        "-Zcrate-attr=// comment\n#[allow(unexpected_cfgs)]",
+    ]))
+    .expect_err("a commented allow attribute must fail the strict build");
+    assert!(
+        error.contains("crate attribute"),
+        "the error must name the crate attribute, got: {error}"
+    );
+}

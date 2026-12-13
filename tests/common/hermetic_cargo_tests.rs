@@ -59,6 +59,7 @@ fn removes_the_variables_that_would_move_or_share_the_build() {
     }
 }
 
+/// Checks that a fixture build exports its own Cargo home.
 #[test]
 fn resolves_from_the_fixture_cargo_home() {
     assert_eq!(
