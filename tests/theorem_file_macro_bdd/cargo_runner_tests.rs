@@ -8,12 +8,22 @@ use std::cell::Cell;
 use std::env::VarError;
 use std::ffi::{OsStr, OsString};
 
+use camino::Utf8PathBuf;
 use rstest::rstest;
 
 use super::{
-    KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from,
-    reject_unfilterable_flags, run_kani_check,
+    CargoGuard, CargoSubcommand, KaniOutcome, cargo_run_output, classify_kani_run,
+    compose_rustflags, inherited_rustflags_from, reject_unfilterable_flags, run_kani_check,
 };
+
+/// An absolute fixture root inside the platform's temporary directory.
+///
+/// The runner rejects a non-absolute target, and `/fixture` has no drive prefix
+/// on Windows, so the spawn test derives its paths from `temp_dir()`.
+fn fixture_root() -> Utf8PathBuf {
+    Utf8PathBuf::from_path_buf(std::env::temp_dir())
+        .expect("the temporary directory path is valid UTF-8")
+}
 
 /// The loader failure observed when Kani's toolchain cannot start.
 const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
@@ -266,7 +276,30 @@ fn an_unreadable_flag_variable_names_the_variable() {
     );
 }
 
-/// Checks that a joined `--force-warn` cannot bypass the warning denial.
+/// A spawn with a missing working directory names the command and the path.
+///
+/// Both common spawn failures report "No such file or directory"; only the
+/// named subcommand and directory distinguish a missing program from a missing
+/// fixture root. The directory here cannot exist, so the run fails before any
+/// Cargo work starts.
+#[test]
+fn a_spawn_failure_names_the_command_and_working_directory() {
+    let manifest = fixture_root().join("missing-fixture-root");
+    let guard = CargoGuard::acquire();
+
+    let error = cargo_run_output(&manifest, &fixture_root(), CargoSubcommand::Build, &guard)
+        .expect_err("a missing working directory must fail the run");
+
+    assert!(
+        error.contains("running `cargo build"),
+        "the error must name the subcommand, got: {error}"
+    );
+    assert!(
+        error.contains(&manifest.to_string()),
+        "the error must name the working directory, got: {error}"
+    );
+}
+
 #[test]
 fn a_joined_force_warn_is_rejected() {
     let error = reject_unfilterable_flags(&flags(&["--force-warn=unexpected_cfgs"]))

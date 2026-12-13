@@ -259,7 +259,7 @@ fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Resul
         "concurrent_second",
     )?;
 
-    precompile_barrier(&first)?;
+    precompile_barrier(&first, FIXTURE_BUILD_BOUND)?;
     // The warm build left the crate fresh; touch a rerun-if-changed input so the
     // measured build runs the barrier script again.
     first.write_with_advanced_mtime(
@@ -333,7 +333,7 @@ fn a_sibling_build_and_clean_up_do_not_disturb_another_fixtures_suite() -> Resul
 
     // Compile the barrier script before measuring readiness, so the deadline
     // bounds the barrier wait rather than the compiler.
-    precompile_barrier(&builder)?;
+    precompile_barrier(&builder, FIXTURE_BUILD_BOUND)?;
     // The warm build left the crate fresh; touch a rerun-if-changed input so the
     // measured build runs the barrier script again.
     builder.write_with_advanced_mtime(
@@ -354,7 +354,7 @@ fn a_sibling_build_and_clean_up_do_not_disturb_another_fixtures_suite() -> Resul
     }
     drop(sibling);
     builder.write(Utf8Path::new(BARRIER_RELEASE_FILE), "release")?;
-    builder_build.wait()?;
+    builder_build.wait_within(CONCURRENT_BUILD_BOUND)?;
     require_only_own_theorem(
         &generated_suite_contents(&builder)?,
         "sibling_kept",

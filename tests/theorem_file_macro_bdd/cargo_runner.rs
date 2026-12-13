@@ -71,15 +71,9 @@ pub(crate) fn cargo_run_output(
     subcommand: CargoSubcommand,
     _guard: &CargoGuard<'_>,
 ) -> Result<String, String> {
-    let output = prepared_command(subcommand, manifest_dir, target_dir)?
-        .args(subcommand.args())
+    let output = command_for(subcommand, manifest_dir, target_dir)?
         .output()
-        .map_err(|error| {
-            format!(
-                "running `cargo {}` in {manifest_dir}: {error}",
-                subcommand.args().join(" "),
-            )
-        })?;
+        .map_err(|error| spawn_failure(subcommand, manifest_dir, &error))?;
     command_result(subcommand, &output)
 }
 
@@ -108,12 +102,11 @@ pub(crate) fn cargo_run_denying_warnings(
     let inherited = inherited_rustflags()?;
     reject_unfilterable_flags(&inherited)?;
     let encoded = compose_rustflags(STANDARD_RUSTFLAGS, &inherited).join("\u{1f}");
-    let output = prepared_command(subcommand, manifest_dir, target_dir)?
-        .args(subcommand.args())
+    let output = command_for(subcommand, manifest_dir, target_dir)?
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", encoded)
         .output()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| spawn_failure(subcommand, manifest_dir, &error))?;
     command_result(subcommand, &output).map(|_| ())
 }
 
@@ -130,6 +123,37 @@ fn compose_rustflags(standard: &str, inherited: &[String]) -> Vec<String> {
     composed.push("-D".to_owned());
     composed.push("warnings".to_owned());
     composed
+}
+
+/// Builds the child command, with the subcommand's own arguments.
+///
+/// Both Cargo paths go through here so a spawn failure carries the same
+/// subcommand and directory context whichever path produced it.
+fn command_for(
+    subcommand: CargoSubcommand,
+    manifest_dir: &Utf8Path,
+    target_dir: &Utf8Path,
+) -> Result<Command, String> {
+    let mut command = prepared_command(subcommand, manifest_dir, target_dir)?;
+    command.args(subcommand.args());
+    Ok(command)
+}
+
+/// Formats a spawn failure with the subcommand and its working directory.
+///
+/// A spawn failure happens before the child runs, and the common causes — a
+/// missing program and a missing working directory — both report
+/// "No such file or directory". Naming the subcommand and the directory makes
+/// the two distinguishable.
+pub(crate) fn spawn_failure(
+    subcommand: CargoSubcommand,
+    manifest_dir: &Utf8Path,
+    error: &std::io::Error,
+) -> String {
+    format!(
+        "running `cargo {}` in `{manifest_dir}`: {error}",
+        subcommand.args().join(" "),
+    )
 }
 
 /// Builds the child command appropriate to `subcommand`.

@@ -124,3 +124,74 @@ fn a_build_that_cannot_start_names_the_command_and_the_missing_directory() {
         "the error must name the fixture package: {error}",
     );
 }
+
+/// A log that cannot be created names the fixture it belongs to.
+///
+/// The redirection happens before Cargo starts, so a missing target directory
+/// fails here rather than in the child. Without the identity, the error names
+/// only a path the caller may not recognise.
+#[test]
+fn an_uncreatable_build_log_names_the_fixture() {
+    let scratch = tempfile::tempdir().expect("create a scratch directory");
+    let base = utf8_path(&scratch);
+    let absent_target = base.join("target-that-does-not-exist");
+    let fixture = identity("fx_ab_1_0001", &base, &absent_target);
+    let command = std::process::Command::new("cargo");
+
+    let error = match spawn_redirected(&fixture, command) {
+        Ok(_) => panic!("a log under an absent target cannot be created"),
+        Err(error) => error,
+    };
+
+    assert!(
+        error.contains("fx_ab_1_0001"),
+        "the error must name the fixture package: {error}",
+    );
+    assert!(
+        error.contains(&absent_target.to_string()),
+        "the error must name the target it tried: {error}",
+    );
+}
+
+/// A completed build whose log has vanished keeps its status and identity.
+///
+/// Removing the redirected file after the spawn leaves the child holding an
+/// unlinked handle, so the build itself succeeds and only the read fails. The
+/// error must still report the completed status, the command and the fixture
+/// rather than substituting an empty log.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_build_log_keeps_the_completed_status() {
+    let scratch = tempfile::tempdir().expect("create a scratch directory");
+    let base = utf8_path(&scratch);
+    let fixture = identity("fx_ab_1_0001", &base, &base);
+    let mut command = std::process::Command::new("sh");
+    command.args(["-c", "printf 'out-text'; printf 'err-text' >&2"]);
+
+    let build = spawn_redirected(&fixture, command).expect("the stub command should start");
+    let dir = Dir::open_ambient_dir(&base, ambient_authority()).expect("open the scratch target");
+    for name in [
+        "fx_ab_1_0001-build-stdout.log",
+        "fx_ab_1_0001-build-stderr.log",
+    ] {
+        dir.remove_file(name).expect("remove the redirected log");
+    }
+
+    let error = match build.wait_within(std::time::Duration::from_secs(60)) {
+        Ok(log) => panic!("a removed log cannot be read back, got:\n{}", log.as_str()),
+        Err(error) => error,
+    };
+
+    assert!(
+        error.contains("finished with status"),
+        "the error must keep the completed status: {error}",
+    );
+    assert!(
+        error.contains("fx_ab_1_0001"),
+        "the error must name the fixture: {error}",
+    );
+    assert!(
+        error.contains("unreadable logs"),
+        "the error must say the logs could not be read: {error}",
+    );
+}

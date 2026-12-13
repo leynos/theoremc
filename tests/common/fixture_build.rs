@@ -6,6 +6,7 @@
 //! captured failure says which one happened.
 
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use camino::{Utf8Path, Utf8PathBuf};
 
@@ -19,6 +20,14 @@ use super::hermetic_cargo::hermetic_cargo_build;
 
 /// The directory Cargo writes build-script output under, relative to a target.
 const BUILD_SUBDIRECTORY: &str = "debug/build";
+
+/// The deadline every blocking fixture build carries.
+///
+/// Nextest bounds each test, but a direct `cargo test` run does not, so a
+/// fixture build that never finishes must fail with the child reaped rather
+/// than hang the suite. An hour matches the bound the concurrency suite applies
+/// to its own builds and is well inside the nested-build allowance.
+pub(super) const FIXTURE_BUILD_BOUND: Duration = Duration::from_secs(3600);
 
 /// Identifies the fixture whose build or lookup is being described.
 #[derive(Clone)]
@@ -90,8 +99,12 @@ fn spawn_redirected(
     let stderr_path = identity
         .target_dir
         .join(format!("{}-{BUILD_STDERR_FILE}", identity.package_name));
-    let stdout = create_log(&stdout_path)?.into_std();
-    let stderr = create_log(&stderr_path)?.into_std();
+    let stdout = create_log(&stdout_path)
+        .map_err(|error| format!("{error}; {}", identity.describe()))?
+        .into_std();
+    let stderr = create_log(&stderr_path)
+        .map_err(|error| format!("{error}; {}", identity.describe()))?
+        .into_std();
     command
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
@@ -114,10 +127,11 @@ fn spawn_redirected(
 /// # Errors
 ///
 /// Returns a message naming the command and directory when Cargo cannot start,
-/// the exit status with labelled streams when it fails, and an empty log on
+/// the exit status with labelled streams when it fails, the fixture identity
+/// when the child outlives [`FIXTURE_BUILD_BOUND`], and an empty log on
 /// success.
 pub(super) fn build_log(identity: &FixtureIdentity) -> Result<BuildLog, String> {
-    spawn_build(identity)?.wait()
+    spawn_build(identity)?.wait_within(FIXTURE_BUILD_BOUND)
 }
 
 /// Reads the theorem suite the fixture's build script generated.

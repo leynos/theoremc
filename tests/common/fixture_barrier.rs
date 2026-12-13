@@ -74,13 +74,19 @@ pub fn install_barrier(fixture: &FixtureCrate) -> Result<(), String> {
 /// release and readiness files are removed afterwards, and the caller must touch
 /// a `rerun-if-changed` input so Cargo runs the script again.
 ///
+/// The warm-up is still a Cargo child, so it carries the same deadline as the
+/// measured build: a direct `cargo test` run has no outer bound of its own.
+///
 /// # Errors
 ///
-/// Returns the same errors as [`FixtureCrate::cargo_build`] and
-/// [`FixtureCrate::write`].
-pub fn precompile_barrier(fixture: &FixtureCrate) -> Result<(), String> {
+/// Returns the same errors as [`FixtureCrate::write`], and the bounded wait's
+/// diagnostic when the warm-up overruns or Cargo fails.
+pub fn precompile_barrier(
+    fixture: &FixtureCrate,
+    bound: std::time::Duration,
+) -> Result<(), String> {
     fixture.write(Utf8Path::new(BARRIER_RELEASE_FILE), "warm")?;
-    fixture.cargo_build()?;
+    fixture.spawn_cargo_build()?.wait_within(bound)?;
     remove(fixture, BARRIER_RELEASE_FILE)?;
     remove(fixture, BARRIER_READY_FILE)
 }

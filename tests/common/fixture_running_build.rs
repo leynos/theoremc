@@ -136,13 +136,29 @@ impl RunningBuild {
     }
 
     /// Collects the output of a child that has already exited.
+    ///
+    /// A log that cannot be read must not hide the completed status, so the
+    /// status and the surviving stream stay in the error alongside the reason
+    /// the other stream is missing.
     fn finish_status(&mut self, status: std::process::ExitStatus) -> Result<BuildLog, String> {
         self.child = None;
+        let mut unreadable = Vec::new();
         let output = std::process::Output {
             status,
-            stdout: read_log(&self.stdout_path())?,
-            stderr: read_log(&self.stderr_path())?,
+            stdout: read_log_or_record(&self.stdout_path(), &mut unreadable),
+            stderr: read_log_or_record(&self.stderr_path(), &mut unreadable),
         };
+        if !unreadable.is_empty() {
+            return Err(format!(
+                "{} finished with status {}; {}\nstdout:\n{}\nstderr:\n{}\nunreadable logs: {}",
+                command_run::describe(&self.command),
+                output.status,
+                self.identity.describe(),
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+                unreadable.join("; "),
+            ));
+        }
         self.finish(&output)
     }
 
