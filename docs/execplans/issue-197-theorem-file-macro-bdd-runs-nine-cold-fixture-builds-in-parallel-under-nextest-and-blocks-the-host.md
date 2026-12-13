@@ -494,6 +494,17 @@ completes, and while it runs `pgrep -fc 'cargo build'` never exceeds 1.
       supervisor's pid probe became a typed `Descendant` value that owns the id,
       so no probe takes a string argument and the duplicated polling loop is
       gone. Both changes are covered by passing tests.
+- [ ] (2026-12-13T18:00Z) `main` advanced with #284 ("Fetch once, then run the
+      BDD tests' nested cargo calls --frozen"), which rebuilt the fixture
+      infrastructure — a dedicated fixture Cargo home, `--frozen` builds, seeded
+      lock templates under `tests/fixtures/`, and an injected `mockable::Env` —
+      but kept the in-process `Mutex`/`CargoGuard` that #197 exists to replace.
+      The merge conflicts across 16 files and 46 hunks because both branches
+      rewrote the same modules. The integration takes #284 as the base and
+      re-applies #197's cross-process `flock` entry point, the Linux `sh`
+      supervisor, the `FixtureBudget`, and the fixture sources under the shared
+      target on top of it, so the frozen builds still run one at a time across
+      processes. This is in progress.
 - [ ] Mark the plan COMPLETE once the final CodeRabbit pass is clear.
 
 ## Surprises & discoveries
