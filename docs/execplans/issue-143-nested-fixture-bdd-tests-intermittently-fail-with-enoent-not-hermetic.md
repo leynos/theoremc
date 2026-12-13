@@ -511,3 +511,21 @@ plan above, which remains the historical implementation record.
   approved; no explicit escalation record exists. The assignment to merge this
   candidate is the only authorization on record, and the overage remains a
   decision the user may decline.
+
+## Second rebase delivery record (2026-12-13)
+
+`main` advanced from `ac1b305` to `21314426` while this candidate was in
+review, so the branch was replayed onto it again. The conflict was in
+`tests/theorem_file_macro_bdd/cargo_runner_tests.rs`, which both sides had
+grown: `main` added the strict-warning flag-composition suite, and this branch
+added the prepared-command build-directory suite. Both are kept. The merge also
+kept `main`'s `prepared_command` dispatch, so the strict-warning path pins the
+build directory for a plain build exactly as the ordinary path does.
+
+Measured against `21314426`, the candidate changes 25 non-ExecPlan files, adds
+1,250 net nonblank, non-comment Rust lines, and adds 91 documentation lines
+outside the ExecPlan. The tolerance breach reported above therefore stands
+unchanged in kind: the file and code counts remain over the plan's thresholds
+for the same reason, and the documentation count stays inside its 250-line
+threshold. No escalation record exists for this second rebase either.
+
