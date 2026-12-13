@@ -31,7 +31,7 @@ fn parse_configuration(document: &str) -> Result<TomlValue, String> {
 /// Returns the configured `excluded_paths` entries.
 fn exclusions(configuration: &TomlValue) -> Vec<String> {
     let table = configuration.get("no_std_fs_operations");
-    let nested = table.and_then(|table| table.get("excluded_paths"));
+    let nested = table.and_then(|section| section.get("excluded_paths"));
     // A root key is read only when the Whitaker table is absent; a table that
     // simply has no exclusions must not fall through to an inactive root value.
     let root = if table.is_none() {
