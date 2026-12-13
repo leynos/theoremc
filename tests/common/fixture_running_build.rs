@@ -18,6 +18,19 @@ use super::command_run;
 use super::fixture_build::FixtureIdentity;
 use super::io_context::path_error;
 
+/// Cargo's notice that it is waiting for the shared build-directory lock.
+///
+/// The bare phrase `Blocking waiting for file lock` also covers the package
+/// cache, and two builds can contend on that cache without sharing a build
+/// directory. Matching the whole notice keeps the contention evidence specific
+/// to the lock the fixtures are meant to share.
+const BUILD_DIRECTORY_LOCK: &str = "Blocking waiting for file lock on build directory";
+
+/// Returns whether `stderr` contains Cargo's build-directory lock notice.
+fn contains_build_directory_lock(stderr: &str) -> bool {
+    stderr.contains(BUILD_DIRECTORY_LOCK)
+}
+
 /// Suffix of the file a fixture build redirects its standard output to.
 pub(super) const BUILD_STDOUT_FILE: &str = "build-stdout.log";
 
@@ -141,14 +154,17 @@ impl RunningBuild {
         ))
     }
 
-    /// Returns whether the child has written `needle` to standard error.
+    /// Returns whether the child is waiting for the shared build-directory lock.
     ///
-    /// This reports what the child has said so far, so a test can wait for
-    /// Cargo's build-directory lock notice without draining a pipe.
+    /// The bare phrase `Blocking waiting for file lock` also covers the package
+    /// cache, which two builds can contend on without sharing the build
+    /// directory. Only the full build-directory notice is evidence of the lock
+    /// this fixture deliberately shares.
     #[must_use]
-    pub fn stderr_contains(&self, needle: &str) -> bool {
-        read_log(&self.stderr_path())
-            .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains(needle))
+    pub fn is_waiting_for_build_lock(&self) -> bool {
+        read_log(&self.stderr_path()).is_ok_and(|bytes| {
+            contains_build_directory_lock(String::from_utf8_lossy(&bytes).as_ref())
+        })
     }
 
     /// Kills the build, reaps it and reports its output as a failure.
@@ -318,3 +334,7 @@ pub(super) fn create_log(path: &Utf8Path) -> Result<cap_std::fs_utf8::File, Stri
     dir.create(name)
         .map_err(|error| path_error("creating the build log", path, &error))
 }
+
+#[cfg(test)]
+#[path = "fixture_running_build_tests.rs"]
+mod tests;

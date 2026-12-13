@@ -3,7 +3,6 @@
 //! They cover the Kani probe-and-run policy, the child build's flag
 //! composition, and the build-directory policy of each subcommand, all of
 //! which decide whether a scenario runs or skips.
-
 use std::cell::Cell;
 use std::env::VarError;
 use std::ffi::{OsStr, OsString};
@@ -15,6 +14,16 @@ use super::{
     CargoSubcommand, KaniOutcome, classify_kani_run, compose_rustflags, inherited_rustflags_from,
     prepared_command, reject_unfilterable_flags, run_kani_check,
 };
+
+/// An absolute fixture root inside the platform's temporary directory.
+///
+/// The runner rejects a target that is not absolute, and a literal `/fixture`
+/// is not absolute on Windows because it has no drive prefix. Deriving the
+/// root from the platform's temporary directory keeps these cases portable.
+fn fixture_root() -> Utf8PathBuf {
+    let root = std::env::temp_dir();
+    Utf8PathBuf::from_path_buf(root).expect("the temporary directory path is valid UTF-8")
+}
 
 /// The loader failure observed when Kani's toolchain cannot start.
 const LOADER_ERROR: &str = "error while loading shared libraries: libLLVM.so";
@@ -310,16 +319,6 @@ fn ordinary_inherited_flags_pass_the_bypass_check() {
     );
 }
 
-/// An absolute fixture root inside the platform's temporary directory.
-///
-/// The runner rejects a target that is not absolute, and a literal `/fixture`
-/// is not absolute on Windows because it has no drive prefix. Deriving the
-/// root from the platform's temporary directory keeps these cases portable.
-fn fixture_root() -> Utf8PathBuf {
-    let root = std::env::temp_dir();
-    Utf8PathBuf::from_path_buf(root).expect("the temporary directory path is valid UTF-8")
-}
-
 /// What a prepared command records for one environment variable.
 ///
 /// `std::process::Command` distinguishes three cases and the tests must too:
@@ -327,13 +326,11 @@ fn fixture_root() -> Utf8PathBuf {
 /// which is exactly what the fixture exists to prevent.
 #[derive(Debug, PartialEq, Eq)]
 enum EnvState {
-    /// The command neither sets nor removes the variable.
-    Untouched,
-    /// The command removes the variable from the child environment.
-    Removed,
     /// The command neither sets nor removes the variable, so the child
     /// inherits the caller's value.
     Untouched,
+    /// The command removes the variable from the child environment.
+    Removed,
     /// The variable is exported with this value.
     Exported(String),
 }

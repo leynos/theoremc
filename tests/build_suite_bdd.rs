@@ -17,6 +17,14 @@ fn generated_suite_contents(fixture: &FixtureCrate) -> Result<String, String> {
     fixture.generated_suite_contents()
 }
 
+/// Builds `fixture` under a local deadline, reaping it if it overruns.
+fn bounded_build(fixture: &FixtureCrate) -> Result<(), String> {
+    fixture
+        .spawn_cargo_build()?
+        .wait_within(FIXTURE_BUILD_BOUND)
+        .map(|_| ())
+}
+
 fn assert_sorted_suite_order(contents: &str) -> Result<(), String> {
     let a = contents
         .find("theorems/a.theorem")
@@ -48,7 +56,7 @@ fn then_the_crate_compiles_successfully_with_the_generated_suite() -> Result<(),
         SUITE_FIXTURE_LIB_RS,
     )?;
     // No theorems directory created - testing empty suite case
-    fixture.cargo_build()?;
+    bounded_build(&fixture)?;
     Ok(())
 }
 
@@ -65,7 +73,7 @@ fn then_the_single_theorem_is_included_automatically_and_the_crate_compiles() ->
     )?;
     fixture.write(Utf8Path::new("theorems/single.theorem"), TRIVIAL_THEOREM)?;
 
-    fixture.cargo_build()?;
+    bounded_build(&fixture)?;
     Ok(())
 }
 
@@ -84,7 +92,7 @@ fn then_all_theorems_compile_in_deterministic_suite_order() -> Result<(), String
     fixture.write(Utf8Path::new("theorems/a.theorem"), TRIVIAL_THEOREM)?;
     fixture.write(Utf8Path::new("theorems/m.theorem"), TRIVIAL_THEOREM)?;
 
-    fixture.cargo_build()?;
+    bounded_build(&fixture)?;
     assert_sorted_suite_order(&generated_suite_contents(&fixture)?)?;
     Ok(())
 }
@@ -168,8 +176,8 @@ fn fixtures_sharing_a_target_read_only_their_own_generated_suite() -> Result<(),
     let second = fixture_with_theorem("only_second")?;
     require_shared_target_and_lock(&[&first, &second])?;
 
-    first.cargo_build()?;
-    second.cargo_build()?;
+    bounded_build(&first)?;
+    bounded_build(&second)?;
 
     require_only_own_theorem(
         &generated_suite_contents(&first)?,
@@ -200,6 +208,12 @@ fn require_barrier_ready(builder: &FixtureCrate) -> Result<(), String> {
 /// The two builds are given a finite local bound even outside nextest.
 const CONCURRENT_BUILD_BOUND: Duration = Duration::from_secs(3600);
 
+/// The bound applied to every other fixture build in this binary.
+///
+/// Nextest bounds each test, but a direct `cargo test` run does not, so every
+/// child here carries its own deadline and is reaped when it expires.
+const FIXTURE_BUILD_BOUND: Duration = Duration::from_secs(3600);
+
 /// Waits until `build` reports Cargo's shared build-directory lock wait.
 ///
 /// The message proves the second invocation reached the lock the first holds;
@@ -207,7 +221,7 @@ const CONCURRENT_BUILD_BOUND: Duration = Duration::from_secs(3600);
 fn require_lock_wait(build: &RunningBuild) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(300);
     while Instant::now() < deadline {
-        if build.stderr_contains("Blocking waiting for file lock") {
+        if build.is_waiting_for_build_lock() {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -238,7 +252,7 @@ fn concurrent_fixture_builds_share_the_target_without_crossing_suites() -> Resul
     // measured builds are active, so this test also exercises sibling clean-up.
     let sibling = fixture_with_theorem("concurrent_dropped")?;
     require_shared_target_and_lock(&[&first, &second, &sibling])?;
-    sibling.cargo_build()?;
+    bounded_build(&sibling)?;
     require_only_own_theorem(
         &generated_suite_contents(&sibling)?,
         "concurrent_dropped",
@@ -296,7 +310,7 @@ fn a_sibling_build_and_clean_up_do_not_disturb_another_fixtures_suite() -> Resul
     // Warm the shared target once before the measured pair, so the test measures
     // isolation rather than the first compilation of the shared dependencies.
     let warmup = fixture_with_theorem("sibling_warmup")?;
-    warmup.cargo_build()?;
+    bounded_build(&warmup)?;
     drop(warmup);
 
     let sibling = fixture_with_theorem("sibling_dropped")?;
@@ -327,7 +341,7 @@ fn a_sibling_build_and_clean_up_do_not_disturb_another_fixtures_suite() -> Resul
         TRIVIAL_THEOREM,
     )?;
 
-    sibling.cargo_build()?;
+    bounded_build(&sibling)?;
     require_only_own_theorem(
         &generated_suite_contents(&sibling)?,
         "sibling_dropped",
