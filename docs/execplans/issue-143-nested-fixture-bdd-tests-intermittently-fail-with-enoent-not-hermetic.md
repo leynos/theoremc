@@ -528,4 +528,3 @@ outside the ExecPlan. The tolerance breach reported above therefore stands
 unchanged in kind: the file and code counts remain over the plan's thresholds
 for the same reason, and the documentation count stays inside its 250-line
 threshold. No escalation record exists for this second rebase either.
-
