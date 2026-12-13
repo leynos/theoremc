@@ -11,7 +11,8 @@ use rstest::rstest;
 use test_helpers::MockEnv;
 
 use super::{
-    compose_rustflags, inherited_rustflags, inherited_rustflags_from, reject_unfilterable_flags,
+    StandardFlags, compose_rustflags, inherited_rustflags, inherited_rustflags_from,
+    reject_unfilterable_flags,
 };
 
 /// Builds the argument list a caller would pass in.
@@ -55,7 +56,7 @@ fn compose_rustflags_keeps_the_standard_and_drops_lint_overrides(
     #[case] expected: &[&str],
 ) {
     assert_eq!(
-        compose_rustflags("-Zthreads=8", &flags(inherited)),
+        compose_rustflags(StandardFlags("-Zthreads=8"), &flags(inherited)),
         flags(expected),
         "composed flags for inherited {inherited:?}"
     );
@@ -66,7 +67,7 @@ fn compose_rustflags_keeps_the_standard_and_drops_lint_overrides(
 #[test]
 fn compose_rustflags_preserves_an_argument_containing_spaces() {
     let spaced = "-Clink-arg=-fuse-ld=my linker";
-    let composed = compose_rustflags("-Zthreads=8", &flags(&[spaced]));
+    let composed = compose_rustflags(StandardFlags("-Zthreads=8"), &flags(&[spaced]));
 
     assert!(
         composed.iter().any(|flag| flag == spaced),

@@ -11,13 +11,35 @@ use std::env::VarError;
 
 use test_helpers::Env;
 
+/// A flag list in the space-separated form the build standard is written in.
+///
+/// Naming it keeps the flag algebra from being a soup of `&str` parameters: a
+/// standard, an encoded value and an attribute are different things, and the
+/// newtypes say which is which.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StandardFlags<'a>(pub(crate) &'a str);
+
+/// One `rustc` crate attribute, such as `allow(unexpected_cfgs)`.
+#[derive(Clone, Copy, Debug)]
+struct CrateAttribute<'a>(&'a str);
+
+/// The value of `CARGO_ENCODED_RUSTFLAGS`, whose arguments are separated by the
+/// unit separator rather than whitespace.
+#[derive(Clone, Copy, Debug)]
+struct EncodedFlags<'a>(&'a str);
+
+/// An environment variable's name, as an error reports it.
+#[derive(Clone, Copy, Debug)]
+struct VariableName<'a>(&'a str);
+
 /// The development build standard: the parallel `rustc` frontend and, on
 /// Linux, the `mold` linker, matching `.cargo/config.toml` and the Makefile.
-pub(crate) const STANDARD_RUSTFLAGS: &str = if cfg!(target_os = "linux") {
-    "-Zthreads=8 -Clink-arg=-fuse-ld=mold"
-} else {
-    "-Zthreads=8"
-};
+pub(crate) const STANDARD_RUSTFLAGS: StandardFlags<'static> =
+    StandardFlags(if cfg!(target_os = "linux") {
+        "-Zthreads=8 -Clink-arg=-fuse-ld=mold"
+    } else {
+        "-Zthreads=8"
+    });
 
 /// Composes the build standard, inherited arguments, and the denial as one
 /// argument list.
@@ -26,8 +48,8 @@ pub(crate) const STANDARD_RUSTFLAGS: &str = if cfg!(target_os = "linux") {
 /// space stays a single argument, which a whitespace-joined variable could not
 /// express. Any inherited lint cap is dropped, because a cap of `warn` would
 /// turn the denial back into a warning and let a fixture pass that should fail.
-pub(crate) fn compose_rustflags(standard: &str, inherited: &[String]) -> Vec<String> {
-    let mut composed: Vec<String> = standard.split_whitespace().map(str::to_owned).collect();
+pub(crate) fn compose_rustflags(standard: StandardFlags<'_>, inherited: &[String]) -> Vec<String> {
+    let mut composed: Vec<String> = standard.0.split_whitespace().map(str::to_owned).collect();
     composed.extend(without_lint_overrides(inherited));
     composed.push("-D".to_owned());
     composed.push("warnings".to_owned());
@@ -89,7 +111,8 @@ pub(crate) fn reject_unfilterable_flags(inherited: &[String]) -> Result<(), Stri
             && attribute_mentions_a_lint_level(attribute)
         {
             return Err(format!(
-                "an inherited crate attribute could suppress a lint the strict consumer build must detect: {attribute}"
+                "an inherited crate attribute could suppress a lint the strict consumer build must detect: {}",
+                attribute.0,
             ));
         }
         index += 1;
@@ -102,18 +125,19 @@ pub(crate) fn reject_unfilterable_flags(inherited: &[String]) -> Result<(), Stri
 /// `-Zcrate-attr` is spelled joined (`-Zcrate-attr=...`), separated
 /// (`-Zcrate-attr value`) or split (`-Z crate-attr=...`). All three are read
 /// here so none slips past a joined-only check.
-fn injecting_crate_attribute(inherited: &[String], index: usize) -> Option<&str> {
+fn injecting_crate_attribute(inherited: &[String], index: usize) -> Option<CrateAttribute<'_>> {
     let flag = inherited.get(index)?;
     if let Some(joined) = flag.strip_prefix("-Zcrate-attr=") {
-        return Some(joined);
+        return Some(CrateAttribute(joined));
     }
     if flag == "-Zcrate-attr" {
-        return inherited.get(index + 1).map(String::as_str);
+        return inherited.get(index + 1).map(|value| CrateAttribute(value));
     }
     if flag == "-Z" {
         return inherited
             .get(index + 1)
-            .and_then(|value| value.strip_prefix("crate-attr="));
+            .and_then(|value| value.strip_prefix("crate-attr="))
+            .map(CrateAttribute);
     }
     None
 }
@@ -123,8 +147,9 @@ fn injecting_crate_attribute(inherited: &[String], index: usize) -> Option<&str>
 /// An attribute such as `allow(unexpected_cfgs)` names its level first, so
 /// looking for the four level words is enough; a boolean-only attribute such
 /// as `feature(foo)` is not a suppression and passes.
-fn attribute_mentions_a_lint_level(attribute: &str) -> bool {
+fn attribute_mentions_a_lint_level(attribute: CrateAttribute<'_>) -> bool {
     attribute
+        .0
         .split(['=', '(', ',', ')'])
         .any(|word| matches!(word.trim(), "allow" | "warn" | "expect" | "deny" | "forbid"))
 }
@@ -141,19 +166,20 @@ pub(crate) fn inherited_rustflags_from(
     legacy: Result<String, VarError>,
 ) -> Result<Vec<String>, String> {
     match encoded {
-        Ok(flags) => Ok(split_encoded(&flags)),
+        Ok(flags) => Ok(split_encoded(EncodedFlags(&flags))),
         Err(VarError::NotPresent) => match legacy {
             Ok(flags) => Ok(flags.split_whitespace().map(str::to_owned).collect()),
             Err(VarError::NotPresent) => Ok(Vec::new()),
-            Err(VarError::NotUnicode(_)) => Err(non_unicode("RUSTFLAGS")),
+            Err(VarError::NotUnicode(_)) => Err(non_unicode(VariableName("RUSTFLAGS"))),
         },
-        Err(VarError::NotUnicode(_)) => Err(non_unicode("CARGO_ENCODED_RUSTFLAGS")),
+        Err(VarError::NotUnicode(_)) => Err(non_unicode(VariableName("CARGO_ENCODED_RUSTFLAGS"))),
     }
 }
 
 /// Splits an encoded flag list on the unit separator.
-fn split_encoded(flags: &str) -> Vec<String> {
+fn split_encoded(flags: EncodedFlags<'_>) -> Vec<String> {
     flags
+        .0
         .split('\u{1f}')
         .filter(|flag| !flag.is_empty())
         .map(str::to_owned)
@@ -161,8 +187,8 @@ fn split_encoded(flags: &str) -> Vec<String> {
 }
 
 /// Names an unreadable environment variable in an error.
-fn non_unicode(variable: &str) -> String {
-    format!("{variable} is not valid Unicode")
+fn non_unicode(variable: VariableName<'_>) -> String {
+    format!("{} is not valid Unicode", variable.0)
 }
 
 /// Returns the inherited compiler arguments, preserving encoded boundaries.
