@@ -205,12 +205,15 @@ Observable success:
   the ENOENT of the issue and not a logic defect: the test makes three builds
   against a newly cold shared target while the host's compile-admission pool
   held a queue several hundred deep (other agents' work). Evidence: the failure
-  names the 540 s bound and prints the dependency build-script output, the
-  fixture target now holds 22 warm build directories, and the same test passes
-  when re-run warm. Impact: record the contended-host remedy ADR-0020 already
-  documents — raise `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS` (clamped by the
-  1140 s per-test budget) for a cold or saturated host — rather than loosening
-  the committed default, which exists so an ordinary host reports the overrun
+  names the 540 s bound and prints the dependency build-script output, and the
+  same test passes once its fixture dependency graph is built — a warm re-run
+  of the exact binary, with `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS=1000`,
+  passed in 834.76 s. The test file is unchanged from `main`, and hosted CI runs
+  `make test` on a healthy runner, where the graph builds once inside the
+  default. Impact: record the contended-host remedy ADR-0020 already documents
+  — raise `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS` (clamped by the 1140 s
+  per-test budget) for a cold or saturated host — rather than loosening the
+  committed default, which exists so an ordinary host reports the overrun
   itself.
 
 ## Decision log
