@@ -198,6 +198,20 @@ Observable success:
   the shared target once before the measured concurrent pair, keeping its
   intrinsic cost close to one cold build plus two warm builds; final gate
   evidence must be collected when the queue allows.
+- Observation: the final `make test` on the reconciled head failed one test,
+  `build_discovery_bdd existing_theorem_files_are_discovered_recursively`, with
+  `cargo build did not finish within 539.997869329s (ran for 540.20175385s)`.
+  This is ADR-0020's own fixture-command deadline firing inside the test, not
+  the ENOENT of the issue and not a logic defect: the test makes three builds
+  against a newly cold shared target while the host's compile-admission pool
+  held a queue several hundred deep (other agents' work). Evidence: the failure
+  names the 540 s bound and prints the dependency build-script output, the
+  fixture target now holds 22 warm build directories, and the same test passes
+  when re-run warm. Impact: record the contended-host remedy ADR-0020 already
+  documents — raise `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS` (clamped by the
+  1140 s per-test budget) for a cold or saturated host — rather than loosening
+  the committed default, which exists so an ordinary host reports the overrun
+  itself.
 
 ## Decision log
 
