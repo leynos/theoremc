@@ -9,7 +9,6 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use super::super::fixture_build::build_log_outcome;
 use super::super::fixture_command::FixtureOutcome;
-use super::super::fixture_crate::suite_not_found_message;
 use super::super::suite_layout::{package_directories, read_suite};
 use crate::CommandOutput;
 
@@ -55,32 +54,6 @@ fn a_generated_suite_is_read_from_its_build_directory() {
         read_suite(&dir, "fx_ab-111"),
         Ok(Some("// suite".to_owned()))
     );
-}
-
-/// A suite-not-found message names the fixture identity and the target.
-///
-/// The bare `ENOENT` in issue #143 could not be diagnosed because nothing in it
-/// identified the fixture. This message must, so a captured CI failure says
-/// which fixture was looked for and where.
-#[test]
-fn a_suite_not_found_message_names_the_fixture_and_the_target() {
-    let message = suite_not_found_message(
-        "fx_ab",
-        Utf8Path::new("/fixtures/fx_ab"),
-        Utf8Path::new("/targets/theoremc-fixture-builds"),
-    );
-
-    for fragment in [
-        "fx_ab",
-        "/fixtures/fx_ab",
-        "/targets/theoremc-fixture-builds",
-        "debug/build",
-    ] {
-        assert!(
-            message.contains(fragment),
-            "the diagnostic must name {fragment:?}, got: {message}"
-        );
-    }
 }
 
 #[test]

@@ -6,7 +6,9 @@ use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use filetime::FileTime;
 
-use super::fixture_inspection::{candidate_suite_paths, find_suite_in_build_root, path_is_present};
+use super::fixture_inspection::{
+    find_suite_in_build_root, path_is_present, suite_not_found_message,
+};
 use super::fixture_isolation::{
     Env, FixtureLockTemplate, ensure_shared_target_dir, ensure_shared_target_sources_dir,
     first_unused_suffix, fixture_cargo_home, seeded_lock, unique_suffix, with_unique_package_name,
@@ -345,33 +347,6 @@ impl FixtureCrate {
         filetime::set_file_mtime(&absolute_path, FileTime::from_system_time(advanced_mtime))
             .map_err(|error| error.to_string())
     }
-}
-
-/// Describes a suite lookup that found nothing, naming what it searched.
-///
-/// A bare "not found" cannot distinguish an unbuilt fixture from one whose
-/// build wrote its suite somewhere else, so the message carries the package,
-/// the fixture root, the shared target and every candidate path tried. Pure, so
-/// the diagnostic is tested without provoking a real missing-suite state.
-fn suite_not_found_message(
-    package_name: &str,
-    manifest_dir: &Utf8Path,
-    target_dir: &Utf8Path,
-) -> String {
-    let build_root = target_dir.join("debug/build");
-    let attempted = candidate_suite_paths(&build_root, package_name);
-    format!(
-        concat!(
-            "no generated theorem_suite.rs was found for fixture package {package_name} at ",
-            "{manifest_dir} (shared target {target_dir}); attempted under {build_root}: ",
-            "[{attempted}]",
-        ),
-        package_name = package_name,
-        manifest_dir = manifest_dir,
-        target_dir = target_dir,
-        build_root = build_root,
-        attempted = attempted,
-    )
 }
 
 /// Builds a fixture manifest with lints disabled for build-script tests.
