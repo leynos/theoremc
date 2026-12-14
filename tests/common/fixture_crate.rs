@@ -361,8 +361,16 @@ fn suite_not_found_message(
     let build_root = target_dir.join("debug/build");
     let attempted = candidate_suite_paths(&build_root, package_name);
     format!(
-        "no generated theorem_suite.rs was found for fixture package {package_name} at \
-         {manifest_dir} (shared target {target_dir}); attempted under {build_root}: [{attempted}]",
+        concat!(
+            "no generated theorem_suite.rs was found for fixture package {package_name} at ",
+            "{manifest_dir} (shared target {target_dir}); attempted under {build_root}: ",
+            "[{attempted}]",
+        ),
+        package_name = package_name,
+        manifest_dir = manifest_dir,
+        target_dir = target_dir,
+        build_root = build_root,
+        attempted = attempted,
     )
 }
 

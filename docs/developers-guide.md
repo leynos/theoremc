@@ -907,35 +907,38 @@ suite.
   processes racing for the same name cannot both win, on top of the scan that
   skips a name a stale build directory still holds. Markers persist after a
   fixture is dropped and are removed by `cargo clean`.
-- Fixture failures have three shapes and must say which one happened.
+- Fixture failures must say what was attempted, and triage must read the
+  reported cause rather than infer it from the failure stage.
   `tests/common/io_context.rs` formats filesystem failures as
-  `<operation> <path>: <io error>` and appends the fixture package, root and
-  shared target; `tests/common/command_run.rs` reports a child that never
-  started with the command and working directory, and a child that ran and
-  failed with the exit status and separately labelled stdout and stderr;
-  `tests/common/fixture_build.rs` reports a lookup that cannot inspect
-  `debug/build` with the full path, and one that finds no suite with the
-  package, target and every attempted candidate. Read that ordering when
-  triaging an intermittent failure: a spawn failure means the directory or
-  program was absent, a completed failure means Cargo itself refused, and a
-  lookup failure means the build succeeded but wrote its output elsewhere.
-- Every blocking fixture build carries one deadline,
-  `FIXTURE_BUILD_BOUND` in `tests/common/fixture_build.rs`, re-exported through
-  `tests/common/mod.rs` and `test_helpers`. It is one hour, chosen to sit
-  inside the nested-build allowance while still bounding a direct `cargo test`
-  run, which has no per-test deadline of its own. A child that overruns it is
-  killed, reaped and reported with the missed deadline and the fixture
-  identity; the same diagnostic shape is used when a spawn or a completed build
-  fails. `hermetic_cargo` (`tests/common/hermetic_cargo.rs`) prepares a
+  `<operation> <path>: <io error>`; `bounded_command.rs` reports a child that
+  never started with the command, its arguments and its working directory, and
+  a child that ran and failed with the exit status and separately labelled
+  streams. A generated-suite lookup that finds nothing reports the package, the
+  fixture root, the shared target and every candidate path it tried
+  (`fixture_crate::suite_not_found_message`, backed by
+  `fixture_inspection::candidate_suite_paths`). That lookup has more than one
+  cause, so do not read it as proof of any single one: the build may have
+  written its output elsewhere, `debug/build` may be unreadable, or the build
+  may have produced no suite at all. Distinguish them from the operation and
+  error the lookup reports, not from the fact that it failed.
+- Every fixture `cargo` and `cargo kani` command goes through
+  `test_helpers::run_fixture_command`, which holds the cross-process lock and
+  applies `DEFAULT_FIXTURE_COMMAND_TIMEOUT` (540 s, overridable through
+  `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS` and clamped by the 1140-second
+  per-test budget). ADR-0020 and the fixture-command section below record the
+  detail. `hermetic_cargo` (`tests/common/hermetic_cargo.rs`) prepares a
   fixture's Cargo command from the manifest directory, the shared target and
   the Cargo home. `hermetic_cargo_build` is the plain build's command, adding
   `CARGO_BUILD_BUILD_DIR` so build-script output stays where the lookup reads
   it; it must not be used for `cargo kani`, which keeps its own build directory.
-- To reproduce an intermittent fixture failure under a different temporary
-  root, export it for the run, for example
-  `TMPDIR=/data/tmp cargo nextest run -p theoremc --test build_suite_bdd`.
-  Issue #143 was first seen under `/data/tmp`; the fixture root is created by
-  `tempfile`, which honours `TMPDIR`.
+- Fixture sources are not placed in `$TMPDIR`: `FixtureCrate::new` creates each
+  fixture with `tempdir_in` under the shared target's `sources` directory
+  (`ensure_shared_target_sources_dir`), so `cargo clean` removes them. Exporting
+  `TMPDIR` therefore does not relocate a fixture root; a reproduction that
+  needs a different fixture location must change `CARGO_TARGET_DIR` (and thus
+  the shared target), or the sources directory, instead. `TMPDIR` still governs
+  unrelated temporary files a test creates with `tempfile`, so set it only when
+  reproducing a failure in one of those.
 - A local gate that exempts a test by name is a local expedient, never a
   repository policy. Do not mirror such an exemption into
   `.config/nextest.toml`, the `Makefile` or `.github/workflows/`: CI must keep

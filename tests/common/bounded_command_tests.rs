@@ -9,6 +9,7 @@
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use super::CommandFailure;
@@ -258,29 +259,40 @@ fn a_command_that_cannot_be_started_reports_the_spawn_failure() {
 ///
 /// The fixture suite is where a bare `ENOENT` is most expensive to diagnose, so
 /// the message must identify the invocation even though the OS error does not.
+/// The OS wording itself is not asserted literally: "No such file or directory"
+/// is Unix text, and the expected fragment is derived from the platform's own
+/// `Display`, as D11 records.
 #[test]
-fn a_spawn_failure_names_the_command_and_its_working_directory() {
+fn a_spawn_failure_names_the_command_and_its_working_directory() -> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let working_dir = Utf8Path::from_path(directory.path())
+        .ok_or_else(|| "temporary directory path is not UTF-8".to_owned())?;
     let mut command = Command::new("/nonexistent/fixture-cargo-binary");
-    command.current_dir("/fixture-dir");
+    command.current_dir(working_dir.as_std_path());
     command.args(["build", "--frozen"]);
 
     let outcome = run_within_deadline(command, Duration::from_secs(5));
 
     let Err(CommandFailure::Spawn(error)) = outcome else {
-        panic!("a missing program must be a spawn failure, got {outcome:?}");
+        return Err(format!(
+            "a missing program must be a spawn failure, got {outcome:?}"
+        ));
     };
+    let os_text = std::io::Error::from_raw_os_error(2).to_string();
     let message = error.to_string();
     for fragment in [
         "/nonexistent/fixture-cargo-binary",
         "build --frozen",
-        "/fixture-dir",
-        "No such file or directory",
+        working_dir.as_str(),
+        os_text.as_str(),
     ] {
-        assert!(
-            message.contains(fragment),
-            "the spawn failure must name {fragment:?}, got: {message}"
-        );
+        if !message.contains(fragment) {
+            return Err(format!(
+                "the spawn failure must name {fragment:?}, got: {message}"
+            ));
+        }
     }
+    Ok(())
 }
 
 /// Returns whether `pid` names a live, non-zombie process.
