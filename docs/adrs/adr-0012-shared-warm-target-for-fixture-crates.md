@@ -16,7 +16,7 @@ Amended by [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md)
 it with a deadline, moves fixture sources under the shared target and stops
 copying the build-support crate into each fixture.
 
-Amended by [ADR-0021](adr-0021-reserve-fixture-suffixes-atomically.md)
+Amended by [ADR-0021](adr-0021-reserve-fixture-package-suffixes-atomically.md)
 (2026-12-13), which makes the suffix a fixture claims an atomic reservation
 rather than the result of a scan alone.
 
@@ -110,7 +110,7 @@ decision. They are historical context only and do not name a current record.
   third-party dependencies "compile once per run", read: once per warm target,
   and a `cargo clean` or a different `CARGO_TARGET_DIR` starts a new one.
 - **2026-12-13, atomic suffix reservation.** Amended by
-  [ADR-0021](adr-0021-reserve-fixture-suffixes-atomically.md). ADR-0020
+  [ADR-0021](adr-0021-reserve-fixture-package-suffixes-atomically.md). ADR-0020
   serializes fixture *commands*, but a fixture's suffix is allocated in
   `FixtureCrate::new`, before any command runs and while no lock is held. Two
   processes could therefore scan the shared target at the same instant, both
