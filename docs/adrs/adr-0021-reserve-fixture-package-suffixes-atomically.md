@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted. A fixture's package-name suffix is claimed with an atomic directory
-creation under the shared target, not chosen from a scan alone. Amends ADR-0012
-and depends on the command lock of
+Accepted (2026-12-13). A fixture's package-name suffix is claimed with an
+atomic directory creation under the shared target, not chosen from a scan
+alone. Amends ADR-0012 and depends on the command lock of
 [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md).
 
 ## Date
