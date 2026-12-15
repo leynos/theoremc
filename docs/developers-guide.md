@@ -580,8 +580,8 @@ by extracting named helpers, never by raising the threshold. `clippy.toml` also
 records why `shell_quote::QuoteRefExt::quoted` and
 `std::io::IsTerminal::is_terminal` are not disallowed, and the manifest records
 why `cfg(verus)` is not registered and why `cfg(theoremc_has_theorems)` stays
-with each package's `build.rs`. ADR-0018 records the Netsuke baseline, its retrieval
-date, and these decisions.
+with each package's `build.rs`. ADR-0018 records the Netsuke baseline, its
+retrieval date, and these decisions.
 
 `tests/lint_policy_contract.rs` pins the policy semantically. It parses the
 manifest and `clippy.toml`, then asserts every baseline rule, level, and
@@ -1037,8 +1037,8 @@ suite.
   `theoremc_build_support::prepare_build_script`. Do not use `Cargo.lock`
   equality as part of the test: the copied lock is only a seed, and a fixture's
   lock can differ from the workspace's after a build. Another application's
-  temporary directory can satisfy the listing without being a fixture.
-  test of that kind to the group's filter.
+  temporary directory can satisfy the listing without being a fixture. test of
+  that kind to the group's filter.
 - The macros crate's trybuild suite stages its `.theorem` fixtures into the
   project trybuild generates. Both trybuild and the staging step resolve the
   target directory from `cargo metadata`'s `target_directory`, so the two agree
