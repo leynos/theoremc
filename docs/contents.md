@@ -146,6 +146,11 @@
   - Decision record for the cross-process fixture lock, the fixture command
     deadline, fixture sources under the shared target, and the amendment to
     ADR-0012.
+- [Architectural decision record (ADR) 0021: reserve fixture package suffixes
+  atomically](adrs/adr-0021-reserve-fixture-suffixes-atomically.md)
+  - Decision record for claiming a fixture's package suffix with an atomic
+    directory creation, complementing ADR-0020's command lock, and the
+    amendment to ADR-0012.
 
 ## Requests for comments
 

@@ -39,7 +39,7 @@ pub use fixture_isolation::{
     ensure_shared_target_sources_dir, fixture_cargo_home, seeded_lock,
 };
 pub use fixture_lock::{DEFAULT_LOCK_WAIT, FixtureLock};
-pub use hermetic_cargo::{hermetic_cargo, hermetic_cargo_build};
+pub use hermetic_cargo::hermetic_cargo;
 pub use lock_file::{LockPackage, LockText, PackageName, lock_packages};
 pub use manifest_paths::{
     build_support_dependency, build_support_dependency_for, checkout_root, toml_path,

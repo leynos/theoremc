@@ -928,9 +928,12 @@ suite.
   per-test budget). ADR-0020 and the fixture-command section below record the
   detail. `hermetic_cargo` (`tests/common/hermetic_cargo.rs`) prepares a
   fixture's Cargo command from the manifest directory, the shared target and
-  the Cargo home. `hermetic_cargo_build` is the plain build's command, adding
-  `CARGO_BUILD_BUILD_DIR` so build-script output stays where the lookup reads
-  it; it must not be used for `cargo kani`, which keeps its own build directory.
+  the Cargo home. A plain build additionally sets `CARGO_BUILD_BUILD_DIR` to
+  the shared target so build-script output stays where the lookup reads it: the
+  crate-internal `hermetic_cargo_build` wrapper does this, and the
+  `theorem_file_macro_bdd` runner sets the same variable on its own
+  `cargo build` command. It must never be set for `cargo kani`, which keeps its
+  own build directory under `<target>/kani` and fails if one is imposed.
 - Fixture sources are not placed in `$TMPDIR`: `FixtureCrate::new` creates each
   fixture with `tempdir_in` under the shared target's `sources` directory
   (`ensure_shared_target_sources_dir`), so `cargo clean` removes them. Exporting

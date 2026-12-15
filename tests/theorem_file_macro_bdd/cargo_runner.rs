@@ -131,21 +131,19 @@ pub(crate) fn cargo_run_denying_warnings(
 /// states them once cannot pass the manifest directory to one place and a
 /// different home to another.
 pub(crate) fn run_cargo(invocation: &CargoInvocation<'_>) -> Command {
-    let mut command = match invocation.subcommand {
-        // A plain build pins build-script output to the shared target, where the
-        // fixture looks for the generated suite; `cargo kani` keeps its own build
-        // directory under `<target>/kani` and fails if one is imposed.
-        CargoSubcommand::Build => test_helpers::hermetic_cargo_build(
-            invocation.manifest_dir,
-            invocation.target_dir,
-            invocation.cargo_home,
-        ),
-        CargoSubcommand::KaniList | CargoSubcommand::Kani => hermetic_cargo(
-            invocation.manifest_dir,
-            invocation.target_dir,
-            invocation.cargo_home,
-        ),
-    };
+    let mut command = hermetic_cargo(
+        invocation.manifest_dir,
+        invocation.target_dir,
+        invocation.cargo_home,
+    );
+    // A plain build pins build-script output to the shared target, where the
+    // fixture looks for the generated suite; `cargo kani` keeps its own build
+    // directory under `<target>/kani` and fails if one is imposed. The pin is
+    // applied here rather than through a new public helper, so `test_helpers`
+    // gains no entry point for it.
+    if matches!(invocation.subcommand, CargoSubcommand::Build) {
+        command.env("CARGO_BUILD_BUILD_DIR", invocation.target_dir.as_str());
+    }
     command.args(invocation.subcommand.args());
     command
 }

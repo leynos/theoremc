@@ -13,10 +13,10 @@ pub use integration::{
     assert_fixture_loads, build_support_dependency, build_support_dependency_for,
     build_support_fixture, build_support_fixture_manifest, checkout_root, ensure_shared_target_dir,
     ensure_shared_target_sources_dir, fixture_cargo_home, fixture_command_timeout,
-    fixture_error_message, fixture_source_id, hermetic_cargo, hermetic_cargo_build, load_fixture,
-    load_fixture_docs, load_fixture_text, lock_packages, run_fixture_command,
-    run_fixture_command_in, run_fixture_command_within, run_within_deadline, seeded_lock,
-    toml_path, toml_path_on_windows, toml_section,
+    fixture_error_message, fixture_source_id, hermetic_cargo, load_fixture, load_fixture_docs,
+    load_fixture_text, lock_packages, run_fixture_command, run_fixture_command_in,
+    run_fixture_command_within, run_within_deadline, seeded_lock, toml_path, toml_path_on_windows,
+    toml_section,
 };
 
 pub use theoremc_core::schema::StrNewtype;

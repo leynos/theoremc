@@ -13,7 +13,7 @@ use camino::Utf8Path;
 use super::BuildLog;
 use super::fixture_command::{FixtureBudget, FixtureOutcome, run_fixture_command};
 use super::fixture_crate::FixtureCrate;
-use super::hermetic_cargo::hermetic_cargo;
+use super::hermetic_cargo::hermetic_cargo_build;
 
 impl FixtureCrate {
     /// Runs `cargo build` in the fixture crate.
@@ -53,7 +53,7 @@ impl FixtureCrate {
     /// the command, the deadline and whatever the build printed, instead of
     /// waiting for nextest to kill the whole run.
     pub fn cargo_build_log_in(&self, cargo_home: &Utf8Path) -> Result<BuildLog, String> {
-        let mut command = hermetic_cargo(self.manifest_dir(), self.target_dir(), cargo_home);
+        let mut command = hermetic_cargo_build(self.manifest_dir(), self.target_dir(), cargo_home);
         command.args(["build", "-vv", "--color", "never", "--frozen"]);
         let budget = FixtureBudget::start(Instant::now());
         let outcome = run_fixture_command(command, &budget).map_err(|error| error.to_string())?;

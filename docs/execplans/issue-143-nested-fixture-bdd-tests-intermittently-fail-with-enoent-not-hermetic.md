@@ -622,13 +622,19 @@ candidate changes 17 non-ExecPlan files (15 of them non-documentation), adds
 ExecPlan. That is inside the plan's limits of 18 files, 900 code lines and 250
 documentation lines, so the breaches reported in the first and second delivery
 records no longer describe the delivered change: they are preserved above as
-the history of the superseded candidates, not as an open exception. The
-interface trigger is also unchanged in kind rather than newly crossed.
-`hermetic_cargo` keeps its three-argument signature, and the one new
-`test-helpers` export is `hermetic_cargo_build`, a thin wrapper that adds the
-plain-build pin; `suite_candidates` and `candidate_suite_paths` stay inside the
-private `fixture_inspection` module and are not re-exported. No escalation is
-required for this candidate, and none is claimed as given.
+the history of the superseded candidates, not as an open exception.
+
+The interface trigger is not crossed at all. `hermetic_cargo` keeps its
+three-argument signature, and the plain-build pin is a crate-internal
+`pub(super) fn hermetic_cargo_build` that is not re-exported from
+`test_helpers`; the integration runner that needs the pin sets
+`CARGO_BUILD_BUILD_DIR` on its own command instead. `suite_candidates` and
+`candidate_suite_paths` likewise stay inside the private `fixture_inspection`
+module. The delivered change therefore adds no public entry point to
+`test_helpers`, so the plan's interface trigger never fires and no escalation
+is required for it. The earlier note that `hermetic_cargo_build` was a new
+public export described an intermediate candidate; it is not part of the
+delivered change.
 
 [^pr281]: GitHub pull request #281,
     <https://github.com/leynos/theoremc/pull/281>.

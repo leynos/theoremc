@@ -56,8 +56,12 @@ pub fn hermetic_cargo(
 /// layout and defeats that override. The pin is deliberately limited to builds:
 /// `cargo kani` keeps its own build directory under `<target_dir>/kani` and
 /// fails with a bare "No such file or directory" if one is imposed.
+///
+/// This stays crate-internal. It adds no public entry point to `test_helpers`;
+/// the integration runner that needs the pin applies the same environment
+/// variable itself, so the plan's interface boundary is not widened.
 #[must_use]
-pub fn hermetic_cargo_build(
+pub(super) fn hermetic_cargo_build(
     manifest_dir: &Utf8Path,
     target_dir: &Utf8Path,
     cargo_home: &Utf8Path,
