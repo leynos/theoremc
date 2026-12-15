@@ -767,6 +767,21 @@ suite.
   `crates/theoremc-build-support` by path rather than copying it, so the shared
   target compiles that crate once. See
   [ADR-0020](adrs/adr-0020-serialize-and-bound-fixture-cargo-commands.md).
+- Suffix allocation is atomic. The lock above covers fixture *commands*, but a
+  fixture's suffix is chosen in `FixtureCrate::new` before any command runs, so
+  two processes can scan the shared target at once and both see a candidate as
+  free. `fixture_reservation::Reservations` claims the suffix with a
+  `create_dir` marker under `<shared-target>/fixture-reservations`, which fails
+  `AlreadyExists` for every allocator but one. Do not reintroduce a scan-only
+  check: scanning cannot make the claim and the use atomic.
+- Fixture diagnostics name what was attempted. A `run_within_deadline` spawn
+  failure names the command, its arguments and its working directory, because a
+  bare `ENOENT` cannot. A suite lookup that finds nothing reports the package,
+  the fixture root, the shared target and every candidate suite path
+  (`fixture_crate::suite_not_found_message`, backed by
+  `fixture_inspection::candidate_suite_paths`). Keep these messages intact when
+  editing a fixture helper: they are the difference between a diagnosable CI
+  failure and the bare `os error 2` of issue #143.
 - Every fixture `cargo` and `cargo kani` command goes through
   `test_helpers::run_fixture_command`. It holds
   `<shared-target>/fixture-cargo.lock` — a cross-process advisory lock — for
@@ -887,6 +902,54 @@ suite.
   crate or a workspace dependency, and commit the result. A new fixture
   dependency graph needs a template, its `FIXTURE_MANIFESTS` entry, a
   `FixtureLock` variant, and a `--frozen` build.
+- A suffix is claimed atomically by creating
+  `<shared-target>/fixture-reservations/fx_<suffix>` with `create_dir`, so two
+  processes racing for the same name cannot both win, on top of the scan that
+  skips a name a stale build directory still holds. Markers persist after a
+  fixture is dropped and are removed by `cargo clean`.
+- Fixture failures must say what was attempted, and triage must read the
+  reported cause rather than infer it from the failure stage.
+  `tests/common/io_context.rs` formats filesystem failures as
+  `<operation> <path>: <io error>`; `bounded_command.rs` reports a child that
+  never started with the command, its arguments and its working directory, and
+  a child that ran and failed with the exit status and separately labelled
+  streams. A generated-suite lookup that finds nothing reports the package, the
+  fixture root, the shared target and every candidate path it tried
+  (`fixture_crate::suite_not_found_message`, backed by
+  `fixture_inspection::candidate_suite_paths`). That lookup has more than one
+  cause, so do not read it as proof of any single one: the build may have
+  written its output elsewhere, `debug/build` may be unreadable, or the build
+  may have produced no suite at all. Distinguish them from the operation and
+  error the lookup reports, not from the fact that it failed.
+- Every fixture `cargo` and `cargo kani` command goes through
+  `test_helpers::run_fixture_command`, which holds the cross-process lock and
+  applies `DEFAULT_FIXTURE_COMMAND_TIMEOUT` (540 s, overridable through
+  `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS` and clamped by the 1140-second
+  per-test budget). ADR-0020 and the fixture-command section below record the
+  detail. `hermetic_cargo` (`tests/common/hermetic_cargo.rs`) prepares a
+  fixture's Cargo command from the manifest directory, the shared target and
+  the Cargo home. A plain build additionally sets `CARGO_BUILD_BUILD_DIR` to
+  the shared target so build-script output stays where the lookup reads it: the
+  crate-internal `hermetic_cargo_build` wrapper does this, and the
+  `theorem_file_macro_bdd` runner sets the same variable on its own
+  `cargo build` command. It must never be set for `cargo kani`, which keeps its
+  own build directory under `<target>/kani` and fails if one is imposed.
+- Fixture sources are not placed in `$TMPDIR`: `FixtureCrate::new` creates each
+  fixture with `tempdir_in` under the shared target's `sources` directory
+  (`ensure_shared_target_sources_dir`), so `cargo clean` removes them. Exporting
+  `TMPDIR` therefore does not relocate a fixture root; a reproduction that
+  needs a different fixture location must change `CARGO_TARGET_DIR` (and thus
+  the shared target), or the sources directory, instead. `TMPDIR` still governs
+  unrelated temporary files a test creates with `tempfile`, so set it only when
+  reproducing a failure in one of those.
+- A local gate that exempts a test by name is a local expedient, never a
+  repository policy. Do not mirror such an exemption into
+  `.config/nextest.toml`, the `Makefile` or `.github/workflows/`: CI must keep
+  running every test, including the four fixture tests named in issue #143
+  (`multiple_theorem_files_compile_in_deterministic_suite_order`,
+  `existing_theorem_files_are_discovered_recursively`,
+  `non_theorem_files_do_not_participate_in_discovery` and
+  `a_valid_theorem_file_exposes_a_kani_proof_harness`).
 - Tests that start a child `cargo` or `rustc` (the fixture suites, the macros
   crate's trybuild suite and the `rustc` compile-fail unit test) run in the
   `nested-cargo-builds` nextest group (`.config/nextest.toml`), one at a time,

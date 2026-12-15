@@ -49,10 +49,8 @@ pub fn find_suite_in_build_root(
     build_root: &Utf8Path,
     package_name: &str,
 ) -> Result<Option<String>, String> {
-    let build_dir = match Dir::open_ambient_dir(build_root, ambient_authority()) {
-        Ok(dir) => dir,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot inspect {build_root}: {error}")),
+    let Some(build_dir) = open_build_root(build_root)? else {
+        return Ok(None);
     };
     for name in package_directories(&build_dir, package_name)? {
         if let Some(contents) = read_suite(&build_dir, &name)? {
@@ -62,15 +60,87 @@ pub fn find_suite_in_build_root(
     Ok(None)
 }
 
+/// Lists the candidate build directories inspected for `package_name`.
+///
+/// A caller uses this to report what it looked at when no suite was found. An
+/// absent build root has no candidates.
+///
+/// # Errors
+///
+/// Returns an error when the build root or its entries cannot be inspected.
+pub fn suite_candidates(build_root: &Utf8Path, package_name: &str) -> Result<Vec<String>, String> {
+    let Some(build_dir) = open_build_root(build_root)? else {
+        return Ok(Vec::new());
+    };
+    package_directories(&build_dir, package_name)
+}
+
+/// Describes where a failed suite lookup looked, for a "not found" message.
+///
+/// A bare "not found" cannot distinguish an unbuilt fixture from one whose
+/// build wrote its suite elsewhere, so this names every candidate suite path.
+/// Both a failed scan and an empty one are described rather than returned as
+/// errors: this is diagnostic text for an error that has already happened, and
+/// replacing it with the scan's failure would hide the lookup that prompted it.
+pub fn candidate_suite_paths(build_root: &Utf8Path, package_name: &str) -> String {
+    match suite_candidates(build_root, package_name) {
+        Ok(names) if names.is_empty() => {
+            format!("<no {package_name} build directory under {build_root}>")
+        }
+        Ok(names) => names
+            .into_iter()
+            .map(|name| format!("{name}/out/theorem_suite.rs"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Err(error) => format!("<candidate scan failed: {error}>"),
+    }
+}
+
+/// Describes a suite lookup that found nothing, naming what it searched.
+///
+/// A bare "not found" cannot distinguish an unbuilt fixture from one whose
+/// build wrote its suite somewhere else, so the message carries the package,
+/// the fixture root, the shared target and every candidate path tried. Pure, so
+/// the diagnostic is tested without provoking a real missing-suite state.
+pub fn suite_not_found_message(
+    package_name: &str,
+    manifest_dir: &Utf8Path,
+    target_dir: &Utf8Path,
+) -> String {
+    let build_root = target_dir.join("debug/build");
+    let attempted = candidate_suite_paths(&build_root, package_name);
+    format!(
+        concat!(
+            "no generated theorem_suite.rs was found for fixture package {package_name} at ",
+            "{manifest_dir} (shared target {target_dir}); attempted under {build_root}: ",
+            "[{attempted}]",
+        ),
+        package_name = package_name,
+        manifest_dir = manifest_dir,
+        target_dir = target_dir,
+        build_root = build_root,
+        attempted = attempted,
+    )
+}
+
+/// Opens a fixture's build root, reporting absence separately from failure.
+fn open_build_root(build_root: &Utf8Path) -> Result<Option<Dir>, String> {
+    match Dir::open_ambient_dir(build_root, ambient_authority()) {
+        Ok(dir) => Ok(Some(dir)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("cannot inspect {build_root}: {error}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Fixture inspection over scratch directories: presence, absence, and the
     //! inspection failures that must not read as absence.
 
-    use camino::Utf8PathBuf;
+    use camino::{Utf8Path, Utf8PathBuf};
     use cap_std::{ambient_authority, fs_utf8::Dir};
 
-    use super::{find_suite_in_build_root, path_is_present};
+    use super::{find_suite_in_build_root, path_is_present, suite_not_found_message};
 
     /// Opens a scratch directory as a fixture root.
     fn scratch() -> (tempfile::TempDir, Utf8PathBuf, Dir) {
@@ -172,6 +242,60 @@ mod tests {
         assert!(
             error.contains("fx_ab-111/out/theorem_suite.rs"),
             "the diagnostic should name the unreadable suite path, got: {error}"
+        );
+    }
+
+    /// A suite-not-found message names the fixture identity and the target.
+    ///
+    /// The bare `ENOENT` in issue #143 could not be diagnosed because nothing in
+    /// it identified the fixture. This message must, so a captured CI failure
+    /// says which fixture was looked for and where.
+    #[test]
+    fn a_suite_not_found_message_names_the_fixture_and_the_target() {
+        let message = suite_not_found_message(
+            "fx_ab",
+            Utf8Path::new("/fixtures/fx_ab"),
+            Utf8Path::new("/targets/theoremc-fixture-builds"),
+        );
+
+        for fragment in [
+            "fx_ab",
+            "/fixtures/fx_ab",
+            "/targets/theoremc-fixture-builds",
+            "debug/build",
+        ] {
+            assert!(
+                message.contains(fragment),
+                "the diagnostic must name {fragment:?}, got: {message}"
+            );
+        }
+    }
+
+    /// A failed lookup names the suite paths it tried, not just "not found".
+    #[test]
+    fn a_failed_lookup_names_every_candidate_suite_path() {
+        let (_temp, root, dir) = scratch();
+        dir.create_dir_all("debug/build/fx_ab-111/out")
+            .expect("create a package build directory");
+
+        let described = super::candidate_suite_paths(&root.join("debug/build"), "fx_ab");
+
+        assert!(
+            described.contains("fx_ab-111/out/theorem_suite.rs"),
+            "the diagnostic should name the candidate suite path, got: {described}"
+        );
+    }
+
+    /// An unbuilt fixture says so, instead of listing nothing.
+    #[test]
+    fn a_lookup_with_no_build_directory_says_so() {
+        let (_temp, root, _dir) = scratch();
+
+        let described = super::candidate_suite_paths(&root.join("debug/build"), "fx_ab");
+
+        assert!(
+            described.contains("no fx_ab build directory"),
+            "an absent build root must be described, got: {described}"
         );
     }
 

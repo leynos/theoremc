@@ -80,6 +80,29 @@ pub enum CommandFailure {
     },
 }
 
+/// Renders a command as its program, arguments and working directory.
+///
+/// Renders from the recorded fields rather than via `Debug`, which would print
+/// the whole environment and put the fixture's Cargo home in a failure message.
+fn describe_command(command: &Command) -> String {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let args = command
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let invoked = if args.is_empty() {
+        program
+    } else {
+        format!("{program} {args}")
+    };
+    let directory = command.get_current_dir().map_or_else(
+        || "<inherited directory>".to_owned(),
+        |dir| dir.display().to_string(),
+    );
+    format!("command `{invoked}` in {directory}")
+}
+
 impl std::error::Error for CommandFailure {}
 
 impl std::fmt::Display for CommandFailure {
@@ -121,11 +144,22 @@ pub fn run_within_deadline(
 ) -> Result<CommandOutput, CommandFailure> {
     place_in_own_process_group(&mut command);
     let started = Instant::now();
+    // Captured before the child starts: `spawn` borrows the command mutably,
+    // so a closure running inside it could not read these fields.
+    let described = describe_command(&command);
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(CommandFailure::Spawn)?;
+        .map_err(|error| {
+            // A bare `ENOENT` cannot say which command or directory failed, and
+            // the fixture suite is exactly where that ambiguity is expensive.
+            // The kind is preserved so a caller can still branch on it.
+            CommandFailure::Spawn(io::Error::new(
+                error.kind(),
+                format!("{error} ({described})"),
+            ))
+        })?;
     let readers = match Readers::start(&mut child) {
         Ok(readers) => readers,
         Err(failure) => {

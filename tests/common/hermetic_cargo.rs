@@ -47,6 +47,30 @@ pub fn hermetic_cargo(
     command
 }
 
+/// Returns the plain-build command, pinning build-script output to the target.
+///
+/// A plain `cargo build` writes the generated suite to
+/// `<target_dir>/debug/build`, which is exactly where a fixture's generated
+/// suite is read from; an inherited or configured `build.build-dir` would move
+/// it. Pinning `CARGO_BUILD_BUILD_DIR` to the target reproduces Cargo's default
+/// layout and defeats that override. The pin is deliberately limited to builds:
+/// `cargo kani` keeps its own build directory under `<target_dir>/kani` and
+/// fails with a bare "No such file or directory" if one is imposed.
+///
+/// This stays crate-internal. It adds no public entry point to `test_helpers`;
+/// the integration runner that needs the pin applies the same environment
+/// variable itself, so the plan's interface boundary is not widened.
+#[must_use]
+pub(super) fn hermetic_cargo_build(
+    manifest_dir: &Utf8Path,
+    target_dir: &Utf8Path,
+    cargo_home: &Utf8Path,
+) -> Command {
+    let mut command = hermetic_cargo(manifest_dir, target_dir, cargo_home);
+    command.env("CARGO_BUILD_BUILD_DIR", target_dir.as_str());
+    command
+}
+
 #[cfg(test)]
 #[path = "hermetic_cargo_tests.rs"]
 mod tests;

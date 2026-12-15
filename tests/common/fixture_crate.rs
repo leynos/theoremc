@@ -6,12 +6,14 @@ use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use filetime::FileTime;
 
-use super::fixture_inspection::{find_suite_in_build_root, path_is_present};
+use super::fixture_inspection::{
+    find_suite_in_build_root, path_is_present, suite_not_found_message,
+};
 use super::fixture_isolation::{
     Env, FixtureLockTemplate, ensure_shared_target_dir, ensure_shared_target_sources_dir,
-    first_unused_suffix, fixture_cargo_home, seeded_lock, suffix_is_taken, unique_suffix,
-    with_unique_package_name,
+    first_unused_suffix, fixture_cargo_home, seeded_lock, unique_suffix, with_unique_package_name,
 };
+use super::fixture_reservation::Reservations;
 use super::lock_file::PackageName;
 
 /// Source for the repository build script copied into fixture crates.
@@ -103,8 +105,14 @@ impl FixtureCrate {
     ) -> Result<Self, String> {
         let target_dir = ensure_shared_target_dir()?;
         let cargo_home = fixture_cargo_home(environment)?;
-        let suffix =
-            first_unused_suffix(unique_suffix, |taken| suffix_is_taken(&target_dir, taken))?;
+        // Allocation happens before any fixture command runs, so ADR-0020's
+        // command lock is not held here. The claim itself is atomic instead,
+        // which is what stops two processes that scanned the same instant from
+        // taking one suffix.
+        let reservations = Reservations::open_or_create(&target_dir)?;
+        let suffix = first_unused_suffix(unique_suffix, |taken| {
+            reservations.claim(taken).map(|claimed| !claimed)
+        })?;
         let (manifest, package_name) = with_unique_package_name(cargo_toml, &suffix)?;
         let seed = seeded_lock(lock, PackageName(&package_name))?;
         let sources_dir = ensure_shared_target_sources_dir()?;
@@ -315,8 +323,9 @@ impl FixtureCrate {
     /// Returns an error when the build output cannot be inspected or no
     /// generated theorem suite is present.
     pub fn generated_suite_contents(&self) -> Result<String, String> {
-        self.find_generated_suite()?
-            .ok_or_else(|| "generated theorem_suite.rs was not found".to_owned())
+        self.find_generated_suite()?.ok_or_else(|| {
+            suite_not_found_message(&self.package_name, &self.manifest_dir, &self.target_dir)
+        })
     }
 
     /// Advances the modification time of `path`'s parent directory.

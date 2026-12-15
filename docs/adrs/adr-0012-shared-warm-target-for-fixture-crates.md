@@ -16,6 +16,10 @@ Amended by [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md)
 it with a deadline, moves fixture sources under the shared target and stops
 copying the build-support crate into each fixture.
 
+Amended by [ADR-0021](adr-0021-reserve-fixture-package-suffixes-atomically.md)
+(2026-12-13), which makes the suffix a fixture claims an atomic reservation
+rather than the result of a scan alone.
+
 ## Date
 
 2026-11-06
@@ -105,6 +109,17 @@ decision. They are historical context only and do not name a current record.
   generated manifest is its own `[workspace]` root. Where this record says
   third-party dependencies "compile once per run", read: once per warm target,
   and a `cargo clean` or a different `CARGO_TARGET_DIR` starts a new one.
+- **2026-12-13, atomic suffix reservation.** Amended by
+  [ADR-0021](adr-0021-reserve-fixture-package-suffixes-atomically.md). ADR-0020
+  serializes fixture *commands*, but a fixture's suffix is allocated in
+  `FixtureCrate::new`, before any command runs and while no lock is held. Two
+  processes could therefore scan the shared target at the same instant, both
+  find a candidate free, and both take it, which is the artefact-sharing path
+  issue #143 describes. Allocation now claims the suffix with an atomic
+  `create_dir` marker under `<shared-target>/fixture-reservations`, so the
+  loser of a race is told `AlreadyExists` and asks for the next candidate. The
+  stale-build scan still runs first, so a name left by an earlier process is
+  skipped without leaving a marker.
 
 ## Addendum (2026-11-23): fetch once, then build frozen
 
