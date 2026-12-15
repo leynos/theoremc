@@ -1,4 +1,13 @@
 //! Cargo build-script orchestration for theorem discovery and suite generation.
+//!
+//! The module defines [`BuildScriptContext`], the explicit manifest and output
+//! directory pair that every later step receives. `BuildScriptContext::from_cargo_env`
+//! is the single annotated process-environment read; `prepare_build_script`
+//! takes the context and reads no process state.
+//!
+//! The root `build.rs` calls `prepare_build_script(&context)`, `lib.rs`
+//! re-exports the type, and `build_script_test_support.rs` with the
+//! `build_script*_tests.rs` modules exercise this module from explicit values.
 
 use std::{env, io};
 

@@ -1,4 +1,8 @@
-//! Cargo build-script entrypoint for theoremc build support.
+//! Cargo build-script adapter for theoremc build support.
+//!
+//! It creates a `BuildScriptContext` from Cargo's own environment and passes
+//! it to `prepare_build_script`, then emits the cfg and rerun directives the
+//! preparation reports.
 
 fn main() -> Result<(), theoremc_build_support::BuildScriptError> {
     let context = theoremc_build_support::BuildScriptContext::from_cargo_env()?;
