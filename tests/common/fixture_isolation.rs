@@ -359,13 +359,13 @@ pub(super) fn fixture_target_path(base: Option<&Utf8Path>) -> Utf8PathBuf {
 /// path.
 ///
 /// A relative base is resolved against the current directory and the result is
-/// canonicalised, so child Cargo invocations receive one absolute path however
+/// canonicalized, so child Cargo invocations receive one absolute path however
 /// the caller spelled it. Unlike [`fixture_target_path`], this command writes
 /// to the filesystem.
 ///
 /// # Errors
 ///
-/// Returns an error when the directory cannot be created or canonicalised.
+/// Returns an error when the directory cannot be created or canonicalized.
 pub(super) fn ensure_fixture_target_dir(base: Option<&Utf8Path>) -> Result<Utf8PathBuf, String> {
     let directory = fixture_target_path(base);
     Dir::create_ambient_dir_all(&directory, ambient_authority())
