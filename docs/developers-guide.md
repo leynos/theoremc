@@ -654,6 +654,13 @@ current directory. And a test that must arrange an environment-derived input
 passes a stub reader or an explicit value, so the suite needs no environment
 mutex and no serialized group.
 
+`HostEnv::capture` in `crates/cargo-theorem/tests/entry_points/process.rs` is
+the worked example of the child-process half. It captures `PATH`, `RUSTUP_HOME`,
+`HOME` and `USERPROFILE` once at the test's composition root, and every child
+command is then built with `env_clear` plus explicit values from that capture.
+The capture is the only ambient read; the helpers below it are pure and
+testable from constructed values.
+
 `make lint-whitaker` runs the Whitaker Dylint suite through the `whitaker`
 wrapper. Install it with `whitaker-installer` so that `whitaker` is on `PATH`,
 and never call `cargo dylint` directly. The recipe sets
@@ -1046,8 +1053,7 @@ suite.
   `theoremc_build_support::prepare_build_script`. Do not use `Cargo.lock`
   equality as part of the test: the copied lock is only a seed, and a fixture's
   lock can differ from the workspace's after a build. Another application's
-  temporary directory can satisfy the listing without being a fixture. test of
-  that kind to the group's filter.
+  temporary directory can satisfy the listing without being a fixture.
 - The macros crate's trybuild suite stages its `.theorem` fixtures into the
   project trybuild generates. Both trybuild and the staging step resolve the
   target directory from `cargo metadata`'s `target_directory`, so the two agree

@@ -6,13 +6,11 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: COMPLETE. Delivered on PR
-[#285](https://github.com/leynos/theoremc/pull/285). On the head that first
-carried these repairs, hosted `build-test` and `coverage` passed, as did
-CodeScene and Gecko; hosted `Kani` fails in its install step on an upstream
-SHA-256 mismatch for the Kani 0.67.0 archive, before any project code runs, so
-it is an infrastructure failure rather than a result of this change. Hosted
-`build-test` and `coverage` for the current head were still running when this
-note was written.
+[#285](https://github.com/leynos/theoremc/pull/285). Hosted `build-test`,
+`coverage`, CodeScene and Gecko pass on the final head `5d6011c3`. Hosted
+`Kani` fails in its install step on an upstream SHA-256 mismatch for the Kani
+0.67.0 archive, before any project code runs, so it is an infrastructure
+failure rather than a result of this change.
 
 Branch:
 `issue-101-replace-ambient-process-environment-access-and-mutation-with-injected-seams`

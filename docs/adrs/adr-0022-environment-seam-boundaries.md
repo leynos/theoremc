@@ -53,7 +53,10 @@ ADR-008, and prohibit ambient access mechanically.
 ### The prohibition
 
 `clippy.toml` disallows `std::env::var`, `var_os`, `vars`, `vars_os`,
-`set_var`, and `remove_var` with reasons that state the remedy, and
+`set_var`, and `remove_var` with reasons that state the remedy. It also
+disallows `std::env::set_current_dir`, a separate prohibition on process state
+rather than on variables: the remedy is to inject a base-directory seam and
+confine working-directory changes to `Command::current_dir`.
 `[workspace.lints.clippy]` sets `disallowed_methods = "deny"`. Every workspace
 member inherits the baseline through `[lints] workspace = true`, so no crate
 opts out. `[workspace.lints.rust]` sets `unsafe_code = "forbid"`, which the
