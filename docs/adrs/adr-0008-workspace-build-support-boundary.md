@@ -61,7 +61,7 @@ The boundary now passes a context instead of reading the process inside
 `prepare_build_script`: the root build script calls
 `prepare_build_script(&context)`, and `BuildScriptContext::from_cargo_env` is
 the single annotated environment read. See
-[ADR-0021](adr-0021-environment-seam-boundaries.md). The decision above is
+[ADR-0022](adr-0022-environment-seam-boundaries.md). The decision above is
 unchanged; this note only records the seam shape.
 
 ## Consequences

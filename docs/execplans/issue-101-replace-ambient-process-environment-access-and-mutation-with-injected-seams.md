@@ -126,12 +126,12 @@ and why it is not unplanned feature work.
   caller in `entry_points/agent_context.rs` was found by the workspace check
   and fixed.
 - [x] (2026-11-23 19:10Z) `EP-M3` Enforcement proof and documentation written:
-  `tests/lint_environment_contract.rs`, two Clippy execution cases,
-  ADR-0022, developers' guide, `AGENTS.md`, ADR-0012 addendum, indexes.
+  `tests/lint_environment_contract.rs`, two Clippy execution cases, ADR-0022,
+  developers' guide, `AGENTS.md`, ADR-0012 addendum, indexes.
 - [ ] Focused tests for each changed crate.
 - [ ] Gates: `make check-fmt`, `make lint`, `make test`, `make markdownlint`,
-  `make nixie`, `make spelling`.
-  `tests/lint_environment_contract.rs`, two Clippy execution cases, ADR-0021,
+  `make nixie`, `make spelling`. `tests/lint_environment_contract.rs`, two
+  Clippy execution cases, ADR-0022,
 - [x] (2026-11-23 19:25Z) Focused tests: `theoremc-build-support` 38/38,
   `cargo-theorem --test entry_points` plus
   `theoremc --test lint_environment_contract` 23/23, and all six
@@ -189,9 +189,7 @@ and why it is not unplanned feature work.
 
 - Observation: `docs/adrs/adr-0013-workspace-complete-lint-gate.md` already
   exists, so the next free ADR number is 0014, not 0013 as the coding plan
-  expected.
-  Evidence: `ls docs/adrs/`.
-  Impact: the new record is
+  expected. Evidence: `ls docs/adrs/`. Impact: the new record is
   `docs/adrs/adr-0022-environment-seam-boundaries.md`; the plan records the
   deviation rather than reusing a taken number.
 
@@ -233,7 +231,7 @@ and why it is not unplanned feature work.
 - D4. Decision: leave the Kani operator switch read as an annotated host-input
   root. `main` has since moved it into `kani_outcome` in
   `tests/theorem_file_macro_bdd.rs`, and added `rustup_proxy` in
-  `crates/cargo-theorem/tests/workspace_resolution/rustup.rs`; ADR-0021 and the
+  `crates/cargo-theorem/tests/workspace_resolution/rustup.rs`; ADR-0022 and the
   developer's guide name both current sites. Rationale: each reads one
   operator- or host-set value at the harness boundary, with no downstream
   policy. Date/Author: 2026-11-23, amended 2026-12-11.
@@ -273,7 +271,7 @@ explicit inputs: `BuildScriptContext` for build preparation, a metadata
 resolved trybuild target supplied to staging, an injected fixture target base,
 and a captured `HostEnv` for the entry-point child commands. The proc macro
 keeps a single narrow closure seam. Every remaining direct read carries an
-item-scoped `#[expect]` at an approved composition root named in ADR-0021, and
+item-scoped `#[expect]` at an approved composition root named in ADR-0022, and
 the six Netsuke `disallowed-methods` entries are denied workspace-wide.
 
 Verification rests on the hosted `build-test` job, which runs the full
@@ -578,7 +576,7 @@ prove a direct `std::env::var` fails with the configured reason while a reasoned
 `#[expect]` passes.
 
 Create `docs/adrs/adr-0022-environment-seam-boundaries.md` with status, date,
-Create `docs/adrs/adr-0021-environment-seam-boundaries.md` with status, date,
+Create `docs/adrs/adr-0022-environment-seam-boundaries.md` with status, date,
 context, decision, and consequences. Map `BuildScriptContext`, the
 metadata-resolved trybuild target, the injected fixture base, and `HostEnv` to
 explicit values; the macro mapping to a narrow closure for one variable and one
@@ -589,7 +587,7 @@ ADR's unreachability.
 Add an environment-boundaries rule, the `#[expect]` convention, and the
 approved roots to `docs/developers-guide.md`. Update `AGENTS.md` to forbid
 parent-process environment mutation and point to the ADR. Index ADR-0022 in
-parent-process environment mutation and point to the ADR. Index ADR-0021 in
+parent-process environment mutation and point to the ADR. Index ADR-0022 in
 `docs/contents.md` and `docs/repository-layout.md`.
 
 ## Concrete steps
@@ -622,18 +620,6 @@ Capture long gate output with `tee` under `/tmp` and review it afterwards.
 - `make markdownlint`, `make nixie`, and `make spelling` pass.
 - `tests/lint_workspace_execution.rs` proves a direct `std::env::var` fails
   under the copied `clippy.toml` and a reasoned `#[expect]` passes.
-- `grep -rn 'env::set_var\|env::remove_var' --include=*.rs .` returns nothing.
-- `grep -rn 'env::var' --include=*.rs .` returns only the annotated composition
-  roots named in ADR-0022.
-=======
-  roots named in ADR-0021.
->>>>>>> a4368ee2 (Record the review outcome and the draft pull request)
-||||||| parent of 1e19a5d6 (Resolve the replay onto main and renumber the ADR to 0019)
-||||||| parent of 6fd9ecf1 (Address the four CodeRabbit findings)
-- `grep -rn 'env::set_var\|env::remove_var' --include=*.rs .` returns nothing.
-- `grep -rn 'env::var' --include=*.rs .` returns only the annotated composition
-  roots named in ADR-0014.
-=======
 - `make lint` (and therefore CI's `make lint`) is the acceptance check for the
   prohibition. `clippy::disallowed_methods` is denied workspace-wide against
   the six configured paths, so a new direct read outside an approved root fails
@@ -642,9 +628,6 @@ Capture long gate output with `tee` under `/tmp` and review it afterwards.
   `tests/lint_environment_contract.rs`, and the generated-source strings in
   `tests/lint_workspace_execution.rs`, so a grep would report those and would
   also conflate `env::var` with `env::var_os`.
->>>>>>> 6fd9ecf1 (Address the four CodeRabbit findings)
-=======
->>>>>>> 1e19a5d6 (Resolve the replay onto main and renumber the ADR to 0019)
 
 ## Idempotence and recovery
 
@@ -684,8 +667,8 @@ Authorized dependency changes: `serde_json.workspace = true` added to
 Reuse policy: `BuildScriptContext` owns the build-script input boundary;
 `HostEnv` owns the `cargo-theorem` test host boundary; the fixture target
 selector owns the warm-target path decision. No parallel environment reader may
-be added outside ADR-0022's approved roots.
-be added outside ADR-0021's approved roots.
+be added outside ADR-0022's approved roots. be added outside ADR-0022's
+approved roots.
 
 ## Revision note
 
@@ -702,6 +685,9 @@ be added outside ADR-0021's approved roots.
   once, frozen fixture builds) and ADR-0020 (serialized fixture commands); the
   environment seam record is renumbered to ADR-0021 and all references follow
   it.
+- 2026-12-16: Rebased onto `main` at `2fed20d`, which merged ADR-0021 (atomic
+  fixture-suffix reservation); the environment seam record is renumbered to
+  ADR-0022 and all references follow it.
 - [x] (2026-12-11) Rebased the full branch onto `origin/main` `ac1b305`
   (25 commits, 276 files upstream). Resolved index conflicts, renumbered the
   ADR to 0018 because `main` had taken 0014-0017, and fixed a replay gap in

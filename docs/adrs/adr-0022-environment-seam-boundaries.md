@@ -1,5 +1,4 @@
 # Architectural decision record (ADR) 0022: Environment seam boundaries
-# Architectural decision record (ADR) 0021: Environment seam boundaries
 
 ## Status
 
@@ -135,6 +134,13 @@ variable supplies a stub reader, an explicit value, or a child process
 environment. Because no shared mutable state remains, no environment mutex and
 no serialized test group is needed; the suite runs in the default parallel
 group.
+
+## Addendum (2026-12-16): renumbering
+
+This record was drafted as 0014, renumbered to 0018 and then 0019 while the
+branch waited, and finally to 0021 and now 0022 as `main` merged other records.
+The decision text above is unchanged by the renumbering, and every reference
+follows the current serial.
 
 ## Consequences
 

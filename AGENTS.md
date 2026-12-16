@@ -397,7 +397,6 @@ project:
   The CLI's existing injected OrthoConfig environment sources, tested with
   `MapEnv`, are an accepted form of the same seam.
   [ADR-0022](docs/adrs/adr-0022-environment-seam-boundaries.md) records the
-  [ADR-0021](docs/adrs/adr-0021-environment-seam-boundaries.md) records the
   seam shapes in increasing order of machinery, and names the approved
   composition roots. Adding a root is an ADR-level change.
 - **Never mutate the parent process environment.** No test, helper, or fixture
