@@ -169,7 +169,7 @@ pub use values::{
 ///
 /// A plan lends a shared slice, so there is no mutation path.
 ///
-/// ```compile_fail,E0596
+/// ```compile_fail,E0599
 /// use theoremc_core::harness_plan::{
 ///     EvidencePlan, HarnessPlan, PlanProvenance, TheoremIdentity, TheoremPath, VacuityPolicy,
 /// };
@@ -184,15 +184,14 @@ pub use values::{
 ///     Vec::new(),
 /// )
 /// .expect("an empty plan with no witness requirement is well formed");
-/// let mut operations = plan.operations().to_vec();
-/// operations.clear();
-/// plan.operations().push(todo!());
+/// let first = plan.operations().first().cloned();
+/// plan.operations().push(first.unwrap_or_else(|| unreachable!()));
 /// ```
 ///
 /// An operation's private representation cannot be named, so its variants
 /// cannot be constructed directly.
 ///
-/// ```compile_fail,E0433
+/// ```compile_fail,E0599
 /// use theoremc_core::harness_plan::Operation;
 /// let operation = Operation::Symbolic;
 /// ```

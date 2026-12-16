@@ -24,8 +24,8 @@ use crate::harness_plan::values::{ArgumentValue, ArgumentValueView};
 ///
 /// ```
 /// use theoremc_core::harness_plan::{
-///     ActionParameter, ParameterName, PassingMode, PlanLiteral, PlanValue, ResolvedArgument,
-///     RustType,
+///     ActionParameter, ArgumentValue, ParameterName, PassingMode, PlanLiteral, PlanValue,
+///     ResolvedArgument, RustType,
 /// };
 ///
 /// let argument = ResolvedArgument::new(
@@ -33,7 +33,7 @@ use crate::harness_plan::values::{ArgumentValue, ArgumentValueView};
 ///         ParameterName::try_new("value").expect("valid"),
 ///         RustType::try_new("u8").expect("valid"),
 ///     ),
-///     PlanValue::from(PlanLiteral::Integer(3)).into(),
+///     ArgumentValue::value(PlanValue::from(PlanLiteral::Integer(3))),
 /// );
 /// assert_eq!(argument.passing_mode(), PassingMode::Move);
 /// ```
