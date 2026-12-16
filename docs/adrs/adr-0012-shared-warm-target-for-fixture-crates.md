@@ -16,7 +16,7 @@ Amended by [ADR-0020](adr-0020-serialize-and-bound-fixture-cargo-commands.md)
 it with a deadline, moves fixture sources under the shared target and stops
 copying the build-support crate into each fixture.
 
-Amended by [ADR-0022](adr-0021-reserve-fixture-package-suffixes-atomically.md)
+Amended by [ADR-0021](adr-0021-reserve-fixture-package-suffixes-atomically.md)
 (2026-12-13), which makes the suffix a fixture claims an atomic reservation
 rather than the result of a scan alone.
 
@@ -51,11 +51,10 @@ builds that serial group could not finish inside the job.
   the caller's `CARGO_TARGET_DIR` or the repository's `target`. Third-party
   dependencies compile once per run, and once per `cargo clean`.
   [ADR-0022](adr-0022-environment-seam-boundaries.md) names the read of
-  [ADR-0022](adr-0022-environment-seam-boundaries.md) names the read of
-  [ADR-0022](adr-0022-environment-seam-boundaries.md) names the read of
   `CARGO_TARGET_DIR` as an approved composition root: `ambient_target_base`
-  captures it once, and the pure `fixture_target_dir` selector owns the
-  directory choice, creation, and canonicalization.
+  captures it once. The selector is split by effect: `fixture_target_path` is
+  the pure path selector, and `ensure_fixture_target_dir` creates and
+  canonicalizes the directory.
 - Each fixture's package is renamed to a short unique name,
   `fx_<pid>_<sequence>_<clock>`: the process id separates concurrent processes,
   the sequence number separates fixtures within one, and the clock separates

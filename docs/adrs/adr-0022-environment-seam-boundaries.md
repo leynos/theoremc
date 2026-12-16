@@ -114,7 +114,7 @@ reasoned `#[expect]`:
   `CARGO_MANIFEST_DIR`.
 - `HostEnv::capture` in `crates/cargo-theorem/tests/entry_points/process.rs`,
   for `PATH`, `RUSTUP_HOME`, `HOME`, and `USERPROFILE`.
-- `ambient_target_base` in `tests/common/fixture_isolation.rs`, for
+- `ambient_target_base` in `tests/common/fixture_target.rs`, for
   `CARGO_TARGET_DIR`.
 - `kani_is_required` in `tests/theorem_file_macro_bdd/cargo_runner.rs`, for
   `THEOREMC_REQUIRE_KANI`.

@@ -576,7 +576,6 @@ prove a direct `std::env::var` fails with the configured reason while a reasoned
 `#[expect]` passes.
 
 Create `docs/adrs/adr-0022-environment-seam-boundaries.md` with status, date,
-Create `docs/adrs/adr-0022-environment-seam-boundaries.md` with status, date,
 context, decision, and consequences. Map `BuildScriptContext`, the
 metadata-resolved trybuild target, the injected fixture base, and `HostEnv` to
 explicit values; the macro mapping to a narrow closure for one variable and one
@@ -586,7 +585,6 @@ ADR's unreachability.
 
 Add an environment-boundaries rule, the `#[expect]` convention, and the
 approved roots to `docs/developers-guide.md`. Update `AGENTS.md` to forbid
-parent-process environment mutation and point to the ADR. Index ADR-0022 in
 parent-process environment mutation and point to the ADR. Index ADR-0022 in
 `docs/contents.md` and `docs/repository-layout.md`.
 

@@ -620,7 +620,6 @@ with `RUSTFLAGS=-D warnings` both with and without a `cfg(kani)` registration;
 see the design document's generated-cfg passage.
 
 [ADR-0022](adrs/adr-0022-environment-seam-boundaries.md) records the seam
-[ADR-0022](adrs/adr-0022-environment-seam-boundaries.md) records the seam
 shapes, and it is the place to change them. The rule is that the smallest seam
 carrying the input wins: an explicit value for one variable and one caller; a
 narrow closure for one variable and one caller where the value must be resolved
@@ -628,9 +627,8 @@ lazily; `mockable::Env` and the CLI's existing `MapEnv` sources for a growing
 shared group; and `Command::env_clear` plus explicit `Command::env` values for
 a child process. The approved roots are `BuildScriptContext::from_cargo_env`,
 `manifest_dir_from_env`, `HostEnv::capture`, `ambient_target_base`,
-`cargo_executable` in the trybuild staging support, `kani_outcome`,
-`rustup_proxy`, and the `GlobalOptions` derive. Adding a boundary is an
-ADR-level change.
+`cargo_executable` in the trybuild staging support, `kani_is_required`, and the
+`GlobalOptions` derive. Adding a boundary is an ADR-level change.
 
 The build-script seam is the worked example. `BuildScriptContext` in
 `crates/theoremc-build-support/src/build_script.rs` holds the manifest and

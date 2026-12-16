@@ -4,7 +4,7 @@
 
 Accepted. Keep theorem discovery and generated-suite writing behind the
 workspace-internal `theoremc-build-support` crate boundary. Amended by ADR-0019
-(2026-12-13).
+(2026-12-13) and by ADR-0022 (2026-12-16).
 
 ## Date
 
