@@ -24,8 +24,6 @@
 
 use std::fmt;
 
-use quote::ToTokens;
-
 use crate::rust_syntax::{expr, rust_type};
 
 /// A validated Rust type, kept as source and canonical text.

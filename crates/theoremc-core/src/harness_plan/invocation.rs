@@ -14,7 +14,7 @@ use std::fmt;
 
 use indexmap::IndexMap;
 
-use crate::harness_plan::action::{ActionParameter, ResolvedAction};
+use crate::harness_plan::action::{ActionParameter, InvocationMode, PassingMode, ResolvedAction};
 use crate::harness_plan::identity::PlanSection;
 use crate::harness_plan::invocation_error::{InvocationError, InvocationErrorKind};
 use crate::harness_plan::names::{BindingId, ParameterName};
