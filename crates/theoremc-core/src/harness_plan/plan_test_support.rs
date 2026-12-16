@@ -7,10 +7,10 @@
 use indexmap::IndexMap;
 
 use crate::canonical_action_name::CanonicalActionName;
-use crate::harness_plan::test_fixtures;
+use crate::harness_plan::test_fixtures::infallible as test_fixtures;
 use crate::harness_plan::{
-    ActionParameter, ArgumentValue, BindingId, EvidencePlan, HarnessPlan, InvocationError,
-    Operation, ParameterName, PlanError, PlanValue, ResolvedAction, RustType, VacuityPolicy,
+    ActionParameter, ArgumentValue, BindingId, EvidencePlan, HarnessPlan, Operation, ParameterName,
+    PlanError, PlanValue, ResolvedAction, RustType, VacuityPolicy,
 };
 
 /// Builds an action `name: fn(&u8) -> ()`.
@@ -60,12 +60,12 @@ pub(super) fn plan_with(
 }
 
 /// Returns the fixture operations without their witness.
-pub(super) fn without_witness() -> Result<Vec<Operation>, InvocationError> {
-    Ok(vec![
+pub(super) fn without_witness() -> Vec<Operation> {
+    vec![
         test_fixtures::symbolic_x(),
         test_fixtures::assume_small_domain(),
-        test_fixtures::let_once_from_x()?,
-        test_fixtures::let_twice_from_once()?,
+        test_fixtures::let_once_from_x(),
+        test_fixtures::let_twice_from_once(),
         test_fixtures::prove_idempotence(),
-    ])
+    ]
 }

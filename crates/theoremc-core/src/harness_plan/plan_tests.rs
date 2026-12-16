@@ -5,16 +5,16 @@ use rstest::rstest;
 use super::plan_test_support::{
     action_with, binding_map, call_action, plan_with, strict, without_witness,
 };
-use super::test_fixtures;
+use super::test_fixtures::infallible as test_fixtures;
 use super::{
-    ArgumentValue, BindingId, FieldName, InvocationError, Operation, PlanError, PlanLiteral,
-    PlanProvenance, PlanValue, PlanValueError, Predicate, Rationale, RecordField, RustExpression,
-    RustType, VacuityPolicy,
+    ArgumentValue, BindingId, FieldName, Operation, PlanError, PlanLiteral, PlanProvenance,
+    PlanValue, PlanValueError, Predicate, Rationale, RecordField, RustExpression, RustType,
+    VacuityPolicy,
 };
 
 #[test]
-fn longhand_idempotence_plan_is_accepted() -> Result<(), PlanError> {
-    let plan = test_fixtures::longhand_plan()?;
+fn longhand_idempotence_plan_is_accepted() {
+    let plan = test_fixtures::longhand_plan();
 
     let identities: Vec<String> = plan
         .operations()
@@ -48,19 +48,18 @@ fn longhand_idempotence_plan_is_accepted() -> Result<(), PlanError> {
         6,
         "the read-only view preserves every source operation",
     );
-    Ok(())
 }
 
 #[test]
-fn binding_used_before_definition_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
+fn binding_used_before_definition_is_rejected() {
     // Swapping the invocations makes the first source `let` use `once` before
     // anything defines it, while its identity stays `let[1]` because positions
     // follow the author's numbering.
     let swapped = vec![
         test_fixtures::symbolic_x(),
         test_fixtures::assume_small_domain(),
-        test_fixtures::let_twice_from_once()?,
-        test_fixtures::let_once_from_x()?,
+        test_fixtures::let_twice_from_once(),
+        test_fixtures::let_once_from_x(),
         test_fixtures::prove_idempotence(),
         test_fixtures::witness_changes_input(),
     ];
@@ -90,16 +89,15 @@ fn binding_used_before_definition_is_rejected() -> Result<(), Box<dyn std::error
         Some("let[1]".to_owned()),
         "the reported site is the operation using `once`, which declares position 1",
     );
-    Ok(())
 }
 
 #[test]
-fn binding_defined_twice_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
+fn binding_defined_twice_is_rejected() {
     let renamed = vec![
         test_fixtures::symbolic_x(),
         test_fixtures::assume_small_domain(),
-        test_fixtures::let_once_from_x()?,
-        test_fixtures::let_with_result("x")?,
+        test_fixtures::let_once_from_x(),
+        test_fixtures::let_with_result("x"),
         test_fixtures::prove_idempotence(),
         test_fixtures::witness_changes_input(),
     ];
@@ -115,22 +113,20 @@ fn binding_defined_twice_is_rejected() -> Result<(), Box<dyn std::error::Error>>
         Some("let[1]".to_owned()),
         "the second definition is reported at let[1]",
     );
-    Ok(())
 }
 
 #[test]
-fn plan_without_witness_is_rejected_by_default() -> Result<(), Box<dyn std::error::Error>> {
+fn plan_without_witness_is_rejected_by_default() {
     assert_eq!(
-        plan_with(test_fixtures::evidence(), without_witness()?),
+        plan_with(test_fixtures::evidence(), without_witness()),
         Err(PlanError::MissingWitness),
         "the default policy requires a source witness",
     );
-    Ok(())
 }
 
 #[test]
-fn justified_vacuous_plan_is_accepted() -> Result<(), Box<dyn std::error::Error>> {
-    let plan = plan_with(test_fixtures::vacuous_evidence(), without_witness()?)
+fn justified_vacuous_plan_is_accepted() {
+    let plan = plan_with(test_fixtures::vacuous_evidence(), without_witness())
         .expect("a recorded vacuity justification is accepted");
 
     assert!(
@@ -142,14 +138,13 @@ fn justified_vacuous_plan_is_accepted() -> Result<(), Box<dyn std::error::Error>
         Some("the claim is a pure algebraic identity".to_owned()),
         "the justification is retained verbatim",
     );
-    Ok(())
 }
 
 #[test]
-fn a_structural_violation_precedes_a_missing_witness() -> Result<(), Box<dyn std::error::Error>> {
+fn a_structural_violation_precedes_a_missing_witness() {
     let broken = vec![
         test_fixtures::symbolic_x(),
-        test_fixtures::let_twice_from_once()?,
+        test_fixtures::let_twice_from_once(),
     ];
 
     let error = plan_with(test_fixtures::evidence(), broken)
@@ -158,7 +153,6 @@ fn a_structural_violation_precedes_a_missing_witness() -> Result<(), Box<dyn std
         matches!(error, PlanError::UndefinedBinding { .. }),
         "structural well-formedness is reported before evidence policy, got {error:?}",
     );
-    Ok(())
 }
 
 #[test]
@@ -205,16 +199,18 @@ fn a_record_with_duplicate_fields_never_reaches_the_plan() {
 }
 
 #[test]
-fn an_inconsistent_action_signature_is_rejected() -> Result<(), InvocationError> {
+fn an_inconsistent_action_signature_is_rejected() {
     let operations = vec![
         test_fixtures::symbolic_x(),
-        Operation::do_call(0, call_action("demo.first"), binding_map("x"), None)?,
+        Operation::do_call(0, call_action("demo.first"), &binding_map("x"), None)
+            .expect("the call must succeed"),
         Operation::do_call(
             1,
             action_with("demo.first", "&mut u8"),
-            binding_map("x"),
+            &binding_map("x"),
             None,
-        )?,
+        )
+        .expect("the call must succeed"),
     ];
 
     let error = plan_with(strict(), operations).expect_err("the signatures disagree");
@@ -232,32 +228,32 @@ fn an_inconsistent_action_signature_is_rejected() -> Result<(), InvocationError>
         Some("do[1]".to_owned()),
         "the later invocation is the reported site",
     );
-    Ok(())
 }
 
 #[test]
-fn a_subtly_equivalent_signature_never_conflicts() -> Result<(), InvocationError> {
+fn a_subtly_equivalent_signature_never_conflicts() {
     let operations = vec![
         test_fixtures::symbolic_x(),
         Operation::do_call(
             0,
             action_with("demo.first", "Vec<u8>"),
-            binding_map("x"),
+            &binding_map("x"),
             None,
-        )?,
+        )
+        .expect("the call must succeed"),
         Operation::do_call(
             1,
             action_with("demo.first", "Vec< u8 >"),
-            binding_map("x"),
+            &binding_map("x"),
             None,
-        )?,
+        )
+        .expect("the call must succeed"),
     ];
 
     assert!(
         plan_with(test_fixtures::vacuous_evidence(), operations).is_ok(),
         "canonical type text means whitespace differences never conflict",
     );
-    Ok(())
 }
 
 #[rstest]

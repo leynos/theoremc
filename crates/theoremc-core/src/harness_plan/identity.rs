@@ -290,7 +290,7 @@ pub struct ObligationId {
 impl ObligationId {
     /// Builds the root identity `section[position]`.
     #[must_use]
-    pub fn root(section: PlanSection, position: usize) -> Self {
+    pub const fn root(section: PlanSection, position: usize) -> Self {
         Self { section, position }
     }
 

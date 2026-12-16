@@ -74,7 +74,7 @@ impl FiniteF64 {
 
     /// Returns the value's bit pattern, which defines its equality and hash.
     #[must_use]
-    fn bits(self) -> u64 {
+    const fn bits(self) -> u64 {
         self.0.to_bits()
     }
 }
@@ -147,7 +147,7 @@ pub enum PlanValue {
     /// A reference to an earlier binding.
     Binding(BindingId),
     /// An ordered list of values.
-    List(Vec<PlanValue>),
+    List(Vec<Self>),
 }
 
 impl From<PlanLiteral> for PlanValue {
@@ -300,18 +300,33 @@ impl ArgumentValue {
             ArgumentValueRepr::Value(value) => value.collect_uses(&mut uses),
             ArgumentValueRepr::Record(fields) => {
                 for field in fields {
-                    let mut nested = Vec::new();
-                    field.value().collect_uses(&mut nested);
-                    for mut use_site in nested {
-                        use_site
-                            .path
-                            .insert(0, ArgumentSegment::Field(field.name()));
-                        uses.push(use_site);
-                    }
+                    collect_field_uses(field, &mut uses);
                 }
             }
         }
         uses
+    }
+}
+
+/// Appends one list element's uses, each prefixed by its index.
+fn collect_element_uses<'a>(element: &'a PlanValue, index: usize, uses: &mut Vec<BindingUse<'a>>) {
+    let mut nested = Vec::new();
+    element.collect_uses(&mut nested);
+    for mut use_site in nested {
+        use_site.path.insert(0, ArgumentSegment::Element(index));
+        uses.push(use_site);
+    }
+}
+
+/// Appends one record field's uses, each prefixed by the field's own step.
+fn collect_field_uses<'a>(field: &'a RecordField, uses: &mut Vec<BindingUse<'a>>) {
+    let mut nested = Vec::new();
+    field.value().collect_uses(&mut nested);
+    for mut use_site in nested {
+        use_site
+            .path
+            .insert(0, ArgumentSegment::Field(field.name()));
+        uses.push(use_site);
     }
 }
 
@@ -335,12 +350,7 @@ impl PlanValue {
             }),
             Self::List(elements) => {
                 for (index, element) in elements.iter().enumerate() {
-                    let mut nested = Vec::new();
-                    element.collect_uses(&mut nested);
-                    for mut use_site in nested {
-                        use_site.path.insert(0, ArgumentSegment::Element(index));
-                        uses.push(use_site);
-                    }
+                    collect_element_uses(element, index, uses);
                 }
             }
         }

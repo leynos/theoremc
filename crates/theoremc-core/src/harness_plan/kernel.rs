@@ -222,14 +222,9 @@ fn first_undefined_use(event: &ScopeEvent, prior: &[u32]) -> Option<usize> {
     // MIRROR-BEGIN scope_first_undefined_use
     let mut position = 0;
     while position < event.used.len() {
-        let use_ordinal = use_at(event, position);
-        match use_ordinal {
-            Some(key) => {
-                if !contains_ordinal(prior, key) {
-                    return Some(position);
-                }
-            }
-            None => return None,
+        let key = use_at(event, position)?;
+        if !contains_ordinal(prior, key) {
+            return Some(position);
         }
         position += 1;
     }
@@ -267,27 +262,21 @@ pub fn first_scope_violation(events: &[ScopeEvent]) -> Option<ScopeViolation> {
     let mut prior_identities: Vec<u32> = Vec::new();
     let mut index = 0;
     while index < events.len() {
-        let event = match event_at(events, index) {
-            Some(event) => event,
-            None => return None,
-        };
+        let event = event_at(events, index)?;
         if let Some(position) = first_undefined_use(event, &prior_bindings) {
             return Some(ScopeViolation {
                 index,
                 kind: ScopeViolationKind::UndefinedUse { position },
             });
         }
-        match event.defined {
-            Some(key) => {
-                if contains_ordinal(&prior_bindings, key) {
-                    return Some(ScopeViolation {
-                        index,
-                        kind: ScopeViolationKind::DuplicateDefinition,
-                    });
-                }
-                prior_bindings.push(key);
+        if let Some(key) = event.defined {
+            if contains_ordinal(&prior_bindings, key) {
+                return Some(ScopeViolation {
+                    index,
+                    kind: ScopeViolationKind::DuplicateDefinition,
+                });
             }
-            None => {}
+            prior_bindings.push(key);
         }
         if contains_ordinal(&prior_identities, event.identity) {
             return Some(ScopeViolation {

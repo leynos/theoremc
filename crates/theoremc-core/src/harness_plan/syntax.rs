@@ -56,12 +56,10 @@ impl RustType {
     /// Returns [`SyntaxError::Type`] when the text does not parse as one Rust
     /// type.
     pub fn try_new(source: impl Into<String>) -> Result<Self, SyntaxError> {
-        let source = source.into();
-        let trimmed = source.trim();
-        let canonical =
-            rust_type::canonical_token_stream(trimmed).ok_or_else(|| SyntaxError::Type {
-                text: source.clone(),
-            })?;
+        let raw = source.into();
+        let trimmed = raw.trim();
+        let canonical = rust_type::canonical_token_stream(trimmed)
+            .ok_or_else(|| SyntaxError::Type { text: raw.clone() })?;
         Ok(Self {
             source: trimmed.to_owned(),
             canonical,
@@ -136,11 +134,11 @@ impl RustExpression {
     /// Returns [`SyntaxError::Expression`] when the text does not parse as one
     /// non-statement Rust expression.
     pub fn try_new(source: impl Into<String>) -> Result<Self, SyntaxError> {
-        let source = source.into();
-        let trimmed = source.trim();
+        let raw = source.into();
+        let trimmed = raw.trim();
         let (_, canonical) =
             expr::canonical_token_stream(trimmed).map_err(|reason| SyntaxError::Expression {
-                text: source.clone(),
+                text: raw.clone(),
                 reason,
             })?;
         Ok(Self {
@@ -288,11 +286,11 @@ impl Rationale {
     /// Returns [`SyntaxError::EmptyRationale`] when the text is empty or all
     /// whitespace.
     pub fn try_new(text: impl Into<String>) -> Result<Self, SyntaxError> {
-        let text = text.into();
-        if text.trim().is_empty() {
+        let raw = text.into();
+        if raw.trim().is_empty() {
             return Err(SyntaxError::EmptyRationale);
         }
-        Ok(Self(text))
+        Ok(Self(raw))
     }
 
     /// Returns the rationale text.

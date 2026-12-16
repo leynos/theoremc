@@ -24,9 +24,9 @@ use indexmap::IndexMap;
 
 use crate::canonical_action_name::CanonicalActionName;
 use crate::harness_plan::{
-    ActionParameter, ArgumentValue, BindingId, EvidencePlan, HarnessPlan, InvocationError,
-    KaniEvidencePlan, Operation, ParameterName, PlanProvenance, PlanValue, PlanValueError,
-    Predicate, Rationale, ResolvedAction, RustExpression, RustType, TheoremIdentity, TheoremPath,
+    ActionParameter, ArgumentValue, BindingId, EvidencePlan, FieldName, HarnessPlan,
+    KaniEvidencePlan, Operation, ParameterName, PlanLiteral, PlanProvenance, PlanValue, Predicate,
+    Rationale, RecordField, ResolvedAction, RustExpression, RustType, TheoremIdentity, TheoremPath,
     VacuityPolicy,
 };
 use crate::schema::{KaniExpectation, TheoremName};
@@ -41,13 +41,37 @@ pub const THEOREM_NAME: &str = "NormalizeIsIdempotent";
 /// The canonical action the fixture invokes twice.
 pub const NORMALIZE: &str = "demo.normalize";
 
+/// Why a fixture could not be built.
+///
+/// The fixtures are constants in effect; this type exists so the builders stay
+/// fallible and a broken fixture reports what broke instead of panicking.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the fixture is invalid: {reason}")]
+pub struct FixtureError {
+    /// What failed to validate.
+    reason: String,
+}
+
+impl FixtureError {
+    /// Records why a fixture value was rejected.
+    fn new(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+        }
+    }
+}
+
 /// Builds the fixture theorem identity.
-#[must_use]
-pub fn theorem_identity() -> TheoremIdentity {
-    TheoremIdentity::new(
-        TheoremPath::try_new(THEOREM_PATH).expect("the fixture path is relative"),
-        TheoremName::new(THEOREM_NAME.to_owned()).expect("the fixture name is an identifier"),
-    )
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if the fixture's path or name is no longer valid.
+pub fn theorem_identity() -> Result<TheoremIdentity, FixtureError> {
+    let path = TheoremPath::try_new(THEOREM_PATH)
+        .map_err(|error| FixtureError::new(format!("theorem path: {error}")))?;
+    let name = TheoremName::new(THEOREM_NAME.to_owned())
+        .map_err(|error| FixtureError::new(format!("theorem name: {error}")))?;
+    Ok(TheoremIdentity::new(path, name))
 }
 
 /// Builds the fixture provenance: document zero.
@@ -57,139 +81,163 @@ pub const fn provenance() -> PlanProvenance {
 }
 
 /// Builds the `demo.normalize` signature: `fn(&u8) -> u8`.
-#[must_use]
-pub fn normalize_action() -> ResolvedAction {
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if any part of the fixture signature is no longer
+/// valid, which would mean the fixture itself is broken.
+pub fn normalize_action() -> Result<ResolvedAction, FixtureError> {
     ResolvedAction::try_new(
-        CanonicalActionName::new(NORMALIZE).expect("the fixture action name is canonical"),
+        action_name(NORMALIZE)?,
         vec![ActionParameter::new(
-            ParameterName::try_new("value").expect("'value' is a parameter name"),
-            RustType::try_new("&u8").expect("'&u8' is a Rust type"),
+            parameter_name("value")?,
+            rust_type("&u8")?,
         )],
-        RustType::try_new("u8").expect("'u8' is a Rust type"),
+        rust_type("u8")?,
     )
-    .expect("the fixture signature declares distinct parameters")
+    .map_err(|error| FixtureError::new(format!("normalize signature: {error}")))
+}
+
+/// Validates a fixture action name.
+fn action_name(name: &str) -> Result<CanonicalActionName, FixtureError> {
+    CanonicalActionName::new(name)
+        .map_err(|error| FixtureError::new(format!("action name '{name}': {error}")))
+}
+
+/// Validates a fixture parameter name.
+fn parameter_name(name: &str) -> Result<ParameterName, FixtureError> {
+    ParameterName::try_new(name)
+        .map_err(|error| FixtureError::new(format!("parameter name '{name}': {error}")))
+}
+
+/// Validates a fixture Rust type.
+fn rust_type(source: &str) -> Result<RustType, FixtureError> {
+    RustType::try_new(source)
+        .map_err(|error| FixtureError::new(format!("Rust type '{source}': {error}")))
+}
+
+/// Validates a fixture binding name.
+fn binding_name(name: &str) -> Result<BindingId, FixtureError> {
+    BindingId::source(name)
+        .map_err(|error| FixtureError::new(format!("binding name '{name}': {error}")))
+}
+
+/// Validates a fixture expression.
+fn expression(source: &str) -> Result<RustExpression, FixtureError> {
+    RustExpression::try_new(source)
+        .map_err(|error| FixtureError::new(format!("expression '{source}': {error}")))
+}
+
+/// Validates a fixture rationale.
+fn rationale_of(text: &str) -> Result<Rationale, FixtureError> {
+    Rationale::try_new(text)
+        .map_err(|error| FixtureError::new(format!("rationale '{text}': {error}")))
 }
 
 /// Builds a two-parameter action `demo.combine: fn(left: u8, right: u8) -> u8`.
-#[must_use]
-pub fn combine_action() -> ResolvedAction {
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if the fixture signature is no longer valid.
+pub fn combine_action() -> Result<ResolvedAction, FixtureError> {
     ResolvedAction::try_new(
-        CanonicalActionName::new("demo.combine").expect("canonical"),
+        action_name("demo.combine")?,
         vec![
-            ActionParameter::new(
-                ParameterName::try_new("left").expect("parameter name"),
-                RustType::try_new("u8").expect("Rust type"),
-            ),
-            ActionParameter::new(
-                ParameterName::try_new("right").expect("parameter name"),
-                RustType::try_new("u8").expect("Rust type"),
-            ),
+            ActionParameter::new(parameter_name("left")?, rust_type("u8")?),
+            ActionParameter::new(parameter_name("right")?, rust_type("u8")?),
         ],
-        RustType::try_new("u8").expect("Rust type"),
+        rust_type("u8")?,
     )
-    .expect("distinct parameters")
+    .map_err(|error| FixtureError::new(format!("combine signature: {error}")))
 }
 
 /// Builds the `forall[0]` symbolic operation for `x: u8`.
-#[must_use]
-pub fn symbolic_x() -> Operation {
-    Operation::symbolic(
-        0,
-        BindingId::source("x").expect("'x' is a binding name"),
-        RustType::try_new("u8").expect("'u8' is a Rust type"),
-    )
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if the fixture binding or type is no longer valid.
+pub fn symbolic_x() -> Result<Operation, FixtureError> {
+    Ok(Operation::symbolic(0, binding_name("x")?, rust_type("u8")?))
 }
 
 /// Builds the `assume[0]` operation for `x <= 200`.
-#[must_use]
-pub fn assume_small_domain() -> Operation {
-    Operation::assume(
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if the fixture expression or rationale is invalid.
+pub fn assume_small_domain() -> Result<Operation, FixtureError> {
+    Ok(Operation::assume(
         0,
-        Predicate::opaque(
-            RustExpression::try_new("x <= 200").expect("'x <= 200' is one expression"),
-        ),
-        Rationale::try_new("keep the domain small").expect("a non-empty rationale"),
-    )
+        Predicate::opaque(expression("x <= 200")?),
+        rationale_of("keep the domain small")?,
+    ))
 }
 
 /// Builds the first invocation, binding `once` from `x`.
 ///
 /// # Errors
 ///
-/// Returns [`InvocationError`] when the fixture's arguments no longer match the
-/// action signature.
-pub fn let_once_from_x() -> Result<Operation, InvocationError> {
-    Operation::let_call(
-        0,
-        normalize_action(),
-        IndexMap::from([(
-            ParameterName::try_new("value").expect("parameter name"),
-            binding_argument("x"),
-        )]),
-        BindingId::source("once").expect("'once' is a binding name"),
-    )
+/// Returns [`FixtureError`] when a fixture value is invalid or the arguments no
+/// longer match the action signature.
+pub fn let_once_from_x() -> Result<Operation, FixtureError> {
+    let_call(0, "x", "once")
 }
 
 /// Builds the second invocation, binding `twice` from `once`.
 ///
 /// # Errors
 ///
-/// Returns [`InvocationError`] when the fixture's arguments no longer match the
-/// action signature.
-pub fn let_twice_from_once() -> Result<Operation, InvocationError> {
-    Operation::let_call(
-        1,
-        normalize_action(),
-        IndexMap::from([(
-            ParameterName::try_new("value").expect("parameter name"),
-            binding_argument("once"),
-        )]),
-        BindingId::source("twice").expect("'twice' is a binding name"),
-    )
+/// Returns [`FixtureError`] when a fixture value is invalid or the arguments no
+/// longer match the action signature.
+pub fn let_twice_from_once() -> Result<Operation, FixtureError> {
+    let_call(1, "once", "twice")
 }
 
 /// Builds the second invocation with a caller-chosen result binding.
 ///
 /// # Errors
 ///
-/// Returns [`InvocationError`] when the fixture's arguments no longer match the
-/// action signature.
-pub fn let_with_result(result: &str) -> Result<Operation, InvocationError> {
+/// Returns [`FixtureError`] when a fixture value is invalid or the arguments no
+/// longer match the action signature.
+pub fn let_with_result(result: &str) -> Result<Operation, FixtureError> {
+    let_call(1, "once", result)
+}
+
+/// Builds one `demo.normalize` invocation at `position`.
+fn let_call(position: usize, argument: &str, result: &str) -> Result<Operation, FixtureError> {
     Operation::let_call(
-        1,
-        normalize_action(),
-        IndexMap::from([(
-            ParameterName::try_new("value").expect("parameter name"),
-            binding_argument("once"),
-        )]),
-        BindingId::source(result).expect("the caller supplies a legal binding name"),
+        position,
+        normalize_action()?,
+        &IndexMap::from([(parameter_name("value")?, binding_argument(argument)?)]),
+        binding_name(result)?,
     )
+    .map_err(|error| FixtureError::new(format!("invocation: {error}")))
 }
 
 /// Builds the `prove[0]` assertion `once == twice`.
-#[must_use]
-pub fn prove_idempotence() -> Operation {
-    Operation::assertion(
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if the fixture expression or rationale is invalid.
+pub fn prove_idempotence() -> Result<Operation, FixtureError> {
+    Ok(Operation::assertion(
         0,
-        Predicate::opaque(
-            RustExpression::try_new("once == twice").expect("'once == twice' is one expression"),
-        ),
-        Rationale::try_new("normalizing twice equals normalizing once")
-            .expect("a non-empty rationale"),
-    )
+        Predicate::opaque(expression("once == twice")?),
+        rationale_of("normalizing twice equals normalizing once")?,
+    ))
 }
 
 /// Builds the `witness[0]` cover `once != x`.
-#[must_use]
-pub fn witness_changes_input() -> Operation {
-    Operation::cover(
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if the fixture expression or rationale is invalid.
+pub fn witness_changes_input() -> Result<Operation, FixtureError> {
+    Ok(Operation::cover(
         0,
-        Predicate::opaque(
-            RustExpression::try_new("once != x").expect("'once != x' is one expression"),
-        ),
-        Rationale::try_new("some input changes under normalization")
-            .expect("a non-empty rationale"),
-    )
+        Predicate::opaque(expression("once != x")?),
+        rationale_of("some input changes under normalization")?,
+    ))
 }
 
 /// Builds the fixture evidence: require a witness, Kani unwind 1, expect success.
@@ -198,41 +246,41 @@ pub fn evidence() -> EvidencePlan {
     EvidencePlan::new(
         VacuityPolicy::RequireWitness,
         Some(KaniEvidencePlan::new(
-            NonZeroU32::new(1).expect("one is non-zero"),
+            NonZeroU32::new(1).unwrap_or(NonZeroU32::MIN),
             KaniExpectation::Success,
         )),
     )
 }
 
-/// Builds the fixture evidence that allows vacuous success for a recorded reason.
-#[must_use]
-pub fn vacuous_evidence() -> EvidencePlan {
-    EvidencePlan::new(
-        VacuityPolicy::allow_vacuous(
-            Rationale::try_new("the claim is a pure algebraic identity")
-                .expect("a non-empty rationale"),
-        ),
+/// Builds the fixture evidence that allows vacuous success for a recorded
+/// reason.
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if the fixture rationale is invalid.
+pub fn vacuous_evidence() -> Result<EvidencePlan, FixtureError> {
+    Ok(EvidencePlan::new(
+        VacuityPolicy::allow_vacuous(rationale_of("the claim is a pure algebraic identity")?),
         Some(KaniEvidencePlan::new(
-            NonZeroU32::new(1).expect("one is non-zero"),
+            NonZeroU32::new(1).unwrap_or(NonZeroU32::MIN),
             KaniExpectation::Success,
         )),
-    )
+    ))
 }
 
 /// Builds the six operations of the longhand idempotence theorem.
 ///
 /// # Errors
 ///
-/// Returns [`InvocationError`] when an invocation's arguments no longer match
-/// the fixture signature.
-pub fn longhand_operations() -> Result<Vec<Operation>, InvocationError> {
+/// Returns [`FixtureError`] when a fixture value is invalid.
+pub fn longhand_operations() -> Result<Vec<Operation>, FixtureError> {
     Ok(vec![
-        symbolic_x(),
-        assume_small_domain(),
+        symbolic_x()?,
+        assume_small_domain()?,
         let_once_from_x()?,
         let_twice_from_once()?,
-        prove_idempotence(),
-        witness_changes_input(),
+        prove_idempotence()?,
+        witness_changes_input()?,
     ])
 }
 
@@ -240,38 +288,180 @@ pub fn longhand_operations() -> Result<Vec<Operation>, InvocationError> {
 ///
 /// # Errors
 ///
-/// Returns [`PlanError`](crate::harness_plan::PlanError) when the fixture no
-/// longer satisfies the plan's invariants, which would mean the fixture itself
-/// is broken.
-pub fn longhand_plan() -> Result<HarnessPlan, crate::harness_plan::PlanError> {
-    let operations = longhand_operations().expect("the fixture invocations match their signatures");
-    HarnessPlan::try_new(theorem_identity(), provenance(), evidence(), operations)
+/// Returns [`FixtureError`] when a fixture value is invalid, or its message if
+/// the fixture no longer satisfies the plan's invariants.
+pub fn longhand_plan() -> Result<HarnessPlan, FixtureError> {
+    HarnessPlan::try_new(
+        theorem_identity()?,
+        provenance(),
+        evidence(),
+        longhand_operations()?,
+    )
+    .map_err(|error| FixtureError::new(format!("longhand plan: {error}")))
 }
 
 /// Builds a binding-reference argument for a fixture binding.
-#[must_use]
-pub fn binding_argument(name: &str) -> ArgumentValue {
-    ArgumentValue::value(PlanValue::Binding(
-        BindingId::source(name).expect("the fixture binding name is legal"),
-    ))
+///
+/// # Errors
+///
+/// Returns [`FixtureError`] if `name` is not a legal binding name.
+pub fn binding_argument(name: &str) -> Result<ArgumentValue, FixtureError> {
+    Ok(ArgumentValue::value(PlanValue::Binding(binding_name(
+        name,
+    )?)))
 }
 
 /// Builds a record argument whose fields are `id` and `label`.
 ///
 /// # Errors
 ///
-/// Returns [`PlanValueError`] when the fields would not be distinct.
-pub fn record_argument() -> Result<ArgumentValue, PlanValueError> {
-    use crate::harness_plan::RecordField;
-    use crate::harness_plan::{FieldName, PlanLiteral};
+/// Returns [`FixtureError`] when a field name or the record itself is invalid.
+pub fn record_argument() -> Result<ArgumentValue, FixtureError> {
+    let id = field_name("id")?;
+    let label = field_name("label")?;
     ArgumentValue::record(vec![
+        RecordField::new(id, PlanValue::from(PlanLiteral::Integer(1))),
         RecordField::new(
-            FieldName::try_new("id").expect("'id' is a field name"),
-            PlanValue::from(PlanLiteral::Integer(1)),
-        ),
-        RecordField::new(
-            FieldName::try_new("label").expect("'label' is a field name"),
+            label,
             PlanValue::from(PlanLiteral::String("graph".to_owned())),
         ),
     ])
+    .map_err(|error| FixtureError::new(format!("record argument: {error}")))
+}
+
+/// Validates a fixture record field name.
+fn field_name(name: &str) -> Result<FieldName, FixtureError> {
+    FieldName::try_new(name)
+        .map_err(|error| FixtureError::new(format!("field name '{name}': {error}")))
+}
+
+/// Panicking accessors for tests.
+///
+/// `expect` is forbidden outside `#[cfg(test)]`, and these fixtures are also
+/// compiled behind the `test-support` feature. The unwrapping therefore lives in
+/// a module that only tests compile, so a broken fixture fails the test that
+/// used it rather than panicking inside shared production-visible code.
+#[cfg(test)]
+pub mod infallible {
+    use super::{
+        ArgumentValue, EvidencePlan, FixtureError, HarnessPlan, Operation, ResolvedAction,
+        TheoremIdentity, assume_small_domain as try_assume_small_domain,
+        combine_action as try_combine_action, evidence as strict_evidence,
+        let_once_from_x as try_let_once_from_x, let_twice_from_once as try_let_twice_from_once,
+        let_with_result as try_let_with_result, longhand_operations as try_longhand_operations,
+        longhand_plan as try_longhand_plan, prove_idempotence as try_prove_idempotence,
+        symbolic_x as try_symbolic_x, theorem_identity as try_theorem_identity,
+        witness_changes_input as try_witness_changes_input,
+    };
+
+    /// Returns the fixture error's message, panicking for a test that expects
+    /// the fixture to be valid.
+    fn unwrap<T>(result: Result<T, FixtureError>, what: &str) -> T {
+        match result {
+            Ok(value) => value,
+            Err(error) => panic!("fixture '{what}' is broken: {error}"),
+        }
+    }
+
+    /// Returns the fixture provenance.
+    #[must_use]
+    pub fn provenance() -> crate::harness_plan::PlanProvenance {
+        super::provenance()
+    }
+
+    /// Builds the fixture theorem identity.
+    #[must_use]
+    pub fn theorem_identity() -> TheoremIdentity {
+        unwrap(try_theorem_identity(), "theorem identity")
+    }
+
+    /// Builds the `demo.normalize` signature.
+    #[must_use]
+    pub fn normalize_action() -> ResolvedAction {
+        unwrap(super::normalize_action(), "normalize action")
+    }
+
+    /// Builds the two-parameter `demo.combine` signature.
+    #[must_use]
+    pub fn combine_action() -> ResolvedAction {
+        unwrap(try_combine_action(), "combine action")
+    }
+
+    /// Builds the `forall[0]` operation.
+    #[must_use]
+    pub fn symbolic_x() -> Operation {
+        unwrap(try_symbolic_x(), "symbolic x")
+    }
+
+    /// Builds the `assume[0]` operation.
+    #[must_use]
+    pub fn assume_small_domain() -> Operation {
+        unwrap(try_assume_small_domain(), "assume small domain")
+    }
+
+    /// Builds the first invocation.
+    #[must_use]
+    pub fn let_once_from_x() -> Operation {
+        unwrap(try_let_once_from_x(), "let once from x")
+    }
+
+    /// Builds the second invocation.
+    #[must_use]
+    pub fn let_twice_from_once() -> Operation {
+        unwrap(try_let_twice_from_once(), "let twice from once")
+    }
+
+    /// Builds the second invocation with a chosen result binding.
+    #[must_use]
+    pub fn let_with_result(result: &str) -> Operation {
+        unwrap(try_let_with_result(result), "let with result")
+    }
+
+    /// Builds the `prove[0]` assertion.
+    #[must_use]
+    pub fn prove_idempotence() -> Operation {
+        unwrap(try_prove_idempotence(), "prove idempotence")
+    }
+
+    /// Builds the `witness[0]` cover.
+    #[must_use]
+    pub fn witness_changes_input() -> Operation {
+        unwrap(try_witness_changes_input(), "witness changes input")
+    }
+
+    /// Returns the strict evidence policy.
+    #[must_use]
+    pub fn evidence() -> EvidencePlan {
+        strict_evidence()
+    }
+
+    /// Returns the vacuity-allowing evidence policy.
+    #[must_use]
+    pub fn vacuous_evidence() -> EvidencePlan {
+        unwrap(super::vacuous_evidence(), "vacuous evidence")
+    }
+
+    /// Returns the six longhand operations.
+    #[must_use]
+    pub fn longhand_operations() -> Vec<Operation> {
+        unwrap(try_longhand_operations(), "longhand operations")
+    }
+
+    /// Returns the complete longhand plan.
+    #[must_use]
+    pub fn longhand_plan() -> HarnessPlan {
+        unwrap(try_longhand_plan(), "longhand plan")
+    }
+
+    /// Returns a binding-reference argument.
+    #[must_use]
+    pub fn binding_argument(name: &str) -> ArgumentValue {
+        unwrap(super::binding_argument(name), "binding argument")
+    }
+
+    /// Returns a record argument.
+    #[must_use]
+    pub fn record_argument() -> ArgumentValue {
+        unwrap(super::record_argument(), "record argument")
+    }
 }

@@ -132,7 +132,7 @@ impl InvocationSite {
 /// let invocation = ResolvedInvocation::try_new(
 ///     InvocationSite::Let(0),
 ///     action,
-///     arguments,
+///     &arguments,
 ///     Some(BindingId::source("once").expect("valid")),
 /// )
 /// .expect("complete arguments");
@@ -165,7 +165,7 @@ impl ResolvedInvocation {
     pub fn try_new(
         site: InvocationSite,
         action: ResolvedAction,
-        arguments: IndexMap<ParameterName, ArgumentValue>,
+        arguments: &IndexMap<ParameterName, ArgumentValue>,
         result: Option<BindingId>,
     ) -> Result<Self, InvocationError> {
         let ordered = order_arguments(&action, arguments)?;
@@ -271,7 +271,7 @@ impl<'a> ResolvedInvocationView<'a> {
 /// Returns the arguments in declared parameter order.
 fn order_arguments(
     action: &ResolvedAction,
-    arguments: IndexMap<ParameterName, ArgumentValue>,
+    arguments: &IndexMap<ParameterName, ArgumentValue>,
 ) -> Result<Vec<ResolvedArgument>, InvocationError> {
     if let Some(unknown) = arguments
         .keys()

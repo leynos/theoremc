@@ -19,7 +19,7 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
 
-use super::test_fixtures;
+use super::test_fixtures::infallible as test_fixtures;
 use super::{
     ArgumentValue, BindingId, EvidencePlan, HarnessPlan, Operation, ParameterName, PlanError,
     PlanLiteral, PlanValue, ScopeEvent, ScopeViolationKind, VacuityPolicy, first_scope_violation,
@@ -133,21 +133,18 @@ fn to_events(sequence: &[GeneratedEvent]) -> Vec<ScopeEvent> {
 
 /// Converts the kernel's verdict into the oracle's vocabulary.
 fn observed(sequence: &[ScopeEvent]) -> Oracle {
-    match first_scope_violation(sequence) {
-        None => Oracle::Clean,
-        Some(violation) => match violation.kind() {
-            ScopeViolationKind::UndefinedUse { position } => Oracle::UndefinedUse {
-                index: violation.index(),
-                position,
-            },
-            ScopeViolationKind::DuplicateDefinition => Oracle::DuplicateDefinition {
-                index: violation.index(),
-            },
-            ScopeViolationKind::DuplicateIdentity => Oracle::DuplicateIdentity {
-                index: violation.index(),
-            },
+    first_scope_violation(sequence).map_or(Oracle::Clean, |violation| match violation.kind() {
+        ScopeViolationKind::UndefinedUse { position } => Oracle::UndefinedUse {
+            index: violation.index(),
+            position,
         },
-    }
+        ScopeViolationKind::DuplicateDefinition => Oracle::DuplicateDefinition {
+            index: violation.index(),
+        },
+        ScopeViolationKind::DuplicateIdentity => Oracle::DuplicateIdentity {
+            index: violation.index(),
+        },
+    })
 }
 
 /// Builds a value argument bound to `name`.
@@ -256,9 +253,9 @@ proptest! {
             (ParameterName::try_new("left").expect("parameter"), integer(left)),
         ]);
 
-        let first = Operation::do_call(0, test_fixtures::combine_action(), forward, None)
+        let first = Operation::do_call(0, test_fixtures::combine_action(), &forward, None)
             .expect("complete arguments");
-        let second = Operation::do_call(0, test_fixtures::combine_action(), reversed, None)
+        let second = Operation::do_call(0, test_fixtures::combine_action(), &reversed, None)
             .expect("complete arguments");
         prop_assert_eq!(first, second);
     }
@@ -275,13 +272,13 @@ proptest! {
     ) {
         let mut operations = vec![test_fixtures::symbolic_x()];
         if define_first {
-            operations.push(test_fixtures::let_once_from_x().expect("fixture matches"));
+            operations.push(test_fixtures::let_once_from_x());
         } else {
             operations.push(
                 Operation::let_call(
                     0,
                     test_fixtures::normalize_action(),
-                    binding_map("once"),
+                    &binding_map("once"),
                     BindingId::source("once").expect("binding"),
                 )
                 .expect("complete arguments"),
@@ -292,13 +289,13 @@ proptest! {
                 Operation::let_call(
                     1,
                     test_fixtures::normalize_action(),
-                    binding_map("once"),
+                    &binding_map("once"),
                     BindingId::source("once").expect("binding"),
                 )
                 .expect("complete arguments"),
             );
         } else {
-            operations.push(test_fixtures::let_twice_from_once().expect("fixture matches"));
+            operations.push(test_fixtures::let_twice_from_once());
         }
         operations.push(test_fixtures::prove_idempotence());
         if include_witness {

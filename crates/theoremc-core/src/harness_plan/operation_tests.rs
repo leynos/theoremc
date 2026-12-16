@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use rstest::rstest;
 
-use super::test_fixtures;
+use super::test_fixtures::infallible as test_fixtures;
 use super::{
     ActionParameter, ArgumentValue, BindingId, FieldName, InvocationSite, ObligationId, Operation,
     OperationView, ParameterName, PlanLiteral, PlanSection, PlanValue, Predicate, Rationale,
@@ -112,7 +112,7 @@ fn a_let_invocation_requires_a_result() {
     let operation = Operation::let_call(
         1,
         action("&u8"),
-        binding_map("x"),
+        &binding_map("x"),
         BindingId::source("once").expect("legal binding"),
     )
     .expect("complete arguments");
@@ -140,7 +140,7 @@ fn a_do_invocation_with_a_result_is_a_let() {
     let operation = Operation::do_call(
         0,
         action("&u8"),
-        binding_map("x"),
+        &binding_map("x"),
         Some(BindingId::source("once").expect("legal binding")),
     )
     .expect("complete arguments");
@@ -163,7 +163,7 @@ fn a_do_invocation_with_a_result_is_a_let() {
 #[test]
 fn a_do_invocation_without_a_result_is_a_do() {
     let operation =
-        Operation::do_call(2, action("&u8"), binding_map("x"), None).expect("complete arguments");
+        Operation::do_call(2, action("&u8"), &binding_map("x"), None).expect("complete arguments");
 
     assert_eq!(
         operation.section(),
@@ -206,7 +206,7 @@ fn the_adapter_gives_a_symbolic_operation_one_definition() {
 #[test]
 fn the_adapter_separates_binding_and_identity_ordinals() {
     let mut scan = OperationScan::default();
-    for operation in test_fixtures::longhand_operations().expect("fixtures match") {
+    for operation in test_fixtures::longhand_operations() {
         scan.push(&operation).expect("the plan is representable");
     }
 
@@ -239,7 +239,7 @@ fn nested_uses_are_reported_with_their_argument_paths() {
     let operation = Operation::let_call(
         0,
         action("&Config"),
-        supplied,
+        &supplied,
         BindingId::source("out").expect("legal binding"),
     )
     .expect("a path type accepts a record");
@@ -264,7 +264,7 @@ fn a_list_use_reports_its_element_index() {
     ]));
     let supplied = IndexMap::from([(ParameterName::try_new("value").expect("parameter"), list)]);
     let operation =
-        Operation::do_call(0, action("&[u8]"), supplied, None).expect("complete arguments");
+        Operation::do_call(0, action("&[u8]"), &supplied, None).expect("complete arguments");
 
     let mut scan = OperationScan::default();
     scan.push(&test_fixtures::symbolic_x())
@@ -281,8 +281,8 @@ fn a_list_use_reports_its_element_index() {
 #[test]
 fn the_adapter_reports_an_inconsistent_signature_at_its_operation() {
     let first =
-        Operation::do_call(0, action("&u8"), binding_map("x"), None).expect("complete arguments");
-    let second = Operation::do_call(1, action("&mut u8"), binding_map("x"), None)
+        Operation::do_call(0, action("&u8"), &binding_map("x"), None).expect("complete arguments");
+    let second = Operation::do_call(1, action("&mut u8"), &binding_map("x"), None)
         .expect("complete arguments");
 
     let mut scan = OperationScan::default();
@@ -303,9 +303,9 @@ fn the_adapter_reports_an_inconsistent_signature_at_its_operation() {
 #[test]
 fn the_adapter_accepts_repeated_identical_signatures() {
     let first =
-        Operation::do_call(0, action("&u8"), binding_map("x"), None).expect("complete arguments");
+        Operation::do_call(0, action("&u8"), &binding_map("x"), None).expect("complete arguments");
     let second =
-        Operation::do_call(1, action("& u8"), binding_map("x"), None).expect("complete arguments");
+        Operation::do_call(1, action("& u8"), &binding_map("x"), None).expect("complete arguments");
 
     let mut scan = OperationScan::default();
     scan.push(&first).expect("the plan is representable");
@@ -320,7 +320,7 @@ fn the_adapter_accepts_repeated_identical_signatures() {
 
 #[test]
 fn the_adapter_records_each_operation_identity() {
-    let operations = test_fixtures::longhand_operations().expect("fixtures match");
+    let operations = test_fixtures::longhand_operations();
     let mut scan = OperationScan::default();
     for operation in &operations {
         scan.push(operation).expect("the plan is representable");
@@ -345,7 +345,7 @@ fn the_adapter_records_each_operation_identity() {
 
 #[test]
 fn the_adapter_reports_the_domain_binding_of_a_use() {
-    let operations = test_fixtures::longhand_operations().expect("fixtures match");
+    let operations = test_fixtures::longhand_operations();
     let mut scan = OperationScan::default();
     for operation in &operations {
         scan.push(operation).expect("the plan is representable");
