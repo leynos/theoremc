@@ -584,10 +584,10 @@ with each package's `build.rs`. ADR-0018 records the Netsuke baseline, its
 retrieval date, and these decisions.
 
 `tests/lint_environment_contract.rs` is the environment policy's own contract
-test: it reads `clippy.toml` and the root manifest as TOML, checks the six
-process-environment `disallowed-methods` entries and their reasons, the
-workspace denials, and every member's lint inheritance, and it carries a
-property test for the member-list parser. Its companion
+test: it scans `clippy.toml` as text for the six process-environment
+`disallowed-methods` entries and their reasons, parses the root manifest as
+TOML to check the workspace denials and every member's lint inheritance, and
+carries a property test for the member-list parser. Its companion
 `tests/lint_workspace_execution.rs` runs real Clippy over throwaway workspaces:
 one case proves a direct `std::env::var` fails with the configured reason and a
 reasoned `#[expect]` passes, and the rest prove the lint and rustdoc stages act
@@ -658,8 +658,9 @@ mutex and no serialized group.
 the worked example of the child-process half. It captures `PATH`, `RUSTUP_HOME`,
 `HOME` and `USERPROFILE` once at the test's composition root, and every child
 command is then built with `env_clear` plus explicit values from that capture.
-The capture is the only ambient read; the helpers below it are pure and
-testable from constructed values.
+The capture is the only ambient read; the helpers below it take their inputs as
+values and are testable from constructed ones, though some still touch the
+filesystem when they run a child process.
 
 `make lint-whitaker` runs the Whitaker Dylint suite through the `whitaker`
 wrapper. Install it with `whitaker-installer` so that `whitaker` is on `PATH`,

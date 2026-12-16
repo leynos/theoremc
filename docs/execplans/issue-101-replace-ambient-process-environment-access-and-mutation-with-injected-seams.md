@@ -7,7 +7,9 @@ be kept up to date as work proceeds.
 
 Status: COMPLETE. Delivered on PR
 [#285](https://github.com/leynos/theoremc/pull/285). Hosted `build-test`,
-`coverage`, CodeScene and Gecko pass on the final head `5d6011c3`. Hosted
+`coverage`, CodeScene and Gecko passed on the earlier head `5d6011c3`, and the
+current head `fd133643` is rebased from it with documentation changes only;
+that head's own hosted checks also pass for `build-test` and `coverage`. Hosted
 `Kani` fails in its install step on an upstream SHA-256 mismatch for the Kani
 0.67.0 archive, before any project code runs, so it is an infrastructure
 failure rather than a result of this change.
@@ -664,8 +666,7 @@ Authorized dependency changes: `serde_json.workspace = true` added to
 Reuse policy: `BuildScriptContext` owns the build-script input boundary;
 `HostEnv` owns the `cargo-theorem` test host boundary; the fixture target
 selector owns the warm-target path decision. No parallel environment reader may
-be added outside ADR-0022's approved roots. be added outside ADR-0022's
-approved roots.
+be added outside ADR-0022's approved roots.
 
 ## Revision note
 
