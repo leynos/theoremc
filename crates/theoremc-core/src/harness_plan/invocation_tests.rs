@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use rstest::rstest;
 
-use super::test_fixtures;
+use super::test_fixtures::infallible as test_fixtures;
 use super::{
     ActionParameter, ArgumentPath, ArgumentSegment, ArgumentValue, BindingId, FieldName,
     InvocationErrorKind, InvocationMode, InvocationSite, ParameterName, PlanLiteral, PlanValue,
@@ -51,7 +51,7 @@ fn arguments_follow_declared_order() {
         ),
     ]);
 
-    let invocation = ResolvedInvocation::try_new(InvocationSite::Let(0), action, supplied, None)
+    let invocation = ResolvedInvocation::try_new(InvocationSite::Let(0), action, &supplied, None)
         .expect("complete arguments");
 
     let order: Vec<&str> = invocation
@@ -84,7 +84,7 @@ fn an_undeclared_argument_is_rejected() {
         ),
     ]);
 
-    let error = ResolvedInvocation::try_new(InvocationSite::Let(0), action, supplied, None)
+    let error = ResolvedInvocation::try_new(InvocationSite::Let(0), action, &supplied, None)
         .expect_err("an undeclared argument is refused");
 
     assert_eq!(
@@ -93,7 +93,7 @@ fn an_undeclared_argument_is_rejected() {
         "the error distinguishes arity from type shape",
     );
     assert_eq!(
-        error.parameter.as_ref().map(|name| name.as_str()),
+        error.parameter.as_ref().map(ParameterName::as_str),
         Some("extra"),
         "the error names the offending argument",
     );
@@ -111,7 +111,7 @@ fn a_missing_argument_is_rejected() {
         integer(1),
     )]);
 
-    let error = ResolvedInvocation::try_new(InvocationSite::Let(0), action, supplied, None)
+    let error = ResolvedInvocation::try_new(InvocationSite::Let(0), action, &supplied, None)
         .expect_err("a missing argument is refused");
 
     assert_eq!(
@@ -120,7 +120,7 @@ fn a_missing_argument_is_rejected() {
         "the error distinguishes arity from type shape",
     );
     assert_eq!(
-        error.parameter.as_ref().map(|name| name.as_str()),
+        error.parameter.as_ref().map(ParameterName::as_str),
         Some("right"),
         "the error names the unfilled parameter",
     );
@@ -138,7 +138,7 @@ fn a_record_for_a_generic_parameter_is_rejected() {
     let error = ResolvedInvocation::try_new(
         InvocationSite::Let(0),
         action_with("Vec<u8>"),
-        supplied,
+        &supplied,
         None,
     )
     .expect_err("a record needs a path type");
@@ -169,7 +169,7 @@ fn a_record_for_a_shared_path_parameter_is_accepted() {
     let invocation = ResolvedInvocation::try_new(
         InvocationSite::Let(0),
         action_with("&Config"),
-        supplied,
+        &supplied,
         None,
     )
     .expect("a path type accepts a record");
@@ -190,7 +190,7 @@ fn an_invocation_records_its_site_mode_and_result() {
     let invocation = ResolvedInvocation::try_new(
         InvocationSite::Let(0),
         action_with("&u8"),
-        supplied,
+        &supplied,
         Some(result.clone()),
     )
     .expect("complete arguments");
@@ -229,7 +229,7 @@ fn a_view_borrows_the_same_values() {
         binding("x"),
     )]);
     let invocation =
-        ResolvedInvocation::try_new(InvocationSite::Do(1), action_with("&u8"), supplied, None)
+        ResolvedInvocation::try_new(InvocationSite::Do(1), action_with("&u8"), &supplied, None)
             .expect("complete arguments");
 
     let view = invocation.view();

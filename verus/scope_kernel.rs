@@ -426,14 +426,9 @@ pub fn first_undefined_use(event: &ScopeEvent, prior: &[u32]) -> (found: Option<
             forall|earlier: int| 0 <= earlier < position ==> contains_ordinal_spec(prior@, #[trigger] event.used@[earlier]), // ghost
         decreases event.used.len() - position, // ghost
     {
-        let use_ordinal = use_at(event, position);
-        match use_ordinal {
-            Some(key) => {
-                if !contains_ordinal(prior, key) {
-                    return Some(position);
-                }
-            }
-            None => return None,
+        let key = use_at(event, position)?;
+        if !contains_ordinal(prior, key) {
+            return Some(position);
         }
         position += 1;
     }
@@ -468,17 +463,9 @@ pub fn first_scope_violation(events: &[ScopeEvent]) -> (result: Option<ScopeViol
             scan_from(events@, index as int) == scan_from(events@, 0), // ghost
         decreases events.len() - index, // ghost
     {
-        let event = match event_at(events, index) {
-            Some(event) => event,
-            None => return None,
-        };
-        proof { // ghost
-            lemma_scan_from_stable(events@, index as int); // ghost
-        } // ghost
+        let event = event_at(events, index)?;
         if let Some(position) = first_undefined_use(event, &prior_bindings) {
             proof { // ghost
-                assert((index as int) < events@.len()); // ghost
-                assert(!admissible(events@, index as int)); // ghost
                 lemma_first_undefined_use_agrees( // ghost
                     events@[index as int].used@, // ghost
                     definitions_of(events@, index as int), // ghost
@@ -492,56 +479,37 @@ pub fn first_scope_violation(events: &[ScopeEvent]) -> (result: Option<ScopeViol
                     index, // ghost
                     kind: ScopeViolationKind::UndefinedUse { position }, // ghost
                 }); // ghost
-            } // ghost
-            proof { // ghost
                 assert(scan_from(events@, index as int) == scan_from(events@, 0)); // ghost
                 lemma_scan_some_not_wf(events@); // ghost
             } // ghost
             return Some(ScopeViolation {
                 index,
-                kind: ScopeViolationKind::UndefinedUse {
-                    position,
-                },
+                kind: ScopeViolationKind::UndefinedUse { position },
             });
         }
-        proof { // ghost
-            lemma_first_undefined_use_none( // ghost
-                events@[index as int].used@, // ghost
-                definitions_of(events@, index as int), // ghost
-            ); // ghost
-            assert(uses_are_defined( // ghost
-                events@[index as int].used@, // ghost
-                definitions_of(events@, index as int), // ghost
-            )); // ghost
-        } // ghost
-        match event.defined {
-            Some(key) => {
-                if contains_ordinal(&prior_bindings, key) {
-                    proof { // ghost
-                        assert(!definition_is_fresh( // ghost
-                            events@[index as int].defined, // ghost
-                            definitions_of(events@, index as int), // ghost
-                        )); // ghost
-                        assert(scan_from(events@, index as int) == Some(duplicate_definition_at( // ghost
-                            index as int, // ghost
-                        ))); // ghost
-                        assert(duplicate_definition_at(index as int) == ScopeViolation { // ghost
-                            index, // ghost
-                            kind: ScopeViolationKind::DuplicateDefinition, // ghost
-                        }); // ghost
-                    } // ghost
-                    proof { // ghost
-                        assert(scan_from(events@, index as int) == scan_from(events@, 0)); // ghost
-                        lemma_scan_some_not_wf(events@); // ghost
-                    } // ghost
-                    return Some(ScopeViolation {
-                        index,
-                        kind: ScopeViolationKind::DuplicateDefinition,
-                    });
-                }
-                prior_bindings.push(key);
+        if let Some(key) = event.defined {
+            if contains_ordinal(&prior_bindings, key) {
+                proof { // ghost
+                    assert(!definition_is_fresh( // ghost
+                        events@[index as int].defined, // ghost
+                        definitions_of(events@, index as int), // ghost
+                    )); // ghost
+                    assert(scan_from(events@, index as int) == Some(duplicate_definition_at( // ghost
+                        index as int, // ghost
+                    ))); // ghost
+                    assert(duplicate_definition_at(index as int) == ScopeViolation { // ghost
+                        index, // ghost
+                        kind: ScopeViolationKind::DuplicateDefinition, // ghost
+                    }); // ghost
+                    assert(scan_from(events@, index as int) == scan_from(events@, 0)); // ghost
+                    lemma_scan_some_not_wf(events@); // ghost
+                } // ghost
+                return Some(ScopeViolation {
+                    index,
+                    kind: ScopeViolationKind::DuplicateDefinition,
+                });
             }
-            None => {}
+            prior_bindings.push(key);
         }
         if contains_ordinal(&prior_identities, event.identity) {
             proof { // ghost
@@ -552,8 +520,6 @@ pub fn first_scope_violation(events: &[ScopeEvent]) -> (result: Option<ScopeViol
                     index, // ghost
                     kind: ScopeViolationKind::DuplicateIdentity, // ghost
                 }); // ghost
-            } // ghost
-            proof { // ghost
                 assert(scan_from(events@, index as int) == scan_from(events@, 0)); // ghost
                 lemma_scan_some_not_wf(events@); // ghost
             } // ghost
@@ -795,6 +761,5 @@ pub proof fn lemma_scan_first(events: Seq<ScopeEvent>, index: int)
 }
 
 } // verus!
-
 
 fn main() {}

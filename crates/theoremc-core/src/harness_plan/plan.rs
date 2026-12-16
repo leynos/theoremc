@@ -167,20 +167,20 @@ fn select(
     match (scope, action) {
         (None, None) => Ok(()),
         (Some(candidate), None) | (None, Some(candidate)) => Err(render(scan, candidate)),
-        (Some(scope), Some(action)) => {
-            let scope_index = candidate_index(&scope);
-            let action_index = candidate_index(&action);
-            if scope_index <= action_index {
-                Err(render(scan, scope))
+        (Some(first), Some(second)) => {
+            // Scope ranks before action consistency at the same operation, so a
+            // tie keeps the scope candidate.
+            if candidate_index(&first) <= candidate_index(&second) {
+                Err(render(scan, first))
             } else {
-                Err(render(scan, action))
+                Err(render(scan, second))
             }
         }
     }
 }
 
 /// Returns a candidate's operation index.
-fn candidate_index(candidate: &Candidate) -> usize {
+const fn candidate_index(candidate: &Candidate) -> usize {
     match candidate {
         Candidate::Scope { index, .. } | Candidate::Action { index, .. } => *index,
     }
@@ -196,23 +196,24 @@ fn render(scan: &OperationScan, candidate: Candidate) -> PlanError {
     let site = |index: usize| scan.identity_at(index).cloned().map(Box::new);
     match candidate {
         Candidate::Scope { index, violation } => match violation.kind() {
-            ScopeViolationKind::UndefinedUse { position } => {
-                match scan.use_binding(index, position) {
-                    Some(binding) => PlanError::UndefinedBinding {
+            ScopeViolationKind::UndefinedUse { position } => scan
+                .use_binding(index, position)
+                .map_or(PlanError::Unrepresentable, |binding| {
+                    PlanError::UndefinedBinding {
                         binding,
                         site: site(index),
                         argument: scan.use_path(index, position).cloned(),
-                    },
-                    None => PlanError::Unrepresentable,
-                }
+                    }
+                }),
+            ScopeViolationKind::DuplicateDefinition => {
+                scan.defined_binding(index)
+                    .map_or(PlanError::Unrepresentable, |binding| {
+                        PlanError::DuplicateBinding {
+                            binding,
+                            site: site(index),
+                        }
+                    })
             }
-            ScopeViolationKind::DuplicateDefinition => match scan.defined_binding(index) {
-                Some(binding) => PlanError::DuplicateBinding {
-                    binding,
-                    site: site(index),
-                },
-                None => PlanError::Unrepresentable,
-            },
             ScopeViolationKind::DuplicateIdentity => PlanError::DuplicateIdentity {
                 id: site(index).map(|boxed| *boxed),
             },

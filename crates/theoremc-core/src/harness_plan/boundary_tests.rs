@@ -14,7 +14,7 @@
 //! - the positive controls below prove the checker reacts to real contamination,
 //!   so a green run is not merely a checker that matches nothing.
 
-use super::test_fixtures;
+use super::test_fixtures::infallible as test_fixtures;
 use super::{
     HarnessPlan, Operation, OperationView, Predicate, Rationale, RustExpression, RustType,
 };
@@ -56,7 +56,7 @@ const FORBIDDEN_CRATES: [&str; 3] = ["quote", "proc_macro2", "theoremc_macros"];
 fn imports(source: &str) -> Vec<String> {
     source
         .lines()
-        .map(|line| line.trim())
+        .map(str::trim)
         .filter(|line| line.starts_with("use ") || line.starts_with("pub use "))
         .map(ToOwned::to_owned)
         .collect()
@@ -69,8 +69,8 @@ fn schema_imports(source: &str) -> Vec<String> {
         let Some(rest) = line.split("crate::schema::").nth(1) else {
             continue;
         };
-        let rest = rest.trim_end_matches(';');
-        if let Some(group) = rest.strip_prefix('{') {
+        let remainder = rest.trim_end_matches(';');
+        if let Some(group) = remainder.strip_prefix('{') {
             names.extend(
                 group
                     .trim_end_matches('}')
@@ -80,7 +80,7 @@ fn schema_imports(source: &str) -> Vec<String> {
                     .map(ToOwned::to_owned),
             );
         } else {
-            names.push(rest.split("::").next().unwrap_or(rest).to_owned());
+            names.push(remainder.split("::").next().unwrap_or(remainder).to_owned());
         }
     }
     names
@@ -137,8 +137,7 @@ fn no_module_source_imports_a_rendering_or_parser_crate() {
                 let scoped = format!("use {forbidden}::");
                 assert!(
                     !line.starts_with(&direct) && !line.starts_with(&scoped),
-                    "{file} imports '{forbidden}': '{}'",
-                    line,
+                    "{file} imports '{forbidden}': '{line}'",
                 );
             }
         }
@@ -189,7 +188,7 @@ fn the_plan_can_be_shared_between_threads() {
 
 #[test]
 fn authored_text_may_resemble_generated_identifiers() {
-    let plan = test_fixtures::longhand_plan().expect("the fixture plan is well formed");
+    let plan = test_fixtures::longhand_plan();
 
     // An author may write anything in a predicate, including text that looks
     // like a renderer's own output. The model keeps *its own* generated text out

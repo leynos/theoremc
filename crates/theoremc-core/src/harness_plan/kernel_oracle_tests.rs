@@ -108,10 +108,11 @@ fn expected(events: &[Event]) -> Expected {
         if let Some(position) = first_undefined(&uses, &prior_definitions) {
             return Expected::UndefinedUse { index, position };
         }
-        if let Some(defined) = event.defined {
-            if prior_definitions.contains(&defined) {
-                return Expected::DuplicateDefinition { index };
-            }
+        if event
+            .defined
+            .is_some_and(|defined| prior_definitions.contains(&defined))
+        {
+            return Expected::DuplicateDefinition { index };
         }
         if identities(events, index).contains(&event.identity) {
             return Expected::DuplicateIdentity { index };
@@ -122,21 +123,18 @@ fn expected(events: &[Event]) -> Expected {
 
 /// Converts the kernel's result into the oracle's vocabulary.
 fn observed(events: &[ScopeEvent]) -> Expected {
-    match first_scope_violation(events) {
-        None => Expected::Clean,
-        Some(violation) => match violation.kind() {
-            ScopeViolationKind::UndefinedUse { position } => Expected::UndefinedUse {
-                index: violation.index(),
-                position,
-            },
-            ScopeViolationKind::DuplicateDefinition => Expected::DuplicateDefinition {
-                index: violation.index(),
-            },
-            ScopeViolationKind::DuplicateIdentity => Expected::DuplicateIdentity {
-                index: violation.index(),
-            },
+    first_scope_violation(events).map_or(Expected::Clean, |violation| match violation.kind() {
+        ScopeViolationKind::UndefinedUse { position } => Expected::UndefinedUse {
+            index: violation.index(),
+            position,
         },
-    }
+        ScopeViolationKind::DuplicateDefinition => Expected::DuplicateDefinition {
+            index: violation.index(),
+        },
+        ScopeViolationKind::DuplicateIdentity => Expected::DuplicateIdentity {
+            index: violation.index(),
+        },
+    })
 }
 
 /// Returns every enumerated event: 3 definitions x 7 use sequences x 3

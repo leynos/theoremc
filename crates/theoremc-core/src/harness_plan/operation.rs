@@ -119,7 +119,7 @@ enum OperationRepr {
 impl Operation {
     /// Acquires a symbolic value.
     #[must_use]
-    pub fn symbolic(position: usize, binding: BindingId, declared: RustType) -> Self {
+    pub const fn symbolic(position: usize, binding: BindingId, declared: RustType) -> Self {
         Self(OperationRepr::Symbolic {
             id: ObligationId::root(PlanSection::Forall, position),
             binding,
@@ -129,7 +129,7 @@ impl Operation {
 
     /// Assumes a predicate.
     #[must_use]
-    pub fn assume(position: usize, predicate: Predicate, rationale: Rationale) -> Self {
+    pub const fn assume(position: usize, predicate: Predicate, rationale: Rationale) -> Self {
         Self(OperationRepr::Assume {
             id: ObligationId::root(PlanSection::Assume, position),
             predicate,
@@ -139,7 +139,7 @@ impl Operation {
 
     /// Asserts a predicate.
     #[must_use]
-    pub fn assertion(position: usize, predicate: Predicate, rationale: Rationale) -> Self {
+    pub const fn assertion(position: usize, predicate: Predicate, rationale: Rationale) -> Self {
         Self(OperationRepr::Assert {
             id: ObligationId::root(PlanSection::Prove, position),
             predicate,
@@ -149,7 +149,7 @@ impl Operation {
 
     /// Covers a predicate, witnessing that it is reachable.
     #[must_use]
-    pub fn cover(position: usize, predicate: Predicate, rationale: Rationale) -> Self {
+    pub const fn cover(position: usize, predicate: Predicate, rationale: Rationale) -> Self {
         Self(OperationRepr::Cover {
             id: ObligationId::root(PlanSection::Witness, position),
             predicate,
@@ -166,7 +166,7 @@ impl Operation {
     pub fn let_call(
         position: usize,
         action: ResolvedAction,
-        arguments: IndexMap<ParameterName, ArgumentValue>,
+        arguments: &IndexMap<ParameterName, ArgumentValue>,
         result: BindingId,
     ) -> Result<Self, InvocationError> {
         let invocation = ResolvedInvocation::try_new(
@@ -190,7 +190,7 @@ impl Operation {
     pub fn do_call(
         position: usize,
         action: ResolvedAction,
-        arguments: IndexMap<ParameterName, ArgumentValue>,
+        arguments: &IndexMap<ParameterName, ArgumentValue>,
         result: Option<BindingId>,
     ) -> Result<Self, InvocationError> {
         let id = ObligationId::root(PlanSection::for_invocation(result.is_some()), position);
@@ -201,7 +201,7 @@ impl Operation {
 
     /// Lends a read-only view to a renderer.
     #[must_use]
-    pub fn view(&self) -> OperationView<'_> {
+    pub const fn view(&self) -> OperationView<'_> {
         match &self.0 {
             OperationRepr::Symbolic {
                 id,
@@ -245,7 +245,7 @@ impl Operation {
 
     /// Returns the operation's obligation identity.
     #[must_use]
-    pub fn id(&self) -> &ObligationId {
+    pub const fn id(&self) -> &ObligationId {
         match &self.0 {
             OperationRepr::Symbolic { id, .. }
             | OperationRepr::Assume { id, .. }
@@ -257,7 +257,7 @@ impl Operation {
 
     /// Returns the operation's section, which always matches its kind.
     #[must_use]
-    pub fn section(&self) -> PlanSection {
+    pub const fn section(&self) -> PlanSection {
         self.id().section()
     }
 }
@@ -442,6 +442,14 @@ impl OperationScan {
     }
 }
 
+/// One operation's contribution to a scope event, before interning collapses
+/// the domain bindings into ordinals.
+type OperationEvents = (
+    Option<(u32, BindingId)>,
+    Vec<(u32, BindingId)>,
+    Vec<ArgumentPath>,
+);
+
 /// An ordinal would not fit the kernel's integer representation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the plan has more operations or bindings than can be represented as ordinals")]
@@ -449,10 +457,12 @@ pub(crate) struct OrdinalOverflow;
 
 /// Interns an identity, returning its ordinal.
 fn intern_identity(identities: &[ObligationId], id: &ObligationId) -> Result<u32, OrdinalOverflow> {
-    match identities.iter().position(|seen| seen == id) {
-        Some(ordinal) => ordinal_of(ordinal),
-        None => ordinal_of(identities.len()),
-    }
+    ordinal_of(
+        identities
+            .iter()
+            .position(|seen| seen == id)
+            .unwrap_or(identities.len()),
+    )
 }
 
 /// Interns a binding identity, returning its ordinal.
@@ -460,14 +470,12 @@ fn intern_binding(
     bindings: &mut Vec<BindingId>,
     binding: &BindingId,
 ) -> Result<u32, OrdinalOverflow> {
-    match bindings.iter().position(|seen| seen == binding) {
-        Some(ordinal) => ordinal_of(ordinal),
-        None => {
-            let ordinal = ordinal_of(bindings.len())?;
-            bindings.push(binding.clone());
-            Ok(ordinal)
-        }
+    if let Some(ordinal) = bindings.iter().position(|seen| seen == binding) {
+        return ordinal_of(ordinal);
     }
+    let ordinal = ordinal_of(bindings.len())?;
+    bindings.push(binding.clone());
+    Ok(ordinal)
 }
 
 /// Converts a zero-based interning position to an ordinal.
@@ -479,14 +487,7 @@ fn ordinal_of(position: usize) -> Result<u32, OrdinalOverflow> {
 fn operation_events(
     operation: &Operation,
     bindings: &mut Vec<BindingId>,
-) -> Result<
-    (
-        Option<(u32, BindingId)>,
-        Vec<(u32, BindingId)>,
-        Vec<ArgumentPath>,
-    ),
-    OrdinalOverflow,
-> {
+) -> Result<OperationEvents, OrdinalOverflow> {
     match &operation.0 {
         OperationRepr::Symbolic { binding, .. } => Ok((
             Some((intern_binding(bindings, binding)?, binding.clone())),
