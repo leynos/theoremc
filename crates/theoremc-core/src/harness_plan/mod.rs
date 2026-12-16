@@ -117,13 +117,13 @@ mod boundary_tests;
 #[doc(hidden)]
 pub mod test_fixtures;
 
-pub use action::{ActionError, ActionParameter, PassingMode, ResolvedAction};
+pub use action::{ActionError, ActionParameter, InvocationMode, PassingMode, ResolvedAction};
 pub use evidence::{EvidencePlan, KaniEvidencePlan, VacuityPolicy};
 pub use identity::{
     ObligationId, PathError, PlanProvenance, PlanSection, TheoremIdentity, TheoremPath,
 };
 pub use invocation::{
-    InvocationMode, InvocationSite, ResolvedArgument, ResolvedInvocation, ResolvedInvocationView,
+    InvocationSite, ResolvedArgument, ResolvedInvocation, ResolvedInvocationView,
 };
 pub use invocation_error::{ArgumentPath, ArgumentSegment, InvocationError, InvocationErrorKind};
 pub use kernel::{

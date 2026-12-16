@@ -1,11 +1,15 @@
 //! Structural tests for the plan validator.
 
-use super::plan_test_support::{action_with, binding_map, call_action, strict};
+use rstest::rstest;
+
+use super::plan_test_support::{
+    action_with, binding_map, call_action, plan_with, strict, without_witness,
+};
 use super::test_fixtures;
 use super::{
-    ArgumentValue, BindingId, EvidencePlan, FieldName, HarnessPlan, InvocationError, Operation,
-    PlanError, PlanLiteral, PlanProvenance, PlanValue, PlanValueError, Predicate, Rationale,
-    RecordField, RustExpression, RustType, VacuityPolicy,
+    ArgumentValue, BindingId, FieldName, InvocationError, Operation, PlanError, PlanLiteral,
+    PlanProvenance, PlanValue, PlanValueError, Predicate, Rationale, RecordField, RustExpression,
+    RustType, VacuityPolicy,
 };
 
 #[test]

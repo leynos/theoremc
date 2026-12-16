@@ -18,11 +18,20 @@ pub(crate) fn validate_rust_expr(input: &str) -> Result<(), String> {
     parse_single_expression(input).map(|_| ())
 }
 
+/// Parses `input` once and returns both the tree and its canonical token text.
+///
+/// The schema validator discards the tree; the harness plan keeps only the text.
+/// Sharing this entry point means both callers apply one rule and one parse.
+pub(crate) fn canonical_token_stream(input: &str) -> Result<(syn::Expr, String), String> {
+    let parsed = parse_single_expression(input)?;
+    let canonical = quote::ToTokens::to_token_stream(&parsed).to_string();
+    Ok((parsed, canonical))
+}
+
 /// Parses `input` as exactly one non-statement Rust expression.
 ///
-/// The single parsing entry point for author-written expressions: the schema
-/// validator discards the tree, while the harness plan keeps canonical token
-/// text derived from it, so both callers share one rule and one parse.
+/// Callers that also need canonical token text should use
+/// [`canonical_token_stream`], which parses once.
 pub(crate) fn parse_single_expression(input: &str) -> Result<syn::Expr, String> {
     let parsed: syn::Expr = syn::parse_str(input)
         .map_err(|err| format!("{}{}", "is not a valid Rust expression: ", err))?;

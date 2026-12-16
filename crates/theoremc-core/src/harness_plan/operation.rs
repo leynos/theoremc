@@ -32,10 +32,10 @@ use indexmap::IndexMap;
 
 use crate::harness_plan::action::ResolvedAction;
 use crate::harness_plan::identity::{ObligationId, PlanSection};
-use crate::harness_plan::invocation::{InvocationSite, ParameterName, ResolvedInvocation};
+use crate::harness_plan::invocation::{InvocationSite, ResolvedInvocation};
 use crate::harness_plan::invocation_error::{ArgumentPath, InvocationError};
 use crate::harness_plan::kernel::ScopeEvent;
-use crate::harness_plan::names::BindingId;
+use crate::harness_plan::names::{BindingId, ParameterName};
 use crate::harness_plan::syntax::{Predicate, Rationale, RustType};
 use crate::harness_plan::values::{ArgumentValue, BindingUse};
 
@@ -449,7 +449,7 @@ impl OperationScan {
 
 /// An ordinal would not fit the kernel's integer representation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the plan has more than {u32::MAX} operations or bindings, which cannot be represented")]
+#[error("the plan has more operations or bindings than can be represented as ordinals")]
 pub(crate) struct OrdinalOverflow;
 
 /// Interns an identity, returning its ordinal.

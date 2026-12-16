@@ -39,6 +39,43 @@ pub(crate) fn canonical_token_stream(ty: &str) -> Option<String> {
         .map(|parsed| parsed.to_token_stream().to_string())
 }
 
+/// Reports whether a type's outermost layer is a reference, and whether it is
+/// mutable.
+///
+/// `Some(true)` is `&mut T`, `Some(false)` is `&T` or `&'a T`, and `None` is any
+/// other outermost shape, including `Box<&mut T>` and `Option<&T>`. Only the
+/// outermost reference decides how an argument is passed.
+pub(crate) fn outer_reference(ty: &str) -> Option<bool> {
+    match parse(ty).ok()? {
+        Type::Reference(reference) => Some(reference.mutability.is_some()),
+        _ => None,
+    }
+}
+
+/// Reports whether a type can name a struct literal target.
+///
+/// A struct literal needs a path type with no qualified self and no generic
+/// arguments, after removing at most one reference layer. `Config` and
+/// `&Config` qualify; `Vec<u8>`, `Box<Config>`, `Option<&T>` and `(u8, u8)` do
+/// not, because their inner types cannot be spelled as path segments.
+pub(crate) fn is_struct_literal_target(ty: &str) -> bool {
+    let Ok(mut parsed) = parse(ty) else {
+        return false;
+    };
+    if let Type::Reference(reference) = parsed {
+        parsed = *reference.elem;
+    }
+    let Type::Path(path) = parsed else {
+        return false;
+    };
+    path.qself.is_none()
+        && path
+            .path
+            .segments
+            .iter()
+            .all(|segment| matches!(segment.arguments, PathArguments::None))
+}
+
 /// Parses a Rust type and returns its first free named lifetime.
 ///
 /// A lifetime is "free" when it is named, is neither `'static` nor `'_`, and

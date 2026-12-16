@@ -20,14 +20,16 @@ use super::{
 };
 
 /// Every source file that makes up the harness plan module.
-const MODULE_SOURCES: [(&str, &str); 11] = [
+const MODULE_SOURCES: [(&str, &str); 13] = [
     ("mod.rs", include_str!("mod.rs")),
     ("identity.rs", include_str!("identity.rs")),
     ("names.rs", include_str!("names.rs")),
     ("syntax.rs", include_str!("syntax.rs")),
     ("values.rs", include_str!("values.rs")),
     ("evidence.rs", include_str!("evidence.rs")),
+    ("action.rs", include_str!("action.rs")),
     ("invocation.rs", include_str!("invocation.rs")),
+    ("invocation_error.rs", include_str!("invocation_error.rs")),
     ("operation.rs", include_str!("operation.rs")),
     ("plan.rs", include_str!("plan.rs")),
     ("kernel.rs", include_str!("kernel.rs")),

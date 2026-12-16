@@ -18,6 +18,7 @@
 use std::fmt;
 
 use crate::canonical_action_name::CanonicalActionName;
+use crate::harness_plan::names::ParameterName;
 use crate::harness_plan::syntax::RustType;
 
 /// How a renderer passes one argument.
@@ -130,12 +131,10 @@ impl ActionParameter {
     /// `Box<&mut T>` and `Option<&T>`, moves.
     #[must_use]
     pub fn passing_mode(&self) -> PassingMode {
-        match crate::rust_syntax::rust_type::parse(self.declared.source()) {
-            Ok(syn::Type::Reference(reference)) if reference.mutability.is_some() => {
-                PassingMode::MutableBorrow
-            }
-            Ok(syn::Type::Reference(_)) => PassingMode::SharedBorrow,
-            _ => PassingMode::Move,
+        match crate::rust_syntax::rust_type::outer_reference(self.declared.source()) {
+            Some(true) => PassingMode::MutableBorrow,
+            Some(false) => PassingMode::SharedBorrow,
+            None => PassingMode::Move,
         }
     }
 
@@ -147,21 +146,7 @@ impl ActionParameter {
     /// refused before rendering, with structural context.
     #[must_use]
     pub fn accepts_record(&self) -> bool {
-        let Ok(mut parsed) = crate::rust_syntax::rust_type::parse(self.declared.source()) else {
-            return false;
-        };
-        if let syn::Type::Reference(reference) = parsed {
-            parsed = *reference.elem;
-        }
-        let syn::Type::Path(path) = parsed else {
-            return false;
-        };
-        path.qself.is_none()
-            && path
-                .path
-                .segments
-                .iter()
-                .all(|segment| matches!(segment.arguments, syn::PathArguments::None))
+        crate::rust_syntax::rust_type::is_struct_literal_target(self.declared.source())
     }
 }
 
