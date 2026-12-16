@@ -5,8 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (rebased onto the 4.4.1 capture implementation; awaiting
-implementation approval)
+Status: APPROVED for implementation (rebased onto `main` at
+`2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`; the 4.4.1 provider landing is
+`ac1b305dca698380842a1699092ba66008bfe6f7`)
 
 Branch: `5-1-1-internal-backend-neutral-harness-plan`
 
@@ -227,11 +228,64 @@ The measured comparisons and estimates appear under Plan of work.
   `e3baf24ce8b4aed3cbba7ea18721b108f8a41cb6`. The child patch was identical
   before this baseline refresh. PR #258 closed without merging. PR #311
   delivered 4.4.1 to `main` at `ac1b305dca698380842a1699092ba66008bfe6f7`.
-- [ ] Explicit approval for implementation.
-- [ ] EP-M0 record final parent, dependency contracts and green baseline.
-- [ ] EP-M1 share syntax validation and implement typed leaf values.
-- [ ] EP-M2 deliver the flat event scan, proofs, mirror and controls.
-- [ ] EP-M3 deliver the immutable operations, validator and differential tests.
+- [x] (2026-12-16) Explicit approval for implementation recorded. The branch was
+  rebased from the closed 4.4.1 stack parent (`e3baf24c`) onto `origin/main`
+  (`2fed20d9`) with `git rebase --onto origin/main e3baf24c`; `git range-diff`
+  reports all four planning commits `=`, so the series is preserved. PR #259
+  remains OPEN and draft against the now-landed branch `4-4-1-backend-provider-contract`.
+- [x] (2026-12-16) EP-M0 baseline recorded at `7d15532b`:
+  - Accepted parent: `origin/main` `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`.
+  - 4.4.1 provider landing: `ac1b305dca698380842a1699092ba66008bfe6f7` (PR #311), a
+    squash landing; its own head was `e3baf24c`.
+  - Verus pin `0.2026.11.29.f823b28` (`tools/verus/VERSION`),
+    `rust-prover-tools` ref `592558f7183b554fc749696246984c5d7300d029`,
+    proof entry `verus/runner_contract.rs` declaring `capture_accounting` and
+    `protected_binding`.
+  - `make install-verus` installed the pinned release; `make verus` reports
+    `31 verified, 0 errors`. The proof inventory is the capture accounting
+    kernel (`verus/capture_accounting.rs`, `verus/capture_accounting/tail.rs`)
+    and the protected-input binding kernel (`verus/protected_binding.rs`,
+    `verus/protected_binding/scan.rs`), matched to production by
+    `crates/theoremc-runner/tests/verus_mirror.rs` over 13 marked kernels.
+  - CI: `.github/workflows/verus.yml` filters `verus/**`, `tools/verus/**`,
+    `tools/rust-prover-tools/**`, the two production kernel files, `Makefile`
+    and the workflow itself; `make verus` stays outside `all`, `test` and
+    `lint`. Contract tests live in `tests/verus_makefile_contract.rs`.
+  - Repository ruleset `main-required-checks` requires only the `build-test`
+    status check; `Verus` and `Kani` are not required checks.
+- [x] (2026-12-16) EP-M1 implementation landed on the candidate:
+  - `schema/expr.rs`, `schema/rust_type.rs` and both Rust-type test files moved to
+    a crate-private `crate::rust_syntax` via `git mv`, preserving every public
+    schema path; `types_signature.rs`, `collision.rs`, `validate_expressions.rs`,
+    `validate_types.rs` and `collision_referenced_tests.rs` were repointed.
+    `rust_syntax::expr` gained `parse_single_expression` so the plan parses once.
+  - `harness_plan` added as `#[doc(hidden)] pub mod`, not re-exported by the
+    facade. Modules: `identity`, `names`, `syntax`, `values`, `evidence`,
+    `action`, `invocation`, `invocation_error`, `operation`, `plan`, `kernel`,
+    `test_fixtures`, plus the `*_tests` siblings.
+  - Leaf values implement decisions D2, D4, D7, D14, D15, D16 as specified.
+- [x] (2026-12-16) EP-M2 proof work: `verus/scope_kernel.rs` declares the model,
+  proves `L-prefix`, `L-sound`, `L-complete`, `L-first` and the representable-index
+  lemma, and carries the six marked production bodies. `make verus` reports
+  `63 verified, 0 errors` with the new module registered from
+  `verus/runner_contract.rs`; `verus_mirror.rs` now checks 19 kernels, 6 of them
+  in `theoremc-core`. `rg` finds no `assume`, `admit` or `external_body` in
+  `verus/`.
+- [x] (2026-12-16) EP-M3 implementation landed: operations with implicit
+  section/kind agreement, the interning adapter with parallel `ArgumentPath`
+  vectors, the validator's two-scan candidate selection, and the witness check
+  after structural validation.
+- [ ] EP-M1 acceptance: run the three repository gates and record terminal
+  results. Blocked on host resource contention, not on the change: a
+  rust-analyzer workspace `cargo check` owned by another process holds this
+  worktree's `target/debug/.cargo-lock` while it regenerates the dependency
+  graph, and the shared compile-admission pool reports ~500 queued rustc
+  requests across all agents. Admission is healthy, so the correct action is to
+  keep the check queued rather than to bypass the wrapper or start a second
+  build. `cargo fmt --all -- --check` is clean on the candidate; every module
+  parses (rustfmt reports formatting diffs, never syntax errors).
+- [ ] EP-M3 acceptance: exhaustive oracle, generated differential tests and the
+  seven seeded controls.
 - [ ] EP-M4 verify the architecture and document the completed contract.
 
 ## Surprises & discoveries

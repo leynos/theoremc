@@ -1,4 +1,9 @@
-//! Shared parsing and canonicalization for Rust type strings.
+//! Parsing and canonicalization for Rust type strings.
+//!
+//! The schema compares declared types by canonical token text, and the harness
+//! plan does the same for action signatures and symbolic-value types. Both
+//! callers reach the one `syn`-backed implementation here rather than keeping
+//! their own copies (decision D13).
 
 use quote::ToTokens;
 use syn::{

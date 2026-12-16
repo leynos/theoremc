@@ -19,7 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::canonical_action_name::CanonicalActionName;
 use crate::mangle::mangle_action_name;
-use crate::schema::{LetBinding, SchemaError, Step, TheoremDoc, rust_type};
+use crate::rust_syntax::rust_type;
+use crate::schema::{LetBinding, SchemaError, Step, TheoremDoc};
 
 /// Mangles a validated canonical action name and returns the identifier.
 ///

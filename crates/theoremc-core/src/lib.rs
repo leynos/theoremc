@@ -15,6 +15,12 @@ pub mod mangle;
 /// Path formatting helpers shared by compile-time tooling.
 pub mod path_format;
 
+/// Internal backend-neutral harness plan (unstable; not re-exported by the facade).
+#[doc(hidden)]
+pub mod harness_plan;
+
+mod rust_syntax;
+
 /// Schema types for `.theorem` document deserialization and validation.
 pub mod schema;
 

@@ -71,7 +71,23 @@ const MIRROR_BINDING_SCAN: Source = Source {
     )),
 };
 
-const KERNELS: [Kernel; 13] = [
+const PRODUCTION_SCOPE: Source = Source {
+    label: "crates/theoremc-core/src/harness_plan/kernel.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../theoremc-core/src/harness_plan/kernel.rs"
+    )),
+};
+
+const MIRROR_SCOPE: Source = Source {
+    label: "verus/scope_kernel.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../verus/scope_kernel.rs"
+    )),
+};
+
+const KERNELS: [Kernel; 19] = [
     Kernel {
         name: "capture_push",
         production: PRODUCTION_CAPTURE,
@@ -136,6 +152,36 @@ const KERNELS: [Kernel; 13] = [
         name: "protected_bind_keys",
         production: PRODUCTION_BINDING,
         mirror: MIRROR_BINDING,
+    },
+    Kernel {
+        name: "scope_ordinal_at",
+        production: PRODUCTION_SCOPE,
+        mirror: MIRROR_SCOPE,
+    },
+    Kernel {
+        name: "scope_event_at",
+        production: PRODUCTION_SCOPE,
+        mirror: MIRROR_SCOPE,
+    },
+    Kernel {
+        name: "scope_use_at",
+        production: PRODUCTION_SCOPE,
+        mirror: MIRROR_SCOPE,
+    },
+    Kernel {
+        name: "scope_contains_ordinal",
+        production: PRODUCTION_SCOPE,
+        mirror: MIRROR_SCOPE,
+    },
+    Kernel {
+        name: "scope_first_undefined_use",
+        production: PRODUCTION_SCOPE,
+        mirror: MIRROR_SCOPE,
+    },
+    Kernel {
+        name: "scope_first_violation",
+        production: PRODUCTION_SCOPE,
+        mirror: MIRROR_SCOPE,
     },
 ];
 

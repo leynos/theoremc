@@ -1,7 +1,7 @@
 # Verus pins
 
-`make verus` proves the command runner's kernels with the Verus release pinned
-here. The proofs live in [`verus/`](../../verus); this directory holds only the
+`make verus` proves the command runner's kernels and the harness plan's flat
+scope kernel with the Verus release pinned here. The proofs live in [`verus/`](../../verus); this directory holds only the
 release pins and their download digest.
 
 ## Pins
@@ -45,8 +45,9 @@ CI runs the same commands through the shared `install-prover-tools` action in
 ## Mirror rule
 
 Each production kernel body sits between `// MIRROR-BEGIN <name>` and
-`// MIRROR-END <name>` in `crates/theoremc-runner/src`, and the Verus `exec fn`
-body sits between the same markers in `verus/`. Proof-only lines in the mirror
+`// MIRROR-END <name>` in `crates/theoremc-runner/src` or
+`crates/theoremc-core/src/harness_plan`, and the Verus `exec fn` body sits
+between the same markers in `verus/`. Proof-only lines in the mirror
 carry a trailing `// ghost` tag. The tripwire in
 `crates/theoremc-runner/tests/verus_mirror.rs` drops comments, collapses
 whitespace, removes the tagged lines, and requires the two bodies to be equal.

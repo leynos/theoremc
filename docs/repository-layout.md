@@ -29,7 +29,7 @@ in the [developer's guide](developers-guide.md).
 | `crates/cargo-theorem/`          | Cargo CLI entry point, application configuration, command metadata, workspace and package selection, application diagnostics, and the Fluent message catalogues under `locales/` |
 | `crates/theoremc-runner/`        | Bounded command execution and the backend-provider contract: `CommandRunner`, `CommandRequest`, bookend capture, protected inputs, and the provider traits                       |
 | `crates/theoremc-build-support/` | Workspace-internal theorem discovery, generated-suite writing, and build-script preparation                                                                                      |
-| `crates/theoremc-core/`          | Schema loading, validation, diagnostics, name mangling, collision checks, and theorem-file IO                                                                                    |
+| `crates/theoremc-core/`          | Schema loading, validation, diagnostics, name mangling, collision checks, theorem-file IO, and the internal `harness_plan` model                                                 |
 | `crates/theoremc-macros/`        | `theorem_file!` proc-macro expansion, generated Kani harnesses, and typed action probes                                                                                          |
 | `crates/test-helpers/`           | Shared test support crate for integration tests that need reusable helpers                                                                                                       |
 

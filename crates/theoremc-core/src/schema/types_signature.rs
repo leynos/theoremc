@@ -48,8 +48,8 @@ impl ActionSignature {
 /// them before this point in normal flows.
 fn rust_types_equivalent(left: &str, right: &str) -> bool {
     match (
-        crate::schema::rust_type::canonical_token_stream(left),
-        crate::schema::rust_type::canonical_token_stream(right),
+        crate::rust_syntax::rust_type::canonical_token_stream(left),
+        crate::rust_syntax::rust_type::canonical_token_stream(right),
     ) {
         (Some(left_ty), Some(right_ty)) => left_ty == right_ty,
         _ => false,
