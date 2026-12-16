@@ -60,7 +60,7 @@ impl RustType {
         let trimmed = source.trim();
         let canonical =
             rust_type::canonical_token_stream(trimmed).ok_or_else(|| SyntaxError::Type {
-                source: source.clone(),
+                text: source.clone(),
             })?;
         Ok(Self {
             source: trimmed.to_owned(),
@@ -138,14 +138,14 @@ impl RustExpression {
     pub fn try_new(source: impl Into<String>) -> Result<Self, SyntaxError> {
         let source = source.into();
         let trimmed = source.trim();
-        let parsed =
-            expr::parse_single_expression(trimmed).map_err(|reason| SyntaxError::Expression {
-                source: source.clone(),
+        let (_, canonical) =
+            expr::canonical_token_stream(trimmed).map_err(|reason| SyntaxError::Expression {
+                text: source.clone(),
                 reason,
             })?;
         Ok(Self {
             source: trimmed.to_owned(),
-            canonical: parsed.to_token_stream().to_string(),
+            canonical,
         })
     }
 
@@ -187,16 +187,16 @@ impl fmt::Display for RustExpression {
 #[non_exhaustive]
 pub enum SyntaxError {
     /// The text did not parse as one Rust type.
-    #[error("'{source}' is not a valid Rust type")]
+    #[error("'{text}' is not a valid Rust type")]
     Type {
         /// The rejected text.
-        source: String,
+        text: String,
     },
     /// The text did not parse as one non-statement Rust expression.
-    #[error("'{source}' is not a valid theorem expression: {reason}")]
+    #[error("'{text}' is not a valid theorem expression: {reason}")]
     Expression {
         /// The rejected text.
-        source: String,
+        text: String,
         /// The parser's or the statement-form rule's reason.
         reason: String,
     },

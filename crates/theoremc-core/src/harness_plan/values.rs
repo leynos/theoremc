@@ -300,7 +300,14 @@ impl ArgumentValue {
             ArgumentValueRepr::Value(value) => value.collect_uses(&mut uses),
             ArgumentValueRepr::Record(fields) => {
                 for field in fields {
-                    field.value().collect_uses(&mut uses);
+                    let mut nested = Vec::new();
+                    field.value().collect_uses(&mut nested);
+                    for mut use_site in nested {
+                        use_site
+                            .path
+                            .insert(0, ArgumentSegment::Field(field.name()));
+                        uses.push(use_site);
+                    }
                 }
             }
         }

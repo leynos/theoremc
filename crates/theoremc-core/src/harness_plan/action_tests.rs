@@ -1,8 +1,6 @@
 //! Tests for resolved action signatures and their derived passing modes.
 
-use rstest::rstest;
-
-use super::{ActionError, ActionParameter, ParameterName, PassingMode, ResolvedAction, RustType};
+use super::{ActionParameter, ParameterName, PassingMode, ResolvedAction, RustType};
 use crate::canonical_action_name::CanonicalActionName;
 
 /// Builds a one-parameter action with the given declared type.

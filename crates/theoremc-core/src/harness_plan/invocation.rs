@@ -10,8 +10,6 @@
 //! The signature itself lives in [`super::action`]; this module owns the call
 //! site, the ordered arguments, the invocation mode, and the optional result.
 
-use std::fmt;
-
 use indexmap::IndexMap;
 
 use crate::harness_plan::action::{ActionParameter, InvocationMode, PassingMode, ResolvedAction};

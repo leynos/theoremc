@@ -127,7 +127,7 @@ pub enum PathError {
 /// assert_eq!(identity.path().as_str(), "theorems/idempotence.theorem");
 /// assert_eq!(identity.name().as_str(), "NormalizeIsIdempotent");
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TheoremIdentity {
     /// The theorem's source path.
     path: TheoremPath,

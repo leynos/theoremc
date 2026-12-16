@@ -37,7 +37,7 @@ use crate::harness_plan::invocation_error::{ArgumentPath, InvocationError};
 use crate::harness_plan::kernel::ScopeEvent;
 use crate::harness_plan::names::{BindingId, ParameterName};
 use crate::harness_plan::syntax::{Predicate, Rationale, RustType};
-use crate::harness_plan::values::{ArgumentValue, BindingUse};
+use crate::harness_plan::values::ArgumentValue;
 
 /// One operation in a plan.
 ///
@@ -394,11 +394,6 @@ impl OperationScan {
     /// Returns the events recorded so far.
     pub(crate) fn events(&self) -> &[ScopeEvent] {
         &self.events
-    }
-
-    /// Returns the binding identity an ordinal stands for.
-    pub(crate) fn binding_at(&self, ordinal: u32) -> Option<&BindingId> {
-        self.bindings.get(ordinal as usize)
     }
 
     /// Returns the binding an event defines, when it defines one.
