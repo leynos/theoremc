@@ -6,11 +6,13 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: COMPLETE. Delivered on PR
-[#285](https://github.com/leynos/theoremc/pull/285). Hosted `build-test`,
-`coverage`, CodeScene and Gecko pass on the current head; hosted `Kani` fails
-in its install step on an upstream SHA-256 mismatch for the Kani 0.67.0
-archive, before any project code runs, so it is an infrastructure failure
-rather than a result of this change.
+[#285](https://github.com/leynos/theoremc/pull/285). On the head that first
+carried these repairs, hosted `build-test` and `coverage` passed, as did
+CodeScene and Gecko; hosted `Kani` fails in its install step on an upstream
+SHA-256 mismatch for the Kani 0.67.0 archive, before any project code runs, so
+it is an infrastructure failure rather than a result of this change. Hosted
+`build-test` and `coverage` for the current head were still running when this
+note was written.
 
 Branch:
 `issue-101-replace-ambient-process-environment-access-and-mutation-with-injected-seams`
@@ -229,7 +231,7 @@ and why it is not unplanned feature work.
 
 - D4. Decision: leave the Kani operator switch read as an annotated host-input
   root. `main` has since moved it into `kani_outcome` in
-  `tests/theorem_file_macro_bdd.rs`, and added `rustup_proxy` in
+  `tests/theorem_file_macro_bdd/kani_steps.rs`, and added `rustup_proxy` in
   `crates/cargo-theorem/tests/workspace_resolution/rustup.rs`; ADR-0022 and the
   developer's guide name both current sites. Rationale: each reads one
   operator- or host-set value at the harness boundary, with no downstream
@@ -693,7 +695,8 @@ approved roots.
 - [x] (2026-12-11) Hosted `build-test` passed on `9d3b430` (14m 8s), running
   `make check-fmt`, `make check-adr-rfc-names`, markdownlint, `make spelling`,
   `make lint`, `make typecheck`, `make msrv`, `make check-agent-native` and
-  `make test`. Hosted `Kani`, `coverage`, CodeScene and Gecko also pass.
+  `make test`. Hosted `Kani`, `coverage`, CodeScene and Gecko also passed on
+  that head.
 - [x] (2026-12-11) CodeRabbit's ExecPlan assessment found six items; all were
   addressed: trybuild's runtime Cargo selection is mirrored in staging; the
   fixture-base tests now cover a genuinely relative base and the exact

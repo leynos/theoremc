@@ -132,8 +132,10 @@ carrying a reasoned `#[expect]`:
   environment; `crates/cargo-theorem/src/config/mod.rs` declares that module
   under the expectation.
 
-The list is kept in step with the annotated sites in code by
-`tests/lint_environment_contract.rs` and the developers' guide.
+`tests/lint_environment_contract.rs` checks the six `disallowed-methods`
+entries and their reasons, both workspace lint levels, and every member's lint
+inheritance; it does not compare this list with the code. The approved-root
+list is maintained by review, and adding a root is itself an ADR-level change.
 
 The trybuild target is resolved from `cargo metadata` rather than from
 `CARGO_TARGET_DIR`, because trybuild itself builds under the metadata's
