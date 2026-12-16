@@ -232,10 +232,12 @@ The measured comparisons and estimates appear under Plan of work.
   rebased from the closed 4.4.1 stack parent (`e3baf24c`) onto `origin/main`
   (`2fed20d9`) with `git rebase --onto origin/main e3baf24c`; `git range-diff`
   reports all four planning commits `=`, so the series is preserved. PR #259
-  remains OPEN and draft against the now-landed branch `4-4-1-backend-provider-contract`.
+  remains OPEN and draft against the now-landed branch
+  `4-4-1-backend-provider-contract`.
 - [x] (2026-12-16) EP-M0 baseline recorded at `7d15532b`:
   - Accepted parent: `origin/main` `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`.
-  - 4.4.1 provider landing: `ac1b305dca698380842a1699092ba66008bfe6f7` (PR #311), a
+  - 4.4.1 provider landing: `ac1b305dca698380842a1699092ba66008bfe6f7` (PR
+    #311), a
     squash landing; its own head was `e3baf24c`.
   - Verus pin `0.2026.11.29.f823b28` (`tools/verus/VERSION`),
     `rust-prover-tools` ref `592558f7183b554fc749696246984c5d7300d029`,
@@ -254,7 +256,8 @@ The measured comparisons and estimates appear under Plan of work.
   - Repository ruleset `main-required-checks` requires only the `build-test`
     status check; `Verus` and `Kani` are not required checks.
 - [x] (2026-12-16) EP-M1 implementation landed on the candidate:
-  - `schema/expr.rs`, `schema/rust_type.rs` and both Rust-type test files moved to
+  - `schema/expr.rs`, `schema/rust_type.rs` and both Rust-type test files moved
+    to
     a crate-private `crate::rust_syntax` via `git mv`, preserving every public
     schema path; `types_signature.rs`, `collision.rs`, `validate_expressions.rs`,
     `validate_types.rs` and `collision_referenced_tests.rs` were repointed.
@@ -265,12 +268,12 @@ The measured comparisons and estimates appear under Plan of work.
     `test_fixtures`, plus the `*_tests` siblings.
   - Leaf values implement decisions D2, D4, D7, D14, D15, D16 as specified.
 - [x] (2026-12-16) EP-M2 proof work: `verus/scope_kernel.rs` declares the model,
-  proves `L-prefix`, `L-sound`, `L-complete`, `L-first` and the representable-index
-  lemma, and carries the six marked production bodies. `make verus` reports
-  `63 verified, 0 errors` with the new module registered from
-  `verus/runner_contract.rs`; `verus_mirror.rs` now checks 19 kernels, 6 of them
-  in `theoremc-core`. `rg` finds no `assume`, `admit` or `external_body` in
-  `verus/`.
+  proves `L-prefix`, `L-sound`, `L-complete`, `L-first` and the
+  representable-index lemma, and carries the six marked production bodies.
+  `make verus` reports `63 verified, 0 errors` with the new module registered
+  from `verus/runner_contract.rs`; `verus_mirror.rs` now checks 19 kernels, 6
+  of them in `theoremc-core`. `rg` finds no `assume`, `admit` or
+  `external_body` in `verus/`.
 - [x] (2026-12-16) EP-M3 implementation landed: operations with implicit
   section/kind agreement, the interning adapter with parallel `ArgumentPath`
   vectors, the validator's two-scan candidate selection, and the witness check
