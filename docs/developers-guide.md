@@ -583,6 +583,16 @@ why `cfg(verus)` is not registered and why `cfg(theoremc_has_theorems)` stays
 with each package's `build.rs`. ADR-0018 records the Netsuke baseline, its
 retrieval date, and these decisions.
 
+`tests/lint_environment_contract.rs` is the environment policy's own contract
+test: it reads `clippy.toml` and the root manifest as TOML, checks the six
+process-environment `disallowed-methods` entries and their reasons, the
+workspace denials, and every member's lint inheritance, and it carries a
+property test for the member-list parser. Its companion
+`tests/lint_workspace_execution.rs` runs real Clippy over throwaway workspaces:
+one case proves a direct `std::env::var` fails with the configured reason and a
+reasoned `#[expect]` passes, and the rest prove the lint and rustdoc stages act
+on a finding in a non-root member.
+
 `tests/lint_policy_contract.rs` pins the policy semantically. It parses the
 manifest and `clippy.toml`, then asserts every baseline rule, level, and
 priority; `unsafe_code = "forbid"`; the parsed `check-cfg` elements; the seven
@@ -626,8 +636,9 @@ narrow closure for one variable and one caller where the value must be resolved
 lazily; `mockable::Env` and the CLI's existing `MapEnv` sources for a growing
 shared group; and `Command::env_clear` plus explicit `Command::env` values for
 a child process. The approved roots are `BuildScriptContext::from_cargo_env`,
-`manifest_dir_from_env`, `HostEnv::capture`, `ambient_target_base`,
-`cargo_executable` in the trybuild staging support, `kani_is_required`, and the
+`manifest_dir_from_env`, `HostEnv::capture`, `cargo_executable` in trybuild
+staging, `ambient_target_base`, `env_override` in the fixture-command helpers,
+the interruption fixture's owner read, `kani_outcome`, `rustup_proxy`, and the
 `GlobalOptions` derive. Adding a boundary is an ADR-level change.
 
 The build-script seam is the worked example. `BuildScriptContext` in

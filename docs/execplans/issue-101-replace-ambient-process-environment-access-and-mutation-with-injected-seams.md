@@ -6,8 +6,11 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: COMPLETE. Delivered on PR
-[#285](https://github.com/leynos/theoremc/pull/285); the hosted `build-test`,
-`coverage`, `Kani`, CodeScene and Gecko checks pass on the final head.
+[#285](https://github.com/leynos/theoremc/pull/285). Hosted `build-test`,
+`coverage`, CodeScene and Gecko pass on the current head; hosted `Kani` fails
+in its install step on an upstream SHA-256 mismatch for the Kani 0.67.0
+archive, before any project code runs, so it is an infrastructure failure
+rather than a result of this change.
 
 Branch:
 `issue-101-replace-ambient-process-environment-access-and-mutation-with-injected-seams`
@@ -128,10 +131,6 @@ and why it is not unplanned feature work.
 - [x] (2026-11-23 19:10Z) `EP-M3` Enforcement proof and documentation written:
   `tests/lint_environment_contract.rs`, two Clippy execution cases, ADR-0022,
   developers' guide, `AGENTS.md`, ADR-0012 addendum, indexes.
-- [ ] Focused tests for each changed crate.
-- [ ] Gates: `make check-fmt`, `make lint`, `make test`, `make markdownlint`,
-  `make nixie`, `make spelling`. `tests/lint_environment_contract.rs`, two
-  Clippy execution cases, ADR-0022,
 - [x] (2026-11-23 19:25Z) Focused tests: `theoremc-build-support` 38/38,
   `cargo-theorem --test entry_points` plus
   `theoremc --test lint_environment_contract` 23/23, and all six

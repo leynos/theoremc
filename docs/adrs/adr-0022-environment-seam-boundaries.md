@@ -104,8 +104,8 @@ The smallest seam that carries the input wins. In increasing order:
 
 ### Approved composition roots
 
-Exactly these sites perform a direct process-environment read, each with a
-reasoned `#[expect]`:
+These are the approved sites for a direct process-environment read, each
+carrying a reasoned `#[expect]`:
 
 - `BuildScriptContext::from_cargo_env` in
   `crates/theoremc-build-support/src/build_script.rs`, for `CARGO_MANIFEST_DIR`
@@ -114,13 +114,26 @@ reasoned `#[expect]`:
   `CARGO_MANIFEST_DIR`.
 - `HostEnv::capture` in `crates/cargo-theorem/tests/entry_points/process.rs`,
   for `PATH`, `RUSTUP_HOME`, `HOME`, and `USERPROFILE`.
+- `cargo_executable` in
+  `crates/theoremc-macros/tests/expand_support/staging.rs`, for `CARGO`, so
+  staging selects the same Cargo trybuild runs.
 - `ambient_target_base` in `tests/common/fixture_target.rs`, for
   `CARGO_TARGET_DIR`.
-- `kani_is_required` in `tests/theorem_file_macro_bdd/cargo_runner.rs`, for
+- `env_override` in `tests/common/fixture_command.rs`, for the
+  `THEOREMC_FIXTURE_TIMEOUT` operator override.
+- The owner half of `tests/fixture_interruption.rs`, which reads `OWNER_ENV` to
+  select the child that holds the fixture lock.
+- `kani_outcome` in `tests/theorem_file_macro_bdd/kani_steps.rs`, for
   `THEOREMC_REQUIRE_KANI`.
+- `rustup_proxy` in
+  `crates/cargo-theorem/tests/workspace_resolution/rustup.rs`, for `CARGO_HOME`
+  and `HOME`.
 - The OrthoConfig derive on `GlobalOptions`, whose expansion reads the process
   environment; `crates/cargo-theorem/src/config/mod.rs` declares that module
   under the expectation.
+
+The list is kept in step with the annotated sites in code by
+`tests/lint_environment_contract.rs` and the developers' guide.
 
 The trybuild target is resolved from `cargo metadata` rather than from
 `CARGO_TARGET_DIR`, because trybuild itself builds under the metadata's
@@ -131,9 +144,11 @@ the child compiler looks.
 
 No test mutates the parent process environment. A scenario that needs a
 variable supplies a stub reader, an explicit value, or a child process
-environment. Because no shared mutable state remains, no environment mutex and
-no serialized test group is needed; the suite runs in the default parallel
-group.
+environment. Environment setup therefore needs no mutex and no serial test
+group. The `nested-cargo-builds` group described in
+[ADR-0012](adr-0012-shared-warm-target-for-fixture-crates.md) is unchanged: it
+serializes tests that start a child compiler to protect shared build resources,
+which is unrelated to environment state.
 
 ## Addendum (2026-12-16): renumbering
 
