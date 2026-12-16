@@ -93,8 +93,8 @@ fn an_undeclared_argument_is_rejected() {
         "the error distinguishes arity from type shape",
     );
     assert_eq!(
-        error.parameter.map(|name| name.as_str().to_owned()),
-        Some("extra".to_owned()),
+        error.parameter.as_ref().map(|name| name.as_str()),
+        Some("extra"),
         "the error names the offending argument",
     );
     assert!(
@@ -120,8 +120,8 @@ fn a_missing_argument_is_rejected() {
         "the error distinguishes arity from type shape",
     );
     assert_eq!(
-        error.parameter.map(|name| name.as_str().to_owned()),
-        Some("right".to_owned()),
+        error.parameter.as_ref().map(|name| name.as_str()),
+        Some("right"),
         "the error names the unfilled parameter",
     );
 }

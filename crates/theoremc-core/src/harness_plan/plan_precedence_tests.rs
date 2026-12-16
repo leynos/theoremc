@@ -22,6 +22,7 @@ fn validate(operations: Vec<Operation>) -> Result<HarnessPlan, PlanError> {
 #[test]
 fn an_earlier_action_conflict_survives_a_later_scope_error() -> Result<(), InvocationError> {
     let operations = vec![
+        test_fixtures::symbolic_x(),
         Operation::do_call(0, call_action("demo.first"), binding_map("x"), None)?,
         Operation::do_call(
             1,
@@ -44,6 +45,7 @@ fn an_earlier_action_conflict_survives_a_later_scope_error() -> Result<(), Invoc
 #[test]
 fn scope_precedes_action_at_the_same_operation() -> Result<(), InvocationError> {
     let operations = vec![
+        test_fixtures::symbolic_x(),
         Operation::do_call(0, call_action("demo.first"), binding_map("x"), None)?,
         // Uses an undefined binding and disagrees with the signature above.
         Operation::do_call(
@@ -66,6 +68,7 @@ fn scope_precedes_action_at_the_same_operation() -> Result<(), InvocationError> 
 #[test]
 fn a_later_scope_error_survives_no_earlier_action_conflict() -> Result<(), InvocationError> {
     let operations = vec![
+        test_fixtures::symbolic_x(),
         Operation::do_call(0, call_action("demo.first"), binding_map("x"), None)?,
         Operation::do_call(1, call_action("demo.second"), binding_map("missing"), None)?,
     ];

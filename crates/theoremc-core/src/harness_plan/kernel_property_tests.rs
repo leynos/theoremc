@@ -16,6 +16,8 @@ use std::collections::BTreeSet;
 
 use indexmap::IndexMap;
 use proptest::prelude::*;
+use proptest::strategy::ValueTree;
+use proptest::test_runner::TestRunner;
 
 use super::test_fixtures;
 use super::{
@@ -190,7 +192,7 @@ fn the_generator_reaches_every_outcome_class() {
     let mut accepted_with_three = 0_usize;
     let mut first_violation_at_two = 0_usize;
 
-    let mut runner = proptest::test_runner::TestRunner::deterministic();
+    let mut runner = TestRunner::deterministic();
     let strategy = generated_sequence();
     for _ in 0..1_024 {
         let Ok(tree) = strategy.new_tree(&mut runner) else {

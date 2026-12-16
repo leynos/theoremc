@@ -50,14 +50,20 @@ fn a_binding_cannot_use_the_renderer_prefix() {
 }
 
 #[test]
-fn a_prefix_lookalike_is_not_reserved() {
-    // `__theoremc` without the underscore boundary is an ordinary name: the
-    // reserved form is the prefix *followed by* more name, which the previous
-    // test covers. This guards against over-wide rejection.
-    let name = RESERVED_BINDING_PREFIX.to_owned();
+fn the_bare_prefix_is_reserved_too() {
+    // The prefix itself is reserved, not only names that extend it: a binding
+    // called `__theoremc` would collide with whatever the renderer emits next.
     assert!(
-        BindingName::try_new(name).is_ok(),
-        "only the exact prefix with an underscore boundary is reserved",
+        BindingName::try_new(RESERVED_BINDING_PREFIX.to_owned()).is_err(),
+        "the bare reserved prefix must be refused",
+    );
+}
+
+#[test]
+fn a_name_merely_containing_the_prefix_is_not_reserved() {
+    assert!(
+        BindingName::try_new("x__theoremc").is_ok(),
+        "only a leading prefix is reserved, not one appearing later in a name",
     );
 }
 

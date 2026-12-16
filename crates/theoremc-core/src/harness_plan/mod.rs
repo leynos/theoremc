@@ -141,9 +141,6 @@ pub use values::{
     RecordField,
 };
 
-pub(crate) use operation::OperationScan;
-pub(crate) use values::BindingUse;
-
 /// Compile-time guarantees of the plan's construction boundaries.
 ///
 /// The type system, not a runtime check, is what keeps an ill-typed operation

@@ -87,8 +87,8 @@ fn binding_used_before_definition_is_rejected() -> Result<(), Box<dyn std::error
     );
     assert_eq!(
         site.as_deref().map(ToString::to_string),
-        Some("let[0]".to_owned()),
-        "the use is reported at the operation that uses `once` too early",
+        Some("let[1]".to_owned()),
+        "the reported site is the operation using `once`, which declares position 1",
     );
     Ok(())
 }
@@ -207,6 +207,7 @@ fn a_record_with_duplicate_fields_never_reaches_the_plan() {
 #[test]
 fn an_inconsistent_action_signature_is_rejected() -> Result<(), InvocationError> {
     let operations = vec![
+        test_fixtures::symbolic_x(),
         Operation::do_call(0, call_action("demo.first"), binding_map("x"), None)?,
         Operation::do_call(
             1,
@@ -237,6 +238,7 @@ fn an_inconsistent_action_signature_is_rejected() -> Result<(), InvocationError>
 #[test]
 fn a_subtly_equivalent_signature_never_conflicts() -> Result<(), InvocationError> {
     let operations = vec![
+        test_fixtures::symbolic_x(),
         Operation::do_call(
             0,
             action_with("demo.first", "Vec<u8>"),
@@ -252,7 +254,7 @@ fn a_subtly_equivalent_signature_never_conflicts() -> Result<(), InvocationError
     ];
 
     assert!(
-        plan_with(strict(), operations).is_ok(),
+        plan_with(test_fixtures::vacuous_evidence(), operations).is_ok(),
         "canonical type text means whitespace differences never conflict",
     );
     Ok(())

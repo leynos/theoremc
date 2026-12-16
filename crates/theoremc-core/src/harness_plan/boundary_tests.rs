@@ -96,17 +96,17 @@ fn no_module_source_names_a_structural_schema_type() {
                 "{file} imports the structural schema type '{forbidden}'; the plan may \
                  only use the shared leaf items",
             );
-        }
-        // A fully-qualified reference would bypass the import check.
-        let qualified = format!("schema::{forbidden}");
-        for line in source
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-        {
-            assert!(
-                !line.contains(&qualified),
-                "{file} names '{qualified}'; qualified schema paths are forbidden too",
-            );
+            // A fully-qualified reference would bypass the import check.
+            let qualified = format!("schema::{forbidden}");
+            for line in source
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+            {
+                assert!(
+                    !line.contains(&qualified),
+                    "{file} names '{qualified}'; qualified schema paths are forbidden too",
+                );
+            }
         }
     }
 }
