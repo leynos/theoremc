@@ -8,7 +8,6 @@
 pub mod arg_value;
 mod diagnostic;
 mod error;
-mod expr;
 mod identifier;
 mod loader;
 mod loader_decode_location;
@@ -18,7 +17,6 @@ mod raw;
 mod raw_action;
 mod raw_evidence;
 mod raw_single_key;
-pub(crate) mod rust_type;
 mod source_id;
 mod step;
 mod str_newtype;

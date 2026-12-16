@@ -241,9 +241,10 @@ Table 1: Current schema layer to module mapping (informative).
 | Layer                       | Current primary modules                                                                                                  |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Public API and domain model | `schema::types`, `schema::newtypes`, `schema::value`, `schema::arg_value`, `schema::identifier`                          |
+| Shared syntax rules         | `rust_syntax::expr`, `rust_syntax::rust_type` (crate-private, shared with `harness_plan`)                                |
 | Raw span adapter            | `schema::raw`                                                                                                            |
 | Raw-to-domain conversion    | `schema::raw::decode`, `schema::raw::raw_convert`, `schema::raw_action`, `schema::raw_evidence`                          |
-| Validator (domain rules)    | `schema::validate` (with private `validate_*` rule modules), `schema::validation_reason`, `schema::expr`, `schema::step` |
+| Validator (domain rules)    | `schema::validate` (with private `validate_*` rule modules), `schema::validation_reason`, `schema::step`                |
 | Loader orchestration        | `schema::loader`, `schema::loader_decode_location`, `schema::loader_message`, `schema::str_newtype`                      |
 | Duplicate-key diagnostics   | `schema::loader::duplicate`                                                                                              |
 | Diagnostic infrastructure   | `schema::diagnostic`, `schema::error`                                                                                    |
@@ -1772,6 +1773,59 @@ as concrete tests), which turns a model-checker failure into a reproducible
 unit test for humans.[^8] Planned `theoremd` reporting integrates this by
 re-running failed harnesses with the relevant Kani flags and attaching the
 produced playback to reports (MVP: `print`; later: `inplace` workflows).
+
+### 8.6 Internal harness plan and its verified scope kernel
+
+`theoremc_core::harness_plan` is an internal, backend-neutral model between
+validated schema types and any backend renderer (ADR-0006). It is unstable, is
+hidden from rendered documentation, and carries no semantic-versioning
+commitment; the `theoremc` facade does not re-export it.
+
+**Representation.** A plan is a `TheoremIdentity` (normalized relative
+`TheoremPath` plus `TheoremName`), a `PlanProvenance` (zero-based YAML document
+index), an `EvidencePlan` (vacuity policy plus backend-indexed Kani evidence),
+and a finite ordered list of `Operation`s. An `ObligationId` is
+`section[position]` with a zero-based position, and its section always agrees
+with its operation's kind because the typed constructors derive both.
+
+Binding, parameter, and record-field names are distinct validated newtypes;
+source binding names reject `_` and the reserved renderer prefix `__theoremc`.
+`RustType` and `RustExpression` retain the author's trimmed source and canonical
+token text, and compare by the canonical text. Every author-written predicate
+is an explicit `Predicate::OpaqueRust`. Argument values are a literal, a binding
+reference, or a list; struct-literal records appear only at an argument root and
+only for a declared path type with no generic arguments, after removing at most
+one reference layer.
+
+Plans exist only through `HarnessPlan::try_new`, which validates every
+plan-level invariant: no use before its definition, no repeated binding, no
+repeated obligation identity, one signature per canonical action name, and a
+source witness when the vacuity policy requires one. The first error is chosen
+deterministically: the earlier of the first scope violation and the first
+inconsistent action signature, with scope before action at one operation, and
+missing-witness checked only once both structural scans are clean.
+
+**Verified kernel.** `harness_plan::kernel` reduces operations to scope events
+carrying interning ordinals, and reports the first violation in operation
+order. `verus/scope_kernel.rs` states the same scan over arbitrary finite
+sequences, proves `L-prefix` (appending an event extends a well-formed prefix
+exactly when it is admissible), `L-sound` and `L-complete` (the scan accepts
+exactly the well-formed sequences), and `L-first` (the reported violation is the
+least one, with an undefined use reported at its earliest use position). The
+marked production bodies are textually mirrored in the proof file, and
+`crates/theoremc-runner/tests/verus_mirror.rs` fails the ordinary test gate when
+the two drift. The proof's trusted assumptions are the pinned Verus/Z3
+toolchain, the semantics of the `vstd` sequence and integer operations it uses,
+and `syn`'s parsing; the executable claim is scoped to representable indices and
+successful allocations.
+
+The proof covers the flat scan only. Operation decoding, leaf validity,
+action-signature consistency, opaque-expression validity, Rust compilation,
+backend capability, and theorem execution each carry their own evidence:
+`rstest` tables for the adapter, an independent exhaustive oracle, generated
+differential tests, and the validator's precedence tests. Nested `maybe` scopes
+arrive in roadmap 5.2.3, and roadmap 5.2.4 must extend or generalize this kernel
+with a scope stack.
 
 ______________________________________________________________________
 

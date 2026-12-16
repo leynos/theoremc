@@ -226,12 +226,26 @@ parsing raw input, source locations, and conversion from raw input. Private
 re-exported through `types.rs` and the `schema` facade. Private `validate_*.rs`
 modules hold validation concerns behind `validate_theorem_doc`, while that
 function owns validation order. `validation_reason.rs` models semantic failures;
-`loader.rs` and raw modules own diagnostics. `schema::rust_type` remains the
-shared Rust-type parser. This split is preventive modularization: put new
+`loader.rs` and raw modules own diagnostics. `rust_syntax::rust_type` remains
+the shared Rust-type parser; it is crate-private because both `schema` and
+`harness_plan` consume it. This split is preventive modularization: put new
 responsibilities in focused private modules instead of growing `arg_value.rs`,
 `loader.rs`, or `raw.rs`.
 
-### Accepted harness-planning boundary (pending implementation)
+### Harness-planning boundary
+
+The internal plan model is implemented in
+`crates/theoremc-core/src/harness_plan/` as an unstable, `#[doc(hidden)]`
+module that the `theoremc` facade does not re-export. Read it through
+`docs/theoremc-design.md` §8.6, which records the representation, the
+well-formedness contract, and the verified flat scope kernel. The module layout
+is: `identity`, `names`, `syntax`, `values`, `evidence`, and `invocation` for
+leaf values; `operation` for operations and the operation-to-scope-event
+adapter; `plan` for the validator; and `kernel` for the flat binding-scope scan
+that `verus/scope_kernel.rs` mirrors and proves. The boundary tests in
+`harness_plan/boundary_tests.rs` read the module's own imports, so a dependency
+on a structural schema type or on a rendering crate fails the ordinary test
+gate.
 
 [ADR-0011](adrs/adr-0011-vertical-slice-first-roadmap-sequencing.md) makes a
 real version 1 Kani proof and counterexample the next release gate. Step 5.1
@@ -314,7 +328,7 @@ Referenced-type probes use the same layering.
 `theoremc_core::collision::referenced_types` walks each theorem document in
 deterministic first-seen order, visiting `Forall` first, then `Actions.params`,
 then `Actions.returns`, with canonical-token-stream deduplication.
-`schema::rust_type::{parse, canonical_token_stream, parse_with_free_named_lifetime}`
+`rust_syntax::rust_type::{parse, canonical_token_stream, parse_with_free_named_lifetime}`
 owns Rust type parsing and comparison so schema validation, action signature
 equivalence, and macro probe generation do not drift apart.
 `parse_with_free_named_lifetime` parses once and performs the schema-validation
