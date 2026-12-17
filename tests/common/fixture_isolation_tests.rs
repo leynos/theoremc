@@ -1,4 +1,10 @@
-//! Regression tests for fixture package naming.
+//! Regression tests for fixture package naming and lock seeding.
+//!
+//! The module covers the package-name helpers (`with_unique_package_name`,
+//! `unique_suffix`, `first_unused_suffix` and `suffix_is_taken`) and the
+//! per-template lock seeding. The target-directory pair is tested in
+//! `fixture_target_tests.rs`. This module is the `cfg(test)` child of
+//! `tests/common/fixture_isolation.rs`, included through `#[path]`.
 
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs_utf8::Dir};

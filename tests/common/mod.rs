@@ -14,6 +14,7 @@ mod fixture_inspection;
 mod fixture_isolation;
 mod fixture_lock;
 mod fixture_reservation;
+mod fixture_target;
 mod hermetic_cargo;
 mod io_context;
 mod lock_file;

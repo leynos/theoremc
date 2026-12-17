@@ -121,6 +121,15 @@ decision. They are historical context only and do not name a current record.
   stale-build scan still runs first, so a name left by an earlier process is
   skipped without leaving a marker.
 
+## Addendum (2026-12-16): environment composition root
+
+[ADR-0022](adr-0022-environment-seam-boundaries.md) names the read of
+`CARGO_TARGET_DIR` as an approved composition root. `ambient_target_base` in
+`tests/common/fixture_target.rs` captures it once, `fixture_target_path` is the
+pure selector for the directory, and `ensure_fixture_target_dir` creates and
+canonicalizes it. The decision above is unchanged; this note only records where
+that value enters the test suite.
+
 ## Addendum (2026-11-23): fetch once, then build frozen
 
 The decision above made fixtures warm and offline, but left their `cargo` calls

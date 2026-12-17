@@ -1,4 +1,7 @@
 //! Check agent-context invocation paths against the executable boundary.
+//!
+//! This is a child module of `entry_points.rs`; its commands and host values
+//! come from `process.rs`.
 
 use std::{ffi::OsStr, process::Output};
 
@@ -40,6 +43,7 @@ fn invoke_json(environment: &CargoSubcommandEnvironment, path: &[String]) -> Res
         .split_first()
         .ok_or_else(|| anyhow::anyhow!("context invocation path is empty"))?;
     Ok(isolated_command(
+        &environment.host,
         OsStr::new(binary),
         environment.directory.path(),
         &environment.path,

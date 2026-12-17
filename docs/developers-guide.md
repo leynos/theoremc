@@ -61,15 +61,26 @@ normal dependencies for the host toolchain, not the target.
 ### 1.2 Build script entrypoint (`build.rs`)
 
 The minimal build-script entrypoint calls
-`theoremc_build_support::prepare_build_script()`. The support crate:
+`theoremc_build_support::BuildScriptContext::from_cargo_env()` and then
+`theoremc_build_support::prepare_build_script(&context)`. The context holds the
+two paths Cargo supplies; capturing them first is what keeps the rest of the
+crate free of environment reads, as
+[ADR-0022](adrs/adr-0022-environment-seam-boundaries.md) requires. Preparation
+then:
 
-1. reads `CARGO_MANIFEST_DIR` and `OUT_DIR` from Cargo's environment,
-2. delegates to `theoremc_build_support::discover_theorem_inputs()`,
-3. writes `OUT_DIR/theorem_suite.rs` via
+1. delegates to `theoremc_build_support::discover_theorem_inputs()` with the
+   context's manifest directory,
+2. writes `<out_dir>/theorem_suite.rs` via
    `theoremc_build_support::write_theorem_suite()`, containing
    `theorem_file!("path/to/file.theorem");` invocations for each discovered
    theorem,
-4. returns `BuildScriptOutput` with theorem presence and ordered rerun paths.
+3. returns `BuildScriptOutput` with theorem presence and ordered rerun paths.
+
+`from_cargo_env` is the crate's single process-environment read. It reads
+`CARGO_MANIFEST_DIR` before `OUT_DIR` and stops at the first failure, so an
+error names the variable that actually failed. Tests build a context from
+temporary directories with `BuildScriptContext::new`, or through the private
+`from_lookup` with a stub reader; none of them changes the process environment.
 
 The root `build.rs` adapter registers the theorem cfg with
 `cargo::rustc-check-cfg`, emits `cargo::rustc-cfg=theoremc_has_theorems` when
@@ -325,7 +336,20 @@ The support crate exposes this API across a Cargo crate boundary to the root
 build script and fixture crates:
 
 ```rust
-pub fn prepare_build_script() -> Result<BuildScriptOutput, BuildScriptError>;
+pub fn prepare_build_script(
+    context: &BuildScriptContext,
+) -> Result<BuildScriptOutput, BuildScriptError>;
+
+pub struct BuildScriptContext {
+    // fields are private
+}
+
+impl BuildScriptContext {
+    pub const fn new(manifest_dir: Utf8PathBuf, out_dir: Utf8PathBuf) -> Self;
+    pub fn manifest_dir(&self) -> &Utf8Path;
+    pub fn out_dir(&self) -> &Utf8Path;
+    pub fn from_cargo_env() -> Result<Self, BuildScriptError>;
+}
 
 pub fn discover_theorem_inputs(
     manifest_dir: &Utf8Path,
@@ -336,6 +360,11 @@ pub fn write_theorem_suite(
     discovery: &BuildDiscovery,
 ) -> Result<(), BuildSuiteError>;
 ```
+
+`from_cargo_env` is the only environment read in the support crate: it captures
+`CARGO_MANIFEST_DIR` and `OUT_DIR` once, and every later step takes the
+resulting `BuildScriptContext`. A test builds a context directly with `new`, or
+through `from_lookup` with a stub reader.
 
 These items are `pub` in `theoremc-build-support` because callers are in
 separate crates. `BuildScriptOutput` also exposes `has_theorems()` and
@@ -551,8 +580,18 @@ by extracting named helpers, never by raising the threshold. `clippy.toml` also
 records why `shell_quote::QuoteRefExt::quoted` and
 `std::io::IsTerminal::is_terminal` are not disallowed, and the manifest records
 why `cfg(verus)` is not registered and why `cfg(theoremc_has_theorems)` stays
-with each package's `build.rs`. ADR-0018 records the baseline, its retrieval
-date, and these decisions.
+with each package's `build.rs`. ADR-0018 records the Netsuke baseline, its
+retrieval date, and these decisions.
+
+`tests/lint_environment_contract.rs` is the environment policy's own contract
+test: it scans `clippy.toml` as text for the six process-environment
+`disallowed-methods` entries and their reasons, parses the root manifest as
+TOML to check the workspace denials and every member's lint inheritance, and
+carries a property test for the member-list parser. Its companion
+`tests/lint_workspace_execution.rs` runs real Clippy over throwaway workspaces:
+one case proves a direct `std::env::var` fails with the configured reason and a
+reasoned `#[expect]` passes, and the rest prove the lint and rustdoc stages act
+on a finding in a non-root member.
 
 `tests/lint_policy_contract.rs` pins the policy semantically. It parses the
 manifest and `clippy.toml`, then asserts every baseline rule, level, and
@@ -589,6 +628,39 @@ the action and referenced-type probes are generated inside the same module, so
 they share the scope. Two BDD scenarios prove an independent consumer compiles
 with `RUSTFLAGS=-D warnings` both with and without a `cfg(kani)` registration;
 see the design document's generated-cfg passage.
+
+[ADR-0022](adrs/adr-0022-environment-seam-boundaries.md) records the seam
+shapes, and it is the place to change them. The rule is that the smallest seam
+carrying the input wins: an explicit value for one variable and one caller; a
+narrow closure for one variable and one caller where the value must be resolved
+lazily; `mockable::Env` and the CLI's existing `MapEnv` sources for a growing
+shared group; and `Command::env_clear` plus explicit `Command::env` values for
+a child process. The approved roots are `BuildScriptContext::from_cargo_env`,
+`manifest_dir_from_env`, `HostEnv::capture`, `cargo_executable` in trybuild
+staging, `ambient_target_base`, `env_override` in the fixture-command helpers,
+the interruption fixture's owner read, `kani_outcome`, `rustup_proxy`, and the
+`GlobalOptions` derive. Adding a boundary is an ADR-level change.
+
+The build-script seam is the worked example. `BuildScriptContext` in
+`crates/theoremc-build-support/src/build_script.rs` holds the manifest and
+output directories, `from_cargo_env` is the one annotated read, and
+`prepare_build_script` takes the context and never reads the process. A test
+builds a context from temporary directories, or through `from_lookup` with a
+stub reader, and asserts the lookup order and the error mapping directly.
+
+Two test-side notes follow from the same rule. A test that starts a child
+process configures that child: it never writes the parent's variables or its
+current directory. And a test that must arrange an environment-derived input
+passes a stub reader or an explicit value, so the suite needs no environment
+mutex and no serialized group.
+
+`HostEnv::capture` in `crates/cargo-theorem/tests/entry_points/process.rs` is
+the worked example of the child-process half. It captures `PATH`, `RUSTUP_HOME`,
+`HOME` and `USERPROFILE` once at the test's composition root, and every child
+command is then built with `env_clear` plus explicit values from that capture.
+The capture is the only ambient read; the helpers below it take their inputs as
+values and are testable from constructed ones, though some still touch the
+filesystem when they run a child process.
 
 `make lint-whitaker` runs the Whitaker Dylint suite through the `whitaker`
 wrapper. Install it with `whitaker-installer` so that `whitaker` is on `PATH`,
@@ -739,7 +811,14 @@ suite.
 - Fixture crates that tests build with `cargo` share one warm target directory,
   `theoremc-fixture-builds` inside `$CARGO_TARGET_DIR` (or the repository's
   `target`), so third-party dependencies compile once per run instead of once
-  per fixture. Each fixture's package gets a short unique name (`fx_` and a
+  per fixture. The choice is
+  `ensure_fixture_target_dir(ambient_target_base().as_deref())` in
+  `tests/common/fixture_isolation.rs`: `ambient_target_base` is the one
+  annotated read of `CARGO_TARGET_DIR`. The selector is split by effect:
+  `fixture_target_path` is the pure query that appends the directory name, and
+  `ensure_fixture_target_dir` is the command that creates and canonicalizes it.
+  A test exercises either half from an explicit base rather than by exporting
+  the variable. Each fixture's package gets a short unique name (`fx_` and a
   run-and-sequence suffix; short because Kani derives a file name from the
   crate name), which keeps its build artefacts apart in that directory;
   `generated_suite_contents` reads only the directories named after the fixture.
@@ -976,6 +1055,14 @@ suite.
   equality as part of the test: the copied lock is only a seed, and a fixture's
   lock can differ from the workspace's after a build. Another application's
   temporary directory can satisfy the listing without being a fixture.
+- The macros crate's trybuild suite stages its `.theorem` fixtures into the
+  project trybuild generates. Both trybuild and the staging step resolve the
+  target directory from `cargo metadata`'s `target_directory`, so the two agree
+  without either reading `CARGO_TARGET_DIR`; staging then copies each fixture to
+  `<target>/tests/trybuild/theoremc-macros/tests/expand/`. A new fixture
+  document is added to `STAGED_FIXTURES` in
+  `crates/theoremc-macros/tests/expand.rs` as well as to the fixture directory,
+  or the expanded macro will not find it.
 - Integration tests under `tests/` are separate crates and inherit
   package lint policy. Note that `expect_used = "deny"` fires in integration
   tests but not in `#[cfg(test)]` modules.

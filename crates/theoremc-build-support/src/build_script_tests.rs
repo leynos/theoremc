@@ -1,81 +1,16 @@
-//! Direct tests for Cargo build-script preparation.
+//! Preparation and failure-variant tests for Cargo build-script output.
+//!
+//! Every case supplies its inputs explicitly through the shared fixture, so
+//! nothing here reads or mutates the process environment.
 
-use std::{env, error::Error, fmt::Debug, io};
+use std::{error::Error, io};
 
-use camino::{Utf8Path, Utf8PathBuf};
-use cap_std::{ambient_authority, fs_utf8::Dir as Utf8Dir};
-use rstest::{fixture, rstest};
+use rstest::rstest;
 
-use super::{
-    BuildScriptError, BuildScriptOutput, prepare_build_script_at, prepare_build_script_with_env,
+use super::test_support::{
+    BuildScriptFixture, build_script_fixture, require_build_error, require_equal,
 };
-
-struct BuildScriptFixture {
-    _temp_dir: tempfile::TempDir,
-    manifest_dir: Utf8PathBuf,
-    out_dir: Utf8PathBuf,
-    dir: Utf8Dir,
-}
-
-impl BuildScriptFixture {
-    fn new() -> Result<Self, Box<dyn Error>> {
-        let temp_dir = tempfile::tempdir()?;
-        let manifest_dir = Utf8Path::from_path(temp_dir.path())
-            .ok_or_else(|| io::Error::other("temp dir path is not valid UTF-8"))?
-            .to_path_buf();
-        let out_dir = manifest_dir.join("out");
-        let dir = Utf8Dir::open_ambient_dir(&manifest_dir, ambient_authority())?;
-        dir.create_dir_all("out")?;
-
-        Ok(Self {
-            _temp_dir: temp_dir,
-            manifest_dir,
-            out_dir,
-            dir,
-        })
-    }
-
-    fn read_cargo_variable(&self, variable: &'static str) -> Result<String, env::VarError> {
-        match variable {
-            "CARGO_MANIFEST_DIR" => Ok(self.manifest_dir.to_string()),
-            "OUT_DIR" => Ok(self.out_dir.to_string()),
-            _ => Err(env::VarError::NotPresent),
-        }
-    }
-
-    fn prepare(&self) -> Result<BuildScriptOutput, BuildScriptError> {
-        prepare_build_script_with_env(|variable| self.read_cargo_variable(variable))
-    }
-}
-
-#[fixture]
-fn build_script_fixture() -> Result<BuildScriptFixture, Box<dyn Error>> {
-    BuildScriptFixture::new()
-}
-
-/// Report mismatched values without introducing a panic into an I/O test.
-fn require_equal<T: Debug + PartialEq + ?Sized>(
-    actual: &T,
-    expected: &T,
-    context: &str,
-) -> Result<(), Box<dyn Error>> {
-    if actual == expected {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!("{context}: expected {expected:?}, got {actual:?}")).into())
-    }
-}
-
-/// Extract a preparation error while retaining unexpected successful output.
-fn require_build_error(
-    result: Result<BuildScriptOutput, BuildScriptError>,
-    context: &str,
-) -> Result<BuildScriptError, Box<dyn Error>> {
-    match result {
-        Err(error) => Ok(error),
-        Ok(output) => Err(io::Error::other(format!("{context}: got {output:?}")).into()),
-    }
-}
+use super::{BuildScriptContext, BuildScriptError, prepare_build_script};
 
 #[rstest]
 fn preparation_generates_an_empty_suite_and_root_watch_path(
@@ -144,33 +79,31 @@ fn preparation_generates_theorem_suite_and_rerun_paths(
 }
 
 #[rstest]
-#[case::manifest_dir("CARGO_MANIFEST_DIR")]
-#[case::output_dir("OUT_DIR")]
-fn missing_cargo_environment_is_reported(
+fn explicit_context_selects_unrelated_directories(
     build_script_fixture: Result<BuildScriptFixture, Box<dyn Error>>,
-    #[case] missing_variable: &'static str,
 ) -> Result<(), Box<dyn Error>> {
     let fixture = build_script_fixture?;
-    let error = require_build_error(
-        prepare_build_script_with_env(|variable| {
-            if variable == missing_variable {
-                Err(env::VarError::NotPresent)
-            } else {
-                fixture.read_cargo_variable(variable)
-            }
-        }),
-        "a required Cargo variable that is absent should fail",
-    )?;
+    // Prepare the first fixture first, so its suite file exists and the final
+    // assertion can show that preparing the second fixture left it alone.
+    fixture.prepare()?;
+    let other = BuildScriptFixture::new()?;
+    other.dir.create_dir_all("theorems")?;
+    other.dir.write("theorems/other.theorem", "fixture")?;
 
-    let BuildScriptError::Environment { variable, .. } = error else {
-        return Err(
-            io::Error::other(format!("expected an environment error, got {error:?}")).into(),
-        );
-    };
+    let output = prepare_build_script(&other.context())?;
+
     require_equal(
-        variable,
-        missing_variable,
-        "missing Cargo variable identity",
+        &output
+            .rerun_paths()
+            .map(|path| path.as_str())
+            .collect::<Vec<_>>(),
+        &vec!["theorems", "theorems/other.theorem"],
+        "second fixture rerun paths",
+    )?;
+    require_equal(
+        fixture.dir.read_to_string("out/theorem_suite.rs")?.as_str(),
+        "\n",
+        "first fixture suite must stay untouched",
     )?;
     Ok(())
 }
@@ -192,31 +125,29 @@ fn preparation_preserves_filesystem_error_variants(
     #[case] failure: PreparationFailure,
 ) -> Result<(), Box<dyn Error>> {
     let fixture = build_script_fixture?;
-    let (manifest_dir, context, expected_error) = match failure {
+    let (context, detail) = match failure {
         PreparationFailure::MissingManifestDirectory => (
-            fixture.manifest_dir.join("missing"),
-            "a missing manifest directory should fail discovery",
-            "a discovery error",
+            BuildScriptContext::new(
+                fixture.manifest_dir.join("missing"),
+                fixture.out_dir.clone(),
+            ),
+            "discovery",
         ),
         PreparationFailure::SuitePathIsDirectory => {
             fixture.dir.create_dir_all("out/theorem_suite.rs")?;
-            (
-                fixture.manifest_dir,
-                "a directory at the suite-file path should fail to write",
-                "a suite error",
-            )
+            (fixture.context(), "suite")
         }
     };
     let error = require_build_error(
-        prepare_build_script_at(&manifest_dir, &fixture.out_dir),
-        context,
+        prepare_build_script(&context),
+        "preparation should preserve the filesystem failure",
     )?;
 
     match (failure, error) {
         (PreparationFailure::MissingManifestDirectory, BuildScriptError::Discovery(_))
         | (PreparationFailure::SuitePathIsDirectory, BuildScriptError::Suite(_)) => Ok(()),
         (_, unexpected) => Err(io::Error::other(format!(
-            "expected {expected_error} for {failure:?}, got {unexpected:?}"
+            "expected a {detail} error for {failure:?}, got {unexpected:?}"
         ))
         .into()),
     }
@@ -228,9 +159,10 @@ fn missing_output_directory_is_reported_with_its_path(
 ) -> Result<(), Box<dyn Error>> {
     let fixture = build_script_fixture?;
     let missing_out_dir = fixture.manifest_dir.join("missing-out");
+    let context = BuildScriptContext::new(fixture.manifest_dir.clone(), missing_out_dir.clone());
 
     let error = require_build_error(
-        prepare_build_script_at(&fixture.manifest_dir, &missing_out_dir),
+        prepare_build_script(&context),
         "a missing output directory should fail to open",
     )?;
 

@@ -16,6 +16,8 @@ use cap_std::{ambient_authority, fs_utf8::Dir};
 
 use super::lock_file::{LockText, PackageName, with_renamed_root};
 
+pub use super::fixture_target::{ensure_shared_target_dir, ensure_shared_target_sources_dir};
+
 /// Counts fixtures in this process, so package names stay unique within it.
 static FIXTURE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -228,67 +230,6 @@ pub(super) fn with_unique_package_name(
     Ok((format!("{}\n", lines.join("\n")), name))
 }
 
-/// Returns the repository checkout, which is two levels above this crate.
-fn repository_root() -> Utf8PathBuf {
-    let crate_dir = Utf8Path::new(env!("CARGO_MANIFEST_DIR"));
-    crate_dir
-        .ancestors()
-        .nth(2)
-        .unwrap_or(crate_dir)
-        .to_path_buf()
-}
-
-/// Creates and returns the absolute target directory shared by every fixture
-/// crate.
-///
-/// It sits inside the caller's `CARGO_TARGET_DIR` when one is exported, else
-/// inside the repository's `target`, so it is warm on a second run and `cargo
-/// clean` removes it. The name says "ensure" because the call creates the
-/// directory as well as resolving it.
-///
-/// # Errors
-///
-/// Returns an error when the directory cannot be created or its path resolved.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "fixture crates must share the target directory the host Cargo invocation is using, so the helper reads the ambient CARGO_TARGET_DIR"
-)]
-pub fn ensure_shared_target_dir() -> Result<Utf8PathBuf, String> {
-    let base = std::env::var("CARGO_TARGET_DIR")
-        .map_or_else(|_| repository_root().join("target"), Utf8PathBuf::from);
-    let directory = base.join("theoremc-fixture-builds");
-    Dir::create_ambient_dir_all(&directory, ambient_authority())
-        .map_err(|error| error.to_string())?;
-    directory
-        .canonicalize_utf8()
-        .map_err(|error| error.to_string())
-}
-
-/// The directory name, under the shared target, that holds fixture sources.
-///
-/// `suffix_is_taken` scans exactly this layout's sibling `debug/build`, so the
-/// sources directory cannot be mistaken for a generated build directory.
-const SOURCES_DIR_NAME: &str = "sources";
-
-/// Creates and returns the directory every fixture crate's sources live in.
-///
-/// The sources live inside the shared target rather than in `$TMPDIR` so that
-/// `cargo clean` removes them with the artefacts they produced, and so that an
-/// interrupted run cannot leave fixture crates behind in a directory the build
-/// tool never cleans.
-///
-/// # Errors
-///
-/// Returns an error when the directory cannot be created or its path resolved.
-pub fn ensure_shared_target_sources_dir() -> Result<Utf8PathBuf, String> {
-    let directory = ensure_shared_target_dir()?.join(SOURCES_DIR_NAME);
-    Dir::create_ambient_dir_all(&directory, ambient_authority())
-        .map_err(|error| error.to_string())?;
-    directory
-        .canonicalize_utf8()
-        .map_err(|error| error.to_string())
-}
-
 /// Returns the absolute Cargo home every fixture build shares, creating it if
 /// absent.
 ///
@@ -363,7 +304,9 @@ pub(super) fn prepared_cargo_home(configured: Option<Utf8PathBuf>) -> Result<Utf
 /// output. A configured value is taken as given; [`fixture_cargo_home`] makes
 /// the result absolute.
 pub(super) fn resolved_cargo_home(configured: Option<Utf8PathBuf>) -> Utf8PathBuf {
-    configured.unwrap_or_else(|| repository_root().join("target/theoremc-fixture-cargo-home"))
+    configured.unwrap_or_else(|| {
+        super::fixture_target::repository_root().join("target/theoremc-fixture-cargo-home")
+    })
 }
 
 #[cfg(test)]
