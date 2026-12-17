@@ -19,7 +19,7 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::TestRunner;
 
-use super::test_fixtures::infallible as test_fixtures;
+use super::test_fixtures_infallible as test_fixtures;
 use super::{
     ArgumentValue, BindingId, EvidencePlan, HarnessPlan, Operation, ParameterName, PlanError,
     PlanLiteral, PlanValue, ScopeEvent, ScopeViolationKind, VacuityPolicy, first_scope_violation,

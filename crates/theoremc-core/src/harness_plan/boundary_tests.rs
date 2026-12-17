@@ -14,13 +14,13 @@
 //! - the positive controls below prove the checker reacts to real contamination,
 //!   so a green run is not merely a checker that matches nothing.
 
-use super::test_fixtures::infallible as test_fixtures;
+use super::test_fixtures_infallible as test_fixtures;
 use super::{
     HarnessPlan, Operation, OperationView, Predicate, Rationale, RustExpression, RustType,
 };
 
 /// Every source file that makes up the harness plan module.
-const MODULE_SOURCES: [(&str, &str); 13] = [
+const MODULE_SOURCES: [(&str, &str); 15] = [
     ("mod.rs", include_str!("mod.rs")),
     ("identity.rs", include_str!("identity.rs")),
     ("names.rs", include_str!("names.rs")),
@@ -31,6 +31,8 @@ const MODULE_SOURCES: [(&str, &str); 13] = [
     ("invocation.rs", include_str!("invocation.rs")),
     ("invocation_error.rs", include_str!("invocation_error.rs")),
     ("operation.rs", include_str!("operation.rs")),
+    ("operation_scan.rs", include_str!("operation_scan.rs")),
+    ("operation_view.rs", include_str!("operation_view.rs")),
     ("plan.rs", include_str!("plan.rs")),
     ("kernel.rs", include_str!("kernel.rs")),
     ("test_fixtures.rs", include_str!("test_fixtures.rs")),

@@ -61,6 +61,8 @@ mod invocation_error;
 mod kernel;
 mod names;
 mod operation;
+mod operation_scan;
+mod operation_view;
 mod plan;
 mod syntax;
 mod values;
@@ -117,6 +119,10 @@ mod boundary_tests;
 #[doc(hidden)]
 pub mod test_fixtures;
 
+#[cfg(test)]
+#[path = "test_fixtures_infallible.rs"]
+pub mod test_fixtures_infallible;
+
 pub use action::{ActionError, ActionParameter, InvocationMode, PassingMode, ResolvedAction};
 pub use evidence::{EvidencePlan, KaniEvidencePlan, VacuityPolicy};
 pub use identity::{
@@ -133,7 +139,8 @@ pub use names::{
     BindingId, BindingName, FieldName, NameDomain, NameError, ParameterName,
     RESERVED_BINDING_PREFIX,
 };
-pub use operation::{Operation, OperationView};
+pub use operation::Operation;
+pub use operation_view::OperationView;
 pub use plan::{HarnessPlan, PlanError};
 pub use syntax::{Predicate, Rationale, RustExpression, RustType, SyntaxError};
 pub use values::{

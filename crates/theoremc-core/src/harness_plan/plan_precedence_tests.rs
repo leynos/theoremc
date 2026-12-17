@@ -6,7 +6,7 @@
 //! a missing witness is considered only once both scans are clean.
 
 use super::plan_test_support::{action_with, binding_map, call_action, strict};
-use super::test_fixtures::infallible as test_fixtures;
+use super::test_fixtures_infallible as test_fixtures;
 use super::{HarnessPlan, Operation, PlanError};
 
 /// Validates a plan with the fixture identity and the given operations.
