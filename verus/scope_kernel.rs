@@ -436,6 +436,148 @@ pub fn first_undefined_use(event: &ScopeEvent, prior: &[u32]) -> (found: Option<
     // MIRROR-END scope_first_undefined_use
 }
 
+/// Returns which scope rule `event` breaks against the prefix before it.
+///
+/// The check order is the contract: an undefined use, then a duplicate
+/// definition, then a duplicate identity.
+pub fn violation_kind(
+    event: &ScopeEvent,
+    prior_bindings: &[u32],
+    prior_identities: &[u32],
+) -> (kind: Option<ScopeViolationKind>)
+    ensures
+        ({
+            let prior_definitions = prior_bindings@;
+            let prior_seen = prior_identities@;
+            match kind {
+                Some(ScopeViolationKind::UndefinedUse { position }) => {
+                    &&& !uses_are_defined(event.used@, prior_definitions)
+                    &&& (position as int) < event.used@.len()
+                    &&& !contains_ordinal_spec(prior_definitions, event.used@[position as int])
+                    &&& forall|earlier: int| 0 <= earlier < position ==> contains_ordinal_spec(
+                        prior_definitions,
+                        #[trigger] event.used@[earlier],
+                    )
+                },
+                Some(ScopeViolationKind::DuplicateDefinition) => {
+                    &&& uses_are_defined(event.used@, prior_definitions)
+                    &&& !definition_is_fresh(event.defined, prior_definitions)
+                },
+                Some(ScopeViolationKind::DuplicateIdentity) => {
+                    &&& uses_are_defined(event.used@, prior_definitions)
+                    &&& definition_is_fresh(event.defined, prior_definitions)
+                    &&& contains_ordinal_spec(prior_seen, event.identity)
+                },
+                None => {
+                    &&& uses_are_defined(event.used@, prior_definitions)
+                    &&& definition_is_fresh(event.defined, prior_definitions)
+                    &&& !contains_ordinal_spec(prior_seen, event.identity)
+                },
+            }
+        }),
+{
+    // MIRROR-BEGIN scope_violation_kind
+    if let Some(position) = first_undefined_use(event, prior_bindings) {
+        return Some(ScopeViolationKind::UndefinedUse { position });
+    }
+    if definition_repeats(event, prior_bindings) {
+        return Some(ScopeViolationKind::DuplicateDefinition);
+    }
+    if contains_ordinal(prior_identities, event.identity) {
+        return Some(ScopeViolationKind::DuplicateIdentity);
+    }
+    None
+    // MIRROR-END scope_violation_kind
+}
+
+/// Reports whether `event` defines a binding the prefix already defines.
+pub fn definition_repeats(event: &ScopeEvent, prior_bindings: &[u32]) -> (repeats: bool)
+    ensures
+        repeats <==> !definition_is_fresh(event.defined, prior_bindings@),
+{
+    // MIRROR-BEGIN scope_definition_repeats
+    match event.defined {
+        Some(key) => contains_ordinal(prior_bindings, key),
+        None => false,
+    }
+    // MIRROR-END scope_definition_repeats
+}
+
+/// An undefined use reported by `violation_kind` is what the scan reports.
+pub proof fn lemma_kind_undefined(events: Seq<ScopeEvent>, index: int, position: usize)
+    requires
+        0 <= index < events.len(),
+        events.len() < usize::MAX,
+        !uses_are_defined(events[index].used@, definitions_of(events, index)),
+        (position as int) < events[index].used@.len(),
+        !contains_ordinal_spec(definitions_of(events, index), events[index].used@[position as int]),
+        forall|earlier: int| 0 <= earlier < position ==> contains_ordinal_spec(
+            definitions_of(events, index),
+            #[trigger] events[index].used@[earlier],
+        ),
+    ensures
+        scan_from(events, index) == Some(ScopeViolation {
+            index: index as usize,
+            kind: ScopeViolationKind::UndefinedUse { position },
+        }),
+{
+    lemma_index_roundtrip(index, events.len());
+    // The abstract scan computes the position with its own search; the two
+    // searches agree because both take the earliest undefined use.
+    assert(first_undefined(events[index].used@, definitions_of(events, index))
+        == Some(position as int)) by {
+        lemma_first_undefined_from_prefix(
+            events[index].used@,
+            definitions_of(events, index),
+            0,
+            position as int,
+        );
+    };
+    assert(undefined_use_at(events, index) == ScopeViolation {
+        index: index as usize,
+        kind: ScopeViolationKind::UndefinedUse { position },
+    });
+}
+
+/// A duplicate definition reported by `violation_kind` is what the scan reports.
+pub proof fn lemma_kind_duplicate_definition(events: Seq<ScopeEvent>, index: int)
+    requires
+        0 <= index < events.len(),
+        events.len() < usize::MAX,
+        uses_are_defined(events[index].used@, definitions_of(events, index)),
+        !definition_is_fresh(events[index].defined, definitions_of(events, index)),
+    ensures
+        scan_from(events, index) == Some(duplicate_definition_at(index)),
+{
+    lemma_index_roundtrip(index, events.len());
+}
+
+/// A duplicate identity reported by `violation_kind` is what the scan reports.
+pub proof fn lemma_kind_duplicate_identity(events: Seq<ScopeEvent>, index: int)
+    requires
+        0 <= index < events.len(),
+        events.len() < usize::MAX,
+        uses_are_defined(events[index].used@, definitions_of(events, index)),
+        definition_is_fresh(events[index].defined, definitions_of(events, index)),
+        contains_ordinal_spec(identities_of(events, index), events[index].identity),
+    ensures
+        scan_from(events, index) == Some(duplicate_identity_at(index)),
+{
+    lemma_index_roundtrip(index, events.len());
+}
+
+/// A clean event lets the scan continue past it.
+pub proof fn lemma_kind_clean(events: Seq<ScopeEvent>, index: int)
+    requires
+        0 <= index < events.len(),
+        uses_are_defined(events[index].used@, definitions_of(events, index)),
+        definition_is_fresh(events[index].defined, definitions_of(events, index)),
+        !contains_ordinal_spec(identities_of(events, index), events[index].identity),
+    ensures
+        scan_from(events, index) == scan_from(events, index + 1),
+{
+}
+
 /// The executable scan, from the start of `events`.
 pub fn first_scope_violation(events: &[ScopeEvent]) -> (result: Option<ScopeViolation>)
     requires
@@ -464,69 +606,30 @@ pub fn first_scope_violation(events: &[ScopeEvent]) -> (result: Option<ScopeViol
         decreases events.len() - index, // ghost
     {
         let event = event_at(events, index)?;
-        if let Some(position) = first_undefined_use(event, &prior_bindings) {
+        if let Some(kind) = violation_kind(event, &prior_bindings, &prior_identities) {
             proof { // ghost
-                lemma_first_undefined_use_agrees( // ghost
-                    events@[index as int].used@, // ghost
-                    definitions_of(events@, index as int), // ghost
-                    position, // ghost
-                ); // ghost
-                assert(scan_from(events@, index as int) == Some(undefined_use_at( // ghost
-                    events@, // ghost
-                    index as int, // ghost
-                ))); // ghost
-                assert(undefined_use_at(events@, index as int) == ScopeViolation { // ghost
-                    index, // ghost
-                    kind: ScopeViolationKind::UndefinedUse { position }, // ghost
-                }); // ghost
-                assert(scan_from(events@, index as int) == scan_from(events@, 0)); // ghost
+                match kind { // ghost
+                    ScopeViolationKind::UndefinedUse { position } => { // ghost
+                        lemma_first_undefined_use_agrees( // ghost
+                            events@[index as int].used@, // ghost
+                            definitions_of(events@, index as int), // ghost
+                            position, // ghost
+                        ); // ghost
+                        lemma_kind_undefined(events@, index as int, position); // ghost
+                    }, // ghost
+                    ScopeViolationKind::DuplicateDefinition => { // ghost
+                        lemma_kind_duplicate_definition(events@, index as int); // ghost
+                    }, // ghost
+                    ScopeViolationKind::DuplicateIdentity => { // ghost
+                        lemma_kind_duplicate_identity(events@, index as int); // ghost
+                    }, // ghost
+                } // ghost
                 lemma_scan_some_not_wf(events@); // ghost
             } // ghost
-            return Some(ScopeViolation {
-                index,
-                kind: ScopeViolationKind::UndefinedUse { position },
-            });
+            return Some(ScopeViolation { index, kind });
         }
         if let Some(key) = event.defined {
-            if contains_ordinal(&prior_bindings, key) {
-                proof { // ghost
-                    assert(!definition_is_fresh( // ghost
-                        events@[index as int].defined, // ghost
-                        definitions_of(events@, index as int), // ghost
-                    )); // ghost
-                    assert(scan_from(events@, index as int) == Some(duplicate_definition_at( // ghost
-                        index as int, // ghost
-                    ))); // ghost
-                    assert(duplicate_definition_at(index as int) == ScopeViolation { // ghost
-                        index, // ghost
-                        kind: ScopeViolationKind::DuplicateDefinition, // ghost
-                    }); // ghost
-                    assert(scan_from(events@, index as int) == scan_from(events@, 0)); // ghost
-                    lemma_scan_some_not_wf(events@); // ghost
-                } // ghost
-                return Some(ScopeViolation {
-                    index,
-                    kind: ScopeViolationKind::DuplicateDefinition,
-                });
-            }
             prior_bindings.push(key);
-        }
-        if contains_ordinal(&prior_identities, event.identity) {
-            proof { // ghost
-                assert(scan_from(events@, index as int) == Some(duplicate_identity_at( // ghost
-                    index as int, // ghost
-                ))); // ghost
-                assert(duplicate_identity_at(index as int) == ScopeViolation { // ghost
-                    index, // ghost
-                    kind: ScopeViolationKind::DuplicateIdentity, // ghost
-                }); // ghost
-                assert(scan_from(events@, index as int) == scan_from(events@, 0)); // ghost
-                lemma_scan_some_not_wf(events@); // ghost
-            } // ghost
-            return Some(ScopeViolation {
-                index,
-                kind: ScopeViolationKind::DuplicateIdentity,
-            });
         }
         prior_identities.push(event.identity);
         index += 1;
