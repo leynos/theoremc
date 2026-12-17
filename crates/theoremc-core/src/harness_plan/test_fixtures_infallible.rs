@@ -15,7 +15,10 @@ use super::test_fixtures::{
     symbolic_x as try_symbolic_x, theorem_identity as try_theorem_identity,
     witness_changes_input as try_witness_changes_input,
 };
-use super::{ArgumentValue, EvidencePlan, HarnessPlan, Operation, ResolvedAction, TheoremIdentity};
+use super::{
+    ArgumentValue, BindingName, EvidencePlan, HarnessPlan, Operation, ResolvedAction,
+    TheoremIdentity,
+};
 
 /// Returns `result`, panicking with `what` when a fixture is broken.
 ///
@@ -79,7 +82,8 @@ pub fn let_twice_from_once() -> Operation {
 /// Builds the second invocation with a chosen result binding.
 #[must_use]
 pub fn let_with_result(result: &str) -> Operation {
-    unwrap(try_let_with_result(result), "let with result")
+    let name = BindingName::try_new(result).expect("the caller supplies a legal binding name");
+    unwrap(try_let_with_result(name), "let with result")
 }
 
 /// Builds the `prove[0]` assertion.
@@ -121,10 +125,8 @@ pub fn longhand_plan() -> HarnessPlan {
 /// Returns a binding-reference argument.
 #[must_use]
 pub fn binding_argument(name: &str) -> ArgumentValue {
-    unwrap(
-        super::test_fixtures::binding_argument(name),
-        "binding argument",
-    )
+    let binding = BindingName::try_new(name).expect("the fixture binding name is legal");
+    super::test_fixtures::binding_argument(binding)
 }
 
 /// Returns a record argument.

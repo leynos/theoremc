@@ -24,9 +24,10 @@ use indexmap::IndexMap;
 
 use crate::canonical_action_name::CanonicalActionName;
 use crate::harness_plan::{
-    ActionParameter, ArgumentValue, BindingId, EvidencePlan, FieldName, HarnessPlan,
-    KaniEvidencePlan, Operation, ParameterName, PlanLiteral, PlanProvenance, PlanValue, Predicate,
-    Rationale, RecordField, ResolvedAction, RustExpression, RustType, TheoremIdentity, TheoremPath,
+    ActionError, ActionParameter, ArgumentValue, BindingId, BindingName, EvidencePlan, FieldName,
+    HarnessPlan, InvocationError, KaniEvidencePlan, NameError, Operation, ParameterName, PathError,
+    PlanLiteral, PlanProvenance, PlanValue, PlanValueError, Predicate, Rationale, RecordField,
+    ResolvedAction, RustExpression, RustType, SyntaxError, TheoremIdentity, TheoremPath,
     VacuityPolicy,
 };
 use crate::schema::{KaniExpectation, TheoremName};
@@ -61,6 +62,32 @@ impl FixtureError {
     }
 }
 
+/// Every error a fixture value can raise converts into [`FixtureError`], so a
+/// builder can use `?` directly and keep the source error's own message rather
+/// than re-wrapping it.
+macro_rules! fixture_from {
+    ($($error:ty),+ $(,)?) => {
+        $(
+            impl From<$error> for FixtureError {
+                fn from(error: $error) -> Self {
+                    Self::new(error.to_string())
+                }
+            }
+        )+
+    };
+}
+
+fixture_from!(
+    ActionError,
+    crate::canonical_action_name::InvalidCanonicalActionName,
+    InvocationError,
+    NameError,
+    PathError,
+    PlanValueError,
+    crate::schema::SchemaError,
+    SyntaxError,
+);
+
 /// Builds the fixture theorem identity.
 ///
 /// # Errors
@@ -88,50 +115,14 @@ pub const fn provenance() -> PlanProvenance {
 /// valid, which would mean the fixture itself is broken.
 pub fn normalize_action() -> Result<ResolvedAction, FixtureError> {
     ResolvedAction::try_new(
-        action_name(NORMALIZE)?,
+        CanonicalActionName::new(NORMALIZE)?,
         vec![ActionParameter::new(
-            parameter_name("value")?,
-            rust_type("&u8")?,
+            ParameterName::try_new("value")?,
+            RustType::try_new("&u8")?,
         )],
-        rust_type("u8")?,
+        RustType::try_new("u8")?,
     )
-    .map_err(|error| FixtureError::new(format!("normalize signature: {error}")))
-}
-
-/// Validates a fixture action name.
-fn action_name(name: &str) -> Result<CanonicalActionName, FixtureError> {
-    CanonicalActionName::new(name)
-        .map_err(|error| FixtureError::new(format!("action name '{name}': {error}")))
-}
-
-/// Validates a fixture parameter name.
-fn parameter_name(name: &str) -> Result<ParameterName, FixtureError> {
-    ParameterName::try_new(name)
-        .map_err(|error| FixtureError::new(format!("parameter name '{name}': {error}")))
-}
-
-/// Validates a fixture Rust type.
-fn rust_type(source: &str) -> Result<RustType, FixtureError> {
-    RustType::try_new(source)
-        .map_err(|error| FixtureError::new(format!("Rust type '{source}': {error}")))
-}
-
-/// Validates a fixture binding name.
-fn binding_name(name: &str) -> Result<BindingId, FixtureError> {
-    BindingId::source(name)
-        .map_err(|error| FixtureError::new(format!("binding name '{name}': {error}")))
-}
-
-/// Validates a fixture expression.
-fn expression(source: &str) -> Result<RustExpression, FixtureError> {
-    RustExpression::try_new(source)
-        .map_err(|error| FixtureError::new(format!("expression '{source}': {error}")))
-}
-
-/// Validates a fixture rationale.
-fn rationale_of(text: &str) -> Result<Rationale, FixtureError> {
-    Rationale::try_new(text)
-        .map_err(|error| FixtureError::new(format!("rationale '{text}': {error}")))
+    .map_err(FixtureError::from)
 }
 
 /// Builds a two-parameter action `demo.combine: fn(left: u8, right: u8) -> u8`.
@@ -141,14 +132,14 @@ fn rationale_of(text: &str) -> Result<Rationale, FixtureError> {
 /// Returns [`FixtureError`] if the fixture signature is no longer valid.
 pub fn combine_action() -> Result<ResolvedAction, FixtureError> {
     ResolvedAction::try_new(
-        action_name("demo.combine")?,
+        CanonicalActionName::new("demo.combine")?,
         vec![
-            ActionParameter::new(parameter_name("left")?, rust_type("u8")?),
-            ActionParameter::new(parameter_name("right")?, rust_type("u8")?),
+            ActionParameter::new(ParameterName::try_new("left")?, RustType::try_new("u8")?),
+            ActionParameter::new(ParameterName::try_new("right")?, RustType::try_new("u8")?),
         ],
-        rust_type("u8")?,
+        RustType::try_new("u8")?,
     )
-    .map_err(|error| FixtureError::new(format!("combine signature: {error}")))
+    .map_err(FixtureError::from)
 }
 
 /// Builds the `forall[0]` symbolic operation for `x: u8`.
@@ -157,7 +148,11 @@ pub fn combine_action() -> Result<ResolvedAction, FixtureError> {
 ///
 /// Returns [`FixtureError`] if the fixture binding or type is no longer valid.
 pub fn symbolic_x() -> Result<Operation, FixtureError> {
-    Ok(Operation::symbolic(0, binding_name("x")?, rust_type("u8")?))
+    Ok(Operation::symbolic(
+        0,
+        BindingId::source("x")?,
+        RustType::try_new("u8")?,
+    ))
 }
 
 /// Builds the `assume[0]` operation for `x <= 200`.
@@ -168,8 +163,8 @@ pub fn symbolic_x() -> Result<Operation, FixtureError> {
 pub fn assume_small_domain() -> Result<Operation, FixtureError> {
     Ok(Operation::assume(
         0,
-        Predicate::opaque(expression("x <= 200")?),
-        rationale_of("keep the domain small")?,
+        Predicate::opaque(RustExpression::try_new("x <= 200")?),
+        Rationale::try_new("keep the domain small")?,
     ))
 }
 
@@ -180,7 +175,7 @@ pub fn assume_small_domain() -> Result<Operation, FixtureError> {
 /// Returns [`FixtureError`] when a fixture value is invalid or the arguments no
 /// longer match the action signature.
 pub fn let_once_from_x() -> Result<Operation, FixtureError> {
-    let_call(0, "x", "once")
+    let_call(0, "x", BindingName::try_new("once")?)
 }
 
 /// Builds the second invocation, binding `twice` from `once`.
@@ -190,7 +185,7 @@ pub fn let_once_from_x() -> Result<Operation, FixtureError> {
 /// Returns [`FixtureError`] when a fixture value is invalid or the arguments no
 /// longer match the action signature.
 pub fn let_twice_from_once() -> Result<Operation, FixtureError> {
-    let_call(1, "once", "twice")
+    let_call(1, "once", BindingName::try_new("twice")?)
 }
 
 /// Builds the second invocation with a caller-chosen result binding.
@@ -199,19 +194,26 @@ pub fn let_twice_from_once() -> Result<Operation, FixtureError> {
 ///
 /// Returns [`FixtureError`] when a fixture value is invalid or the arguments no
 /// longer match the action signature.
-pub fn let_with_result(result: &str) -> Result<Operation, FixtureError> {
+pub fn let_with_result(result: BindingName) -> Result<Operation, FixtureError> {
     let_call(1, "once", result)
 }
 
 /// Builds one `demo.normalize` invocation at `position`.
-fn let_call(position: usize, argument: &str, result: &str) -> Result<Operation, FixtureError> {
+fn let_call(
+    position: usize,
+    argument: &str,
+    result: BindingName,
+) -> Result<Operation, FixtureError> {
     Operation::let_call(
         position,
         normalize_action()?,
-        &IndexMap::from([(parameter_name("value")?, binding_argument(argument)?)]),
-        binding_name(result)?,
+        &IndexMap::from([(
+            ParameterName::try_new("value")?,
+            binding_argument(BindingName::try_new(argument)?),
+        )]),
+        BindingId::Source(result),
     )
-    .map_err(|error| FixtureError::new(format!("invocation: {error}")))
+    .map_err(FixtureError::from)
 }
 
 /// Builds the `prove[0]` assertion `once == twice`.
@@ -222,8 +224,8 @@ fn let_call(position: usize, argument: &str, result: &str) -> Result<Operation, 
 pub fn prove_idempotence() -> Result<Operation, FixtureError> {
     Ok(Operation::assertion(
         0,
-        Predicate::opaque(expression("once == twice")?),
-        rationale_of("normalizing twice equals normalizing once")?,
+        Predicate::opaque(RustExpression::try_new("once == twice")?),
+        Rationale::try_new("normalizing twice equals normalizing once")?,
     ))
 }
 
@@ -235,8 +237,8 @@ pub fn prove_idempotence() -> Result<Operation, FixtureError> {
 pub fn witness_changes_input() -> Result<Operation, FixtureError> {
     Ok(Operation::cover(
         0,
-        Predicate::opaque(expression("once != x")?),
-        rationale_of("some input changes under normalization")?,
+        Predicate::opaque(RustExpression::try_new("once != x")?),
+        Rationale::try_new("some input changes under normalization")?,
     ))
 }
 
@@ -260,7 +262,9 @@ pub fn evidence() -> EvidencePlan {
 /// Returns [`FixtureError`] if the fixture rationale is invalid.
 pub fn vacuous_evidence() -> Result<EvidencePlan, FixtureError> {
     Ok(EvidencePlan::new(
-        VacuityPolicy::allow_vacuous(rationale_of("the claim is a pure algebraic identity")?),
+        VacuityPolicy::allow_vacuous(Rationale::try_new(
+            "the claim is a pure algebraic identity",
+        )?),
         Some(KaniEvidencePlan::new(
             NonZeroU32::new(1).unwrap_or(NonZeroU32::MIN),
             KaniExpectation::Success,
@@ -305,10 +309,9 @@ pub fn longhand_plan() -> Result<HarnessPlan, FixtureError> {
 /// # Errors
 ///
 /// Returns [`FixtureError`] if `name` is not a legal binding name.
-pub fn binding_argument(name: &str) -> Result<ArgumentValue, FixtureError> {
-    Ok(ArgumentValue::value(PlanValue::Binding(binding_name(
-        name,
-    )?)))
+#[must_use]
+pub const fn binding_argument(name: BindingName) -> ArgumentValue {
+    ArgumentValue::value(PlanValue::Binding(BindingId::Source(name)))
 }
 
 /// Builds a record argument whose fields are `id` and `label`.
@@ -317,8 +320,8 @@ pub fn binding_argument(name: &str) -> Result<ArgumentValue, FixtureError> {
 ///
 /// Returns [`FixtureError`] when a field name or the record itself is invalid.
 pub fn record_argument() -> Result<ArgumentValue, FixtureError> {
-    let id = field_name("id")?;
-    let label = field_name("label")?;
+    let id = FieldName::try_new("id")?;
+    let label = FieldName::try_new("label")?;
     ArgumentValue::record(vec![
         RecordField::new(id, PlanValue::from(PlanLiteral::Integer(1))),
         RecordField::new(
@@ -326,11 +329,5 @@ pub fn record_argument() -> Result<ArgumentValue, FixtureError> {
             PlanValue::from(PlanLiteral::String("graph".to_owned())),
         ),
     ])
-    .map_err(|error| FixtureError::new(format!("record argument: {error}")))
-}
-
-/// Validates a fixture record field name.
-fn field_name(name: &str) -> Result<FieldName, FixtureError> {
-    FieldName::try_new(name)
-        .map_err(|error| FixtureError::new(format!("field name '{name}': {error}")))
+    .map_err(FixtureError::from)
 }

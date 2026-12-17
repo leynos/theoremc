@@ -496,10 +496,7 @@ pub fn definition_repeats(event: &ScopeEvent, prior_bindings: &[u32]) -> (repeat
         repeats <==> !definition_is_fresh(event.defined, prior_bindings@),
 {
     // MIRROR-BEGIN scope_definition_repeats
-    match event.defined {
-        Some(key) => contains_ordinal(prior_bindings, key),
-        None => false,
-    }
+    matches!(event.defined, Some(key) if contains_ordinal(prior_bindings, key))
     // MIRROR-END scope_definition_repeats
 }
 
