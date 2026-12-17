@@ -3,14 +3,14 @@
 use indexmap::IndexMap;
 use rstest::rstest;
 
-use super::test_fixtures::infallible as test_fixtures;
+use super::test_fixtures_infallible as test_fixtures;
 use super::{
     ActionParameter, ArgumentValue, BindingId, FieldName, InvocationSite, ObligationId, Operation,
     OperationView, ParameterName, PlanLiteral, PlanSection, PlanValue, Predicate, Rationale,
     RecordField, ResolvedAction, RustExpression, RustType,
 };
 use crate::canonical_action_name::CanonicalActionName;
-use crate::harness_plan::operation::OperationScan;
+use crate::harness_plan::operation_scan::OperationScan;
 
 /// Builds a predicate from source text.
 fn predicate(source: &str) -> Predicate {

@@ -7,7 +7,7 @@
 use indexmap::IndexMap;
 
 use crate::canonical_action_name::CanonicalActionName;
-use crate::harness_plan::test_fixtures::infallible as test_fixtures;
+use crate::harness_plan::test_fixtures_infallible as test_fixtures;
 use crate::harness_plan::{
     ActionParameter, ArgumentValue, BindingId, EvidencePlan, HarnessPlan, Operation, ParameterName,
     PlanError, PlanValue, ResolvedAction, RustType, VacuityPolicy,

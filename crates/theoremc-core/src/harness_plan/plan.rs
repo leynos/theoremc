@@ -26,7 +26,8 @@ use crate::harness_plan::identity::{ObligationId, PlanProvenance, TheoremIdentit
 use crate::harness_plan::invocation_error::ArgumentPath;
 use crate::harness_plan::kernel::{ScopeViolation, ScopeViolationKind, first_scope_violation};
 use crate::harness_plan::names::BindingId;
-use crate::harness_plan::operation::{Operation, OperationScan};
+use crate::harness_plan::operation::Operation;
+use crate::harness_plan::operation_scan::OperationScan;
 
 /// A validated, immutable harness plan.
 ///

@@ -5,7 +5,7 @@ use rstest::rstest;
 use super::plan_test_support::{
     action_with, binding_map, call_action, plan_with, strict, without_witness,
 };
-use super::test_fixtures::infallible as test_fixtures;
+use super::test_fixtures_infallible as test_fixtures;
 use super::{
     ArgumentValue, BindingId, FieldName, Operation, PlanError, PlanLiteral, PlanProvenance,
     PlanValue, PlanValueError, Predicate, Rationale, RecordField, RustExpression, RustType,

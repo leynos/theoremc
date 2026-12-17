@@ -3,7 +3,7 @@
 use indexmap::IndexMap;
 use rstest::rstest;
 
-use super::test_fixtures::infallible as test_fixtures;
+use super::test_fixtures_infallible as test_fixtures;
 use super::{
     ActionParameter, ArgumentPath, ArgumentSegment, ArgumentValue, BindingId, FieldName,
     InvocationErrorKind, InvocationMode, InvocationSite, ParameterName, PlanLiteral, PlanValue,
