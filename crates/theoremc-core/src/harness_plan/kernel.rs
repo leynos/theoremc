@@ -283,10 +283,7 @@ fn violation_kind(
 /// Reports whether `event` defines a binding the prefix already defines.
 fn definition_repeats(event: &ScopeEvent, prior_bindings: &[u32]) -> bool {
     // MIRROR-BEGIN scope_definition_repeats
-    match event.defined {
-        Some(key) => contains_ordinal(prior_bindings, key),
-        None => false,
-    }
+    matches!(event.defined, Some(key) if contains_ordinal(prior_bindings, key))
     // MIRROR-END scope_definition_repeats
 }
 
