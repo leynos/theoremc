@@ -5,9 +5,10 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IMPLEMENTED, milestone gates green (branch rebased onto `main` at
-`2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`; the 4.4.1 provider landing is
-`ac1b305dca698380842a1699092ba66008bfe6f7`)
+Status: IMPLEMENTED, all local gates green. PR #259 targets `main` at
+`3f93598e`; implementation delivery is with `pr-babysitting`. (Branch rebased
+onto `main` at `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`; the 4.4.1 provider
+landing is `ac1b305dca698380842a1699092ba66008bfe6f7`.)
 
 Branch: `5-1-1-internal-backend-neutral-harness-plan`
 
