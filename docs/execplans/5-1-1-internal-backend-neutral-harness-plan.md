@@ -5,10 +5,9 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: IMPLEMENTED, all local gates green. PR #259 targets `main` at
-`3f93598e`; implementation delivery is with `pr-babysitting`. (Branch rebased
-onto `main` at `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`; the 4.4.1 provider
-landing is `ac1b305dca698380842a1699092ba66008bfe6f7`.)
+Status: COMPLETE. All local gates green; PR #259 targets `main`. (Branch
+rebased onto `main` at `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`; the 4.4.1
+provider landing is `ac1b305dca698380842a1699092ba66008bfe6f7`.)
 
 Branch: `5-1-1-internal-backend-neutral-harness-plan`
 
@@ -299,7 +298,7 @@ The measured comparisons and estimates appear under Plan of work.
   reached; the precedence tests pin action-before-scope across operations,
   scope-before-action at one operation, and structural-before-witness.
   Diagnostics confirmed the adapter reports nested record and list paths.
-- [ ] (2026-12-17) Full workspace `make test`, attempt 1: 1765 of 1873 nextest
+- [x] (2026-12-17) Full workspace `make test`, attempt 1: 1765 of 1873 nextest
   tests passed, 1 failed, 1 skipped. The single failure is
   `theoremc::build_discovery_bdd::existing_theorem_files_are_discovered_recursively`,
   which exceeded the fixture harness's own 540 s command deadline while a
@@ -342,14 +341,21 @@ The measured comparisons and estimates appear under Plan of work.
   `crates/theoremc-build-support/` (`git diff 7d15532b..HEAD` is empty for
   both). The suite is being completed under the raised deadline to obtain a
   terminal result for every test.
-- [ ] EP-M3 remaining: nothing beyond the full workspace gates. The
-  driver is prepared outside the tree (`/tmp/mutants/apply.py`): each control
-  applies one textual mutation, runs the targeted test, requires a failure, and
-  reverts. M1-M5 mutate `harness_plan/kernel.rs` bodies that are mirrored in
-  `verus/scope_kernel.rs`, so each also breaks the mirror check; that is
-  expected and is recorded as the control's secondary detection.
-- [ ] Full workspace `make test` on this candidate (running).
-- [ ] EP-M4 verify the architecture and document the completed contract.
+- [x] (2026-12-17) EP-M3 complete. Every control was applied as one textual
+  mutation, run against its designated test, and reverted; all seven failed
+  their tests and the suite returned to 534 passed. M1-M5 also change a body
+  mirrored in `verus/scope_kernel.rs`, so each additionally breaks the mirror
+  check, which is the expected secondary detection.
+- [x] (2026-12-17) Full workspace `make test` passes: 1868 nextest tests
+  passed, 1 skipped, 0 failed, and every doctest suite ok.
+- [x] (2026-12-17) EP-M4 complete. The boundary tests read all fifteen module
+  sources and reject a structural schema type, a forbidden rendering or parser
+  crate, and a fully-qualified schema path, each with a seeded positive control;
+  `Send + Sync` assertions are recorded as supplementary evidence only, and
+  the authored-text case shows the model makes no claim about author source.
+  The design document gained §8.6, the developers' guide gained the
+  module-boundary section, and the repository layout names the module.
+  Documentation gates (`markdownlint`, `nixie`, `spelling`) pass.
 
 ## Surprises & discoveries
 
