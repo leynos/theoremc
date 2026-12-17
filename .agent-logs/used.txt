@@ -1,0 +1,15 @@
+assume_small_domain
+combine_action
+evidence
+let_once_from_x
+let_twice_from_once
+let_with_result
+longhand_operations
+longhand_plan
+normalize_action
+prove_idempotence
+provenance
+symbolic_x
+theorem_identity
+vacuous_evidence
+witness_changes_input
