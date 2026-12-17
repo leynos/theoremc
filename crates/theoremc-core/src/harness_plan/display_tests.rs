@@ -1,7 +1,7 @@
 //! Tests for every display form the plan exposes to diagnostics.
 //!
 //! Each rendered form is a contract: an error message quotes it, a snapshot
-//! records it, or a renderer recognises it. These cases pin the exact spelling
+//! records it, or a renderer recognizes it. These cases pin the exact spelling
 //! so a later change to a `Display` impl fails here rather than silently
 //! altering every diagnostic that embeds it.
 
