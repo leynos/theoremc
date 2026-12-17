@@ -332,6 +332,15 @@ The measured comparisons and estimates appear under Plan of work.
   M1 to M5 also change a body mirrored in `verus/scope_kernel.rs`, so each
   would additionally break the mirror check; that secondary detection is
   expected.
+- [x] (2026-12-17) The one `make test` failure was contention, not a defect.
+  `existing_theorem_files_are_discovered_recursively` passed in 200 s when the
+  fixture harness's command deadline was raised through its documented seam,
+  `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS`; the earlier two failures both hit
+  the 540 s default while a nested `cargo build` waited behind ~244 queued
+  compiler requests. This task's own commits change neither `build.rs` nor
+  `crates/theoremc-build-support/` (`git diff 7d15532b..HEAD` is empty for
+  both). The suite is being completed under the raised deadline to obtain a
+  terminal result for every test.
 - [ ] EP-M3 remaining: nothing beyond the full workspace gates. The
   driver is prepared outside the tree (`/tmp/mutants/apply.py`): each control
   applies one textual mutation, runs the targeted test, requires a failure, and
