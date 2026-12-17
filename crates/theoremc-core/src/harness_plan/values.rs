@@ -5,7 +5,7 @@
 //! [`RecordField`] list (decision D15):
 //!
 //! - [`PlanValue`] is a literal, a binding reference, or a list of values;
-//! - a record may appear only at the root of an argument, because synthesising
+//! - a record may appear only at the root of an argument, because synthesizing
 //!   `T { .. }` needs a type path that a nested map cannot supply;
 //! - a list contains values only, so records cannot nest.
 //!
