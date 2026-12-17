@@ -357,6 +357,17 @@ The measured comparisons and estimates appear under Plan of work.
   module-boundary section, and the repository layout names the module.
   Documentation gates (`markdownlint`, `nixie`, `spelling`) pass.
 
+- [ ] (2026-12-17) Hosted coverage gate. `build-test`, `Verus`, `Kani`, the
+  CodeScene review and Gecko all pass on the milestone candidate; the
+  `coverage` job fails with `Coverage decreased — Current coverage: 91.18%`
+  against the 91.55% baseline. The drop is real: the task adds roughly 1,000
+  production lines to `theoremc-core`, and `syntax.rs` (51%), `evidence.rs`
+  (69%) and `action.rs` (74%) were its least covered files, because their
+  `Display` impls and accessors were reached only through doctests, which the
+  coverage lane does not measure. The response is to raise coverage, not lower
+  the ratchet: a new `display_tests` module pins every rendered form and the
+  error conversions.
+
 ## Surprises & discoveries
 
 The observations below informed the November draft. The reconciled module paths

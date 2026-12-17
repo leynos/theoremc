@@ -115,6 +115,10 @@ mod plan_precedence_tests;
 #[path = "boundary_tests.rs"]
 mod boundary_tests;
 
+#[cfg(test)]
+#[path = "display_tests.rs"]
+mod display_tests;
+
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_fixtures;
