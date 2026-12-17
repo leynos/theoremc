@@ -21,3 +21,4 @@ rustc-ice-*.txt
 # metadata.
 .typos-oxendict-base.json
 .typos-oxendict-base.toml
+.agent-logs/
