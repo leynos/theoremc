@@ -298,7 +298,12 @@ The measured comparisons and estimates appear under Plan of work.
   reached; the precedence tests pin action-before-scope across operations,
   scope-before-action at one operation, and structural-before-witness.
   Diagnostics confirmed the adapter reports nested record and list paths.
-- [ ] EP-M3 remaining: the seven seeded negative controls (M1 to M7).
+- [ ] EP-M3 remaining: the seven seeded negative controls (M1 to M7). The
+  driver is prepared outside the tree (`/tmp/mutants/apply.py`): each control
+  applies one textual mutation, runs the targeted test, requires a failure, and
+  reverts. M1-M5 mutate `harness_plan/kernel.rs` bodies that are mirrored in
+  `verus/scope_kernel.rs`, so each also breaks the mirror check; that is
+  expected and is recorded as the control's secondary detection.
 - [ ] Full workspace `make test` on this candidate (running).
 - [ ] EP-M4 verify the architecture and document the completed contract.
 
