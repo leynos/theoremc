@@ -54,88 +54,72 @@ fn a_use_of_an_earlier_definition_is_accepted() {
     );
 }
 
-#[test]
-fn a_self_reference_is_an_undefined_use() {
-    let events = [event(Some(0), &[0], 0)];
+/// One table row: why it is a violation, the sequence, and the expected result.
+type ViolationCase = (&'static str, Vec<ScopeEvent>, Option<ScopeViolation>);
 
-    assert_eq!(
-        first_scope_violation(&events),
-        Some(ScopeViolation::new(
-            0,
-            ScopeViolationKind::UndefinedUse { position: 0 },
-        )),
-        "an event never sees its own definition",
-    );
+/// The single-violation cases, each stating the rule it exercises.
+fn violation_cases() -> Vec<ViolationCase> {
+    vec![
+        (
+            "an event never sees its own definition",
+            vec![event(Some(0), &[0], 0)],
+            Some(ScopeViolation::new(
+                0,
+                ScopeViolationKind::UndefinedUse { position: 0 },
+            )),
+        ),
+        (
+            "a later definition does not satisfy an earlier use",
+            vec![event(None, &[0], 0), event(Some(0), &[], 1)],
+            Some(ScopeViolation::new(
+                0,
+                ScopeViolationKind::UndefinedUse { position: 0 },
+            )),
+        ),
+        (
+            "the second definition of one binding is reported",
+            vec![event(Some(0), &[], 0), event(Some(0), &[], 1)],
+            Some(ScopeViolation::new(
+                1,
+                ScopeViolationKind::DuplicateDefinition,
+            )),
+        ),
+        (
+            "identities are checked even when an event defines nothing",
+            vec![event(None, &[], 0), event(None, &[], 0)],
+            Some(ScopeViolation::new(
+                1,
+                ScopeViolationKind::DuplicateIdentity,
+            )),
+        ),
+        (
+            "the first undefined use is reported, not a later one",
+            vec![event(None, &[7, 8, 9], 0)],
+            Some(ScopeViolation::new(
+                0,
+                ScopeViolationKind::UndefinedUse { position: 0 },
+            )),
+        ),
+        (
+            "a defined first use shifts the reported position",
+            vec![event(Some(7), &[], 0), event(None, &[7, 8, 9], 1)],
+            Some(ScopeViolation::new(
+                1,
+                ScopeViolationKind::UndefinedUse { position: 1 },
+            )),
+        ),
+    ]
 }
 
 #[test]
-fn a_forward_reference_is_an_undefined_use() {
-    let events = [event(None, &[0], 0), event(Some(0), &[], 1)];
-
-    assert_eq!(
-        first_scope_violation(&events),
-        Some(ScopeViolation::new(
-            0,
-            ScopeViolationKind::UndefinedUse { position: 0 },
-        )),
-        "a later definition does not satisfy an earlier use",
-    );
-}
-
-#[test]
-fn a_duplicate_definition_is_reported_at_its_use_free_event() {
-    let events = [event(Some(0), &[], 0), event(Some(0), &[], 1)];
-
-    assert_eq!(
-        first_scope_violation(&events),
-        Some(ScopeViolation::new(
-            1,
-            ScopeViolationKind::DuplicateDefinition
-        )),
-        "the second definition of one binding is reported",
-    );
-}
-
-#[test]
-fn a_duplicate_identity_is_reported_without_a_definition() {
-    let events = [event(None, &[], 0), event(None, &[], 0)];
-
-    assert_eq!(
-        first_scope_violation(&events),
-        Some(ScopeViolation::new(
-            1,
-            ScopeViolationKind::DuplicateIdentity
-        )),
-        "identities are checked even when an event defines nothing",
-    );
-}
-
-#[test]
-fn the_earliest_undefined_use_position_is_reported() {
-    let events = [event(None, &[7, 8, 9], 0)];
-
-    assert_eq!(
-        first_scope_violation(&events),
-        Some(ScopeViolation::new(
-            0,
-            ScopeViolationKind::UndefinedUse { position: 0 },
-        )),
-        "the first undefined use is reported, not a later one",
-    );
-}
-
-#[test]
-fn the_earliest_defined_use_advances_the_reported_position() {
-    let events = [event(Some(7), &[], 0), event(None, &[7, 8, 9], 1)];
-
-    assert_eq!(
-        first_scope_violation(&events),
-        Some(ScopeViolation::new(
-            1,
-            ScopeViolationKind::UndefinedUse { position: 1 },
-        )),
-        "a defined first use shifts the reported position",
-    );
+fn each_single_violation_case_reports_its_violation() {
+    for (reason, events, expected) in violation_cases() {
+        assert_eq!(
+            first_scope_violation(&events),
+            expected,
+            "{reason}: the sequence {events:?} must report {expected:?}",
+        );
+    }
 }
 
 #[rstest]
