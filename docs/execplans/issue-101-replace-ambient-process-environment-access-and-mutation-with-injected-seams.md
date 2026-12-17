@@ -23,7 +23,7 @@ is the governing request; related work landed under #98 (lint baseline) and #99
 
 ## Purpose / big picture
 
-TheoremC currently lets a handful of places read the process environment
+theoremc currently lets a handful of places read the process environment
 directly: the Cargo build script, the `theorem_file!` proc macro, and three
 test harnesses. Some of those reads are unavoidable — a build script can only
 learn the crate root from Cargo's environment — but the surrounding logic
@@ -297,7 +297,7 @@ rebase, because upstream can rename or add roots.
 
 ## Context and orientation
 
-TheoremC is a Cargo workspace with a hybrid root manifest: `Cargo.toml`
+theoremc is a Cargo workspace with a hybrid root manifest: `Cargo.toml`
 declares both `[workspace]` and `[package]`. The affected components are:
 
 - The root `build.rs`, which calls
