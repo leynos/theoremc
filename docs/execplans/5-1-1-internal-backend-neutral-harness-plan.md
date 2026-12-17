@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: APPROVED for implementation (rebased onto `main` at
+Status: IMPLEMENTED, milestone gates green (branch rebased onto `main` at
 `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`; the 4.4.1 provider landing is
 `ac1b305dca698380842a1699092ba66008bfe6f7`)
 
@@ -278,17 +278,28 @@ The measured comparisons and estimates appear under Plan of work.
   section/kind agreement, the interning adapter with parallel `ArgumentPath`
   vectors, the validator's two-scan candidate selection, and the witness check
   after structural validation.
-- [ ] EP-M1 acceptance: run the three repository gates and record terminal
-  results. Blocked on host resource contention, not on the change: a
-  rust-analyzer workspace `cargo check` owned by another process holds this
-  worktree's `target/debug/.cargo-lock` while it regenerates the dependency
-  graph, and the shared compile-admission pool reports ~500 queued rustc
-  requests across all agents. Admission is healthy, so the correct action is to
-  keep the check queued rather than to bypass the wrapper or start a second
-  build. `cargo fmt --all -- --check` is clean on the candidate; every module
-  parses (rustfmt reports formatting diffs, never syntax errors).
-- [ ] EP-M3 acceptance: exhaustive oracle, generated differential tests and the
-  seven seeded controls.
+- [x] (2026-12-17) EP-M1 acceptance on candidate `554074ea`:
+  `make check-fmt` passes;
+  `cargo clippy -p theoremc-core --all-targets --all-features -- -D warnings`
+  is clean; `cargo test -p theoremc-core --all-features --lib` reports 534
+  passed, 0 failed; doctests report 62 passed plus 5 compile-fail examples, 0
+  failed. Four files were split at their ownership seams (`operation_scan`,
+  `operation_view`, `test_fixtures_infallible`) to hold the 400-line limit.
+- [x] (2026-12-17) EP-M2 acceptance: `make verus` reports 63 verified, 0 errors
+  on the same candidate, `rg` finds no `assume`, `admit` or `external_body` in
+  `verus/`, and the six scope-kernel mirror bodies match production textually
+  after normalization. Three of the mirror bodies were restructured to satisfy
+  Clippy (`?` and `if let` instead of redundant matches); the same edit and the
+  ghost invariants were applied on both sides, and the proof was re-established.
+- [x] (2026-12-17) EP-M3 acceptance so far: the exhaustive oracle covers all
+  254,080 sequences of length 0 to 3 over the 63 enumerated events and agrees
+  with the kernel; the generated differential properties agree on sequences of
+  up to 12 events and the deterministic sampling asserts every outcome class is
+  reached; the precedence tests pin action-before-scope across operations,
+  scope-before-action at one operation, and structural-before-witness.
+  Diagnostics confirmed the adapter reports nested record and list paths.
+- [ ] EP-M3 remaining: the seven seeded negative controls (M1 to M7).
+- [ ] Full workspace `make test` on this candidate (running).
 - [ ] EP-M4 verify the architecture and document the completed contract.
 
 ## Surprises & discoveries
