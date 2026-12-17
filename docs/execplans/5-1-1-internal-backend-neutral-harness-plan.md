@@ -298,7 +298,41 @@ The measured comparisons and estimates appear under Plan of work.
   reached; the precedence tests pin action-before-scope across operations,
   scope-before-action at one operation, and structural-before-witness.
   Diagnostics confirmed the adapter reports nested record and list paths.
-- [ ] EP-M3 remaining: the seven seeded negative controls (M1 to M7). The
+- [ ] (2026-12-17) Full workspace `make test`, attempt 1: 1765 of 1873 nextest
+  tests passed, 1 failed, 1 skipped. The single failure is
+  `theoremc::build_discovery_bdd::existing_theorem_files_are_discovered_recursively`,
+  which exceeded the fixture harness's own 540 s command deadline while a
+  nested `cargo build` reported
+  `build_script_build: waiting for a compile slot (244 ahead, 45s)` in the
+  shared compile-admission queue. That is the contention failure mode
+  `.config/nextest.toml` documents for the serial `nested-cargo-builds` group,
+  not an assertion failure. `git diff` of this task's own commits
+  (`7d15532b..HEAD`) against `build.rs` and `crates/theoremc-build-support/` is
+  empty, so the task's changes do not touch build-script discovery; the test is
+  being re-run alone to confirm. Also of note: the trybuild `compile_errors`
+  case passed after 3488 s, inside its 7200 s allowance.
+- [x] (2026-12-17) EP-M3 negative controls M1 to M7, each applied as a single
+  textual mutation to the working tree, run against the designated test, and
+  reverted. Every control failed its test, and the suite returned to 534 passed
+  once reverted:
+  - `M1` (define before checking uses): `a_self_reference_is_an_undefined_use`
+    and the exhaustive oracle fail.
+  - `M2` (check uses against all definitions):
+    `a_forward_reference_is_an_undefined_use`,
+    the oracle and the generated property fail.
+  - `M3` (skip the identity check without a definition):
+    `a_duplicate_identity_is_reported_without_a_definition` and the oracle fail.
+  - `M4` (duplicate definition before undefined use):
+    `one_event_reports_scope_before_definition_before_identity` fails.
+  - `M5` (report index + 1): the earliest-index assertions and the oracle fail.
+  - `M6` (collect only top-level bindings):
+    `nested_uses_are_reported_with_their_argument_paths` fails.
+  - `M7` (preserve caller order): `arguments_follow_declared_order`, the
+    ordering property and the missing-argument case fail.
+  M1 to M5 also change a body mirrored in `verus/scope_kernel.rs`, so each
+  would additionally break the mirror check; that secondary detection is
+  expected.
+- [ ] EP-M3 remaining: nothing beyond the full workspace gates. The
   driver is prepared outside the tree (`/tmp/mutants/apply.py`): each control
   applies one textual mutation, runs the targeted test, requires a failure, and
   reverts. M1-M5 mutate `harness_plan/kernel.rs` bodies that are mirrored in
