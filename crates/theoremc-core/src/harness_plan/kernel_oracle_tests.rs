@@ -189,57 +189,63 @@ fn the_enumeration_has_the_expected_size() {
     );
 }
 
+/// Asserts one sequence agrees with the oracle, returning the count added.
+fn check_one(events: &[Event]) -> usize {
+    assert_eq!(
+        observed(&scope(events)),
+        expected(events),
+        "sequence {events:?} disagrees with the oracle",
+    );
+    1
+}
+
+/// Asserts every sequence of exactly `prefix` plus one further event agrees.
+fn check_with_one_more(prefix: &[Event], events: &[Event]) -> usize {
+    events
+        .iter()
+        .map(|next| {
+            let mut sequence = prefix.to_vec();
+            sequence.push(*next);
+            check_one(&sequence)
+        })
+        .sum()
+}
+
+/// Asserts every sequence of length 0 to 3 over `events` agrees with the oracle.
+///
+/// The enumeration is exact and small, so the whole space is checked rather
+/// than sampled: 1 + 63 + 63^2 + 63^3 sequences.
+fn check_every_sequence(events: &[Event]) -> usize {
+    let empty: Vec<Event> = Vec::new();
+    let mut checked = check_one(&empty);
+
+    let mut length_one: Vec<Vec<Event>> = Vec::new();
+    for first in events {
+        let sequence = vec![*first];
+        checked += check_one(&sequence);
+        length_one.push(sequence);
+    }
+
+    let mut length_two: Vec<Vec<Event>> = Vec::new();
+    for prefix in &length_one {
+        checked += check_with_one_more(prefix, events);
+        for next in events {
+            let mut sequence = prefix.clone();
+            sequence.push(*next);
+            length_two.push(sequence);
+        }
+    }
+
+    for prefix in &length_two {
+        checked += check_with_one_more(prefix, events);
+    }
+
+    checked
+}
+
 #[test]
 fn every_sequence_of_length_zero_to_three_agrees_with_the_oracle() {
-    let events = all_events();
-    let mut checked = 0_usize;
-
-    // Length 0.
-    assert_eq!(
-        observed(&[]),
-        Expected::Clean,
-        "the empty sequence is well formed",
-    );
-    checked += 1;
-
-    // Length 1.
-    for first in &events {
-        let sequence = [*first];
-        assert_eq!(
-            observed(&scope(&sequence)),
-            expected(&sequence),
-            "one-event sequence {first:?} disagrees with the oracle",
-        );
-        checked += 1;
-    }
-
-    // Length 2.
-    for first in &events {
-        for second in &events {
-            let sequence = [*first, *second];
-            assert_eq!(
-                observed(&scope(&sequence)),
-                expected(&sequence),
-                "two-event sequence {sequence:?} disagrees with the oracle",
-            );
-            checked += 1;
-        }
-    }
-
-    // Length 3.
-    for first in &events {
-        for second in &events {
-            for third in &events {
-                let sequence = [*first, *second, *third];
-                assert_eq!(
-                    observed(&scope(&sequence)),
-                    expected(&sequence),
-                    "three-event sequence {sequence:?} disagrees with the oracle",
-                );
-                checked += 1;
-            }
-        }
-    }
+    let checked = check_every_sequence(&all_events());
 
     assert_eq!(
         checked, 254_080,

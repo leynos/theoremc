@@ -255,6 +255,41 @@ fn first_undefined_use(event: &ScopeEvent, prior: &[u32]) -> Option<usize> {
 /// assert_eq!(violation.index(), 0);
 /// assert_eq!(violation.kind(), ScopeViolationKind::UndefinedUse { position: 0 });
 /// ```
+/// Returns which scope rule `event` breaks against the prefix before it.
+///
+/// Splitting the checks out of the scan keeps each function's nesting shallow:
+/// the scan contributes the loop, and this helper contributes the rules. The
+/// order of the checks *is* the contract (uses, then definitions, then
+/// identities), so it stays visible in one place.
+fn violation_kind(
+    event: &ScopeEvent,
+    prior_bindings: &[u32],
+    prior_identities: &[u32],
+) -> Option<ScopeViolationKind> {
+    // MIRROR-BEGIN scope_violation_kind
+    if let Some(position) = first_undefined_use(event, prior_bindings) {
+        return Some(ScopeViolationKind::UndefinedUse { position });
+    }
+    if definition_repeats(event, prior_bindings) {
+        return Some(ScopeViolationKind::DuplicateDefinition);
+    }
+    if contains_ordinal(prior_identities, event.identity) {
+        return Some(ScopeViolationKind::DuplicateIdentity);
+    }
+    None
+    // MIRROR-END scope_violation_kind
+}
+
+/// Reports whether `event` defines a binding the prefix already defines.
+fn definition_repeats(event: &ScopeEvent, prior_bindings: &[u32]) -> bool {
+    // MIRROR-BEGIN scope_definition_repeats
+    match event.defined {
+        Some(key) => contains_ordinal(prior_bindings, key),
+        None => false,
+    }
+    // MIRROR-END scope_definition_repeats
+}
+
 #[must_use]
 pub fn first_scope_violation(events: &[ScopeEvent]) -> Option<ScopeViolation> {
     // MIRROR-BEGIN scope_first_violation
@@ -263,26 +298,11 @@ pub fn first_scope_violation(events: &[ScopeEvent]) -> Option<ScopeViolation> {
     let mut index = 0;
     while index < events.len() {
         let event = event_at(events, index)?;
-        if let Some(position) = first_undefined_use(event, &prior_bindings) {
-            return Some(ScopeViolation {
-                index,
-                kind: ScopeViolationKind::UndefinedUse { position },
-            });
+        if let Some(kind) = violation_kind(event, &prior_bindings, &prior_identities) {
+            return Some(ScopeViolation { index, kind });
         }
         if let Some(key) = event.defined {
-            if contains_ordinal(&prior_bindings, key) {
-                return Some(ScopeViolation {
-                    index,
-                    kind: ScopeViolationKind::DuplicateDefinition,
-                });
-            }
             prior_bindings.push(key);
-        }
-        if contains_ordinal(&prior_identities, event.identity) {
-            return Some(ScopeViolation {
-                index,
-                kind: ScopeViolationKind::DuplicateIdentity,
-            });
         }
         prior_identities.push(event.identity);
         index += 1;

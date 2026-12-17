@@ -87,7 +87,7 @@ const MIRROR_SCOPE: Source = Source {
     )),
 };
 
-const KERNELS: [Kernel; 19] = [
+const KERNELS: [Kernel; 21] = [
     Kernel {
         name: "capture_push",
         production: PRODUCTION_CAPTURE,
@@ -175,6 +175,16 @@ const KERNELS: [Kernel; 19] = [
     },
     Kernel {
         name: "scope_first_undefined_use",
+        production: PRODUCTION_SCOPE,
+        mirror: MIRROR_SCOPE,
+    },
+    Kernel {
+        name: "scope_violation_kind",
+        production: PRODUCTION_SCOPE,
+        mirror: MIRROR_SCOPE,
+    },
+    Kernel {
+        name: "scope_definition_repeats",
         production: PRODUCTION_SCOPE,
         mirror: MIRROR_SCOPE,
     },
