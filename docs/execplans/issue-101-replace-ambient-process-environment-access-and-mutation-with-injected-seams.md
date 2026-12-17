@@ -552,12 +552,13 @@ fixture name into `stage_fixture`. Stage the eleven `.theorem` fixtures under
 registering the trybuild cases. Add unit tests for the JSON parser: valid,
 missing key, and malformed.
 
-In `tests/common/fixture_isolation.rs`, split `shared_target_dir` into a pure
-`fixture_target_dir(base: Option<Utf8PathBuf>)` selector that appends
-`theoremc-fixture-builds`, creates it, and canonicalizes it, plus one annotated
-`ambient_target_base()` that reads `CARGO_TARGET_DIR`. `shared_target_dir`
-becomes the composition of the two. Add unit tests for absolute, relative, and
-absent bases.
+In `tests/common/fixture_target.rs` (then part of `fixture_isolation.rs`),
+provide a pure `fixture_target_path` query that appends
+`theoremc-fixture-builds`, and an `ensure_fixture_target_dir` command that
+creates and canonicalizes the directory; both take an optional base. Add one
+annotated `ambient_target_base()` that reads `CARGO_TARGET_DIR`, and compose
+the three in `ensure_shared_target_dir`. Add unit tests for absolute, relative,
+and absent bases.
 
 In `crates/cargo-theorem/tests/entry_points/process.rs`, add
 `HostEnv::capture()` reading `PATH`, `RUSTUP_HOME`, `HOME`, and `USERPROFILE`

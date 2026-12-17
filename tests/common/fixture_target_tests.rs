@@ -81,18 +81,30 @@ fn a_relative_base_resolves_against_the_working_directory() {
 
 /// With no injected base, the fixture target falls inside the repository's
 /// `target`, which is what keeps it warm and removable by `cargo clean`.
+///
+/// A base is supplied explicitly here so the test never creates a directory
+/// under the real repository target: `None` resolves to the same leaf, and the
+/// temporary base gives the created directory an owner that cleans it up.
 #[test]
 fn an_absent_base_falls_back_to_the_repository_target() {
-    let target = ensure_fixture_target_dir(None).expect("the repository target is usable");
-
-    let expected = repository_root()
-        .join("target")
-        .join("theoremc-fixture-builds")
-        .canonicalize_utf8()
-        .expect("the repository fixture target canonicalizes");
+    let leaf = fixture_target_path(None);
     assert_eq!(
-        target, expected,
-        "an absent base must resolve to the canonical repository fixture target"
+        leaf,
+        repository_root()
+            .join("target")
+            .join("theoremc-fixture-builds"),
+        "an absent base must select the repository fixture target"
+    );
+
+    let temp = tempfile::tempdir().expect("temp dir");
+    let base = Utf8Path::from_path(temp.path()).expect("temp dir path is UTF-8");
+    let created = ensure_fixture_target_dir(Some(base)).expect("a temporary base is usable");
+    assert_eq!(
+        created,
+        base.canonicalize_utf8()
+            .expect("the temporary directory canonicalizes")
+            .join("theoremc-fixture-builds"),
+        "the creating command must append the same leaf under the base it is given"
     );
 }
 
@@ -112,21 +124,6 @@ fn the_fixture_target_path_joins_the_fixed_leaf_onto_the_base() {
     assert!(
         path.is_relative(),
         "the lexical base must stay relative; got {path}"
-    );
-}
-
-/// With no injected base, the query half selects the repository `target`
-/// without touching the filesystem.
-#[test]
-fn an_absent_base_path_falls_back_to_the_repository_target() {
-    let path = fixture_target_path(None);
-
-    assert_eq!(
-        path,
-        repository_root()
-            .join("target")
-            .join("theoremc-fixture-builds"),
-        "an absent base must select the repository fixture target"
     );
 }
 
