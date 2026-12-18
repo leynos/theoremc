@@ -496,6 +496,9 @@ The measured comparisons and estimates appear under Plan of work.
       ignored), `make verus` (106 verified, 0 errors), `make typecheck`,
       `make markdownlint`, `make nixie`, `make spelling`, no proof escape
       hatches, all code files <=400 lines, and `git diff --check`.
+    - The developers' guide §3.9 now lists all three Verus kernels, including
+      `verus/scope_kernel.rs` and its flat-scan claims, resolving the live
+      Developer Documentation pre-merge warning.
 
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
@@ -792,7 +795,7 @@ and current verification dependencies appear in Context and orientation.
   dedicated files or net lines (they are disposable one-line source mutations
   over existing tests recorded in Progress) against 650; configuration 24 lines
   (the two workflows, `.gitignore`, and the `insta` manifest line) against 200;
-  and documentation 128 lines (`docs/theoremc-design.md`,
+  and documentation 133 lines (`docs/theoremc-design.md`,
   `docs/developers-guide.md`, `docs/roadmap.md`, `docs/contents.md`, and
   `tools/verus/README.md`) against 700. Every code file remains within the
   400-line limit; the largest are `invocation_tests.rs` (395 lines),

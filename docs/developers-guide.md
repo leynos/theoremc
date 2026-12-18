@@ -1558,8 +1558,7 @@ lists the full steps.
 
 ### 3.9 Formal verification with Verus
 
-The command runner's two security- and accounting-critical kernels are proved
-with Verus:
+Three kernels are proved with Verus:
 
 - `verus/capture_accounting.rs` proves the bookend capture accounting that
   design §8.6 describes. Every overflow policy (`Fail`, `Truncate`, and
@@ -1569,6 +1568,12 @@ with Verus:
   design §§11.3 and 16 require: every declaration binds exactly once, every
   supplied key is covered on success, and a missing, extra, or duplicate
   reference is rejected before any process starts.
+- `verus/scope_kernel.rs` and its submodules prove the harness plan's flat
+  binding-scope kernel described in design §8.6: the scan over arbitrary finite
+  sequences accepts exactly the well-formed sequences and reports the exact
+  first violation, including its local kind and first undefined-use position.
+  The proof also preserves the scan result under independent injective binding
+  and identity renamings.
 
 Run `make verus` to verify the proof root `verus/runner_contract.rs`. It is
 deliberately outside `make all`, `make test`, and `make lint`, because it needs
