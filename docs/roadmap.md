@@ -618,7 +618,7 @@ discovery, and suite writing; `HarnessPlan` belongs in `theoremc-core` per
 ADR-0006. Schema version 2 laws, rich reports, and non-Kani backends are out of
 scope. See theoremc-design.md §§8.1-8.4, ADR-0006, and ADR-0011.
 
-- [ ] 5.1.1. Introduce the internal backend-neutral `HarnessPlan` and formally
+- [x] 5.1.1. Introduce the internal backend-neutral `HarnessPlan` and formally
   verify its flat binding-scope kernel in `theoremc-core`.
   - Requires 3.3.2, 4.4.1.
   - See ADR-0006, ADR-0007, ADR-0008, and ADR-0011.

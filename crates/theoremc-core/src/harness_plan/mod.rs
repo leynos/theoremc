@@ -108,8 +108,24 @@ mod plan_test_support;
 mod plan_tests;
 
 #[cfg(test)]
+#[path = "plan_oracle.rs"]
+mod plan_oracle;
+
+#[cfg(test)]
 #[path = "plan_precedence_tests.rs"]
 mod plan_precedence_tests;
+
+#[cfg(test)]
+#[path = "boundary_rules.rs"]
+mod boundary_rules;
+
+#[cfg(test)]
+#[path = "boundary_imports.rs"]
+mod boundary_imports;
+
+#[cfg(test)]
+#[path = "boundary_parser.rs"]
+mod boundary_parser;
 
 #[cfg(test)]
 #[path = "boundary_tests.rs"]
@@ -118,6 +134,10 @@ mod boundary_tests;
 #[cfg(test)]
 #[path = "display_tests.rs"]
 mod display_tests;
+
+#[cfg(test)]
+#[path = "accessor_tests.rs"]
+mod accessor_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]

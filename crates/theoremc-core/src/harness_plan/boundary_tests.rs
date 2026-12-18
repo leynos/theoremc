@@ -1,23 +1,31 @@
 //! Architectural boundary tests for the harness plan module.
 //!
 //! `REQ-location` and `REQ-backend-free` say the plan must not depend on the
-//! schema's structural model or on a rendering library. Those are properties of
-//! the module's *imports* and *field types*, so this file reads the module's own
-//! source at compile time and checks both.
+//! schema's structural model, on a rendering library, or on backend syntax.
+//! These are properties of module paths, imports, aliases, and field types, so
+//! this file parses every production module source with `syn` instead of
+//! matching individual text lines.
 //!
-//! What these tests can and cannot establish matters:
+//! What these tests establish, and what they do not:
 //!
-//! - they read production imports and field declarations, so a forbidden
-//!   dependency fails the ordinary test gate;
-//! - author-written Rust text inside a predicate is *not* projected, because the
-//!   model makes no claim that authored text avoids backend-looking strings;
-//! - the positive controls below prove the checker reacts to real contamination,
-//!   so a green run is not merely a checker that matches nothing.
+//! - the parser checks every `use` tree, including groups, renames, globs, and
+//!   qualified paths, and every path reference in types and expressions;
+//! - field types are checked through aliases and local type definitions, and the
+//!   local type graph is followed transitively;
+//! - seeded contamination controls run the same checker as production, so a
+//!   green run is not a checker that matches nothing;
+//! - author-written Rust text inside a predicate is not in the identity
+//!   projection, because no claim excludes backend-looking authored strings.
 
+use std::collections::BTreeSet;
+
+use super::boundary_parser::{ALLOWED_SCHEMA_ITEMS, BoundaryReport};
 use super::test_fixtures_infallible as test_fixtures;
 use super::{
-    HarnessPlan, Operation, OperationView, Predicate, Rationale, RustExpression, RustType,
+    ArgumentValueView, BindingId, HarnessPlan, Operation, OperationView, PlanValue, Predicate,
+    Rationale, RecordField, RustExpression, RustType, TheoremIdentity, TheoremPath,
 };
+use crate::schema::TheoremName;
 
 /// Every source file that makes up the harness plan module.
 const MODULE_SOURCES: [(&str, &str); 15] = [
@@ -38,147 +46,149 @@ const MODULE_SOURCES: [(&str, &str); 15] = [
     ("test_fixtures.rs", include_str!("test_fixtures.rs")),
 ];
 
-/// Structural schema types the plan must never name.
-const FORBIDDEN_SCHEMA_TYPES: [&str; 9] = [
-    "TheoremDoc",
-    "Step",
-    "LetBinding",
-    "ActionCall",
-    "Assertion",
-    "Assumption",
-    "WitnessCheck",
-    "ArgValue",
-    "LiteralValue",
+/// Backend markers forbidden in generated or structural identity fields.
+const BACKEND_MARKERS: [&str; 4] = ["__theoremc", "kani", "proc_macro2", "theoremc_macros"];
+
+/// Seeded boundary contaminants: label, source, and expected finding fragment.
+const SEEDED_CASES: [(&str, &str, &str); 9] = [
+    (
+        "quote import",
+        "use quote::quote;\nstruct S;\n",
+        "forbidden crate 'quote'",
+    ),
+    (
+        "qualified renderer path",
+        "fn emit() { let _ = quote::quote! { fn generated() {} }; }\n",
+        "forbidden crate 'quote'",
+    ),
+    (
+        "grouped quote import",
+        "use quote::{quote, format_ident};\nfn emit() { let _ = quote!(x); }\n",
+        "forbidden crate 'quote'",
+    ),
+    (
+        "renamed quote import",
+        "use quote::quote as emit_tokens;\nfn emit() { let _ = emit_tokens!(x); }\n",
+        "forbidden crate 'quote'",
+    ),
+    (
+        "glob parser import",
+        "use proc_macro2::*;\nfn scan() {}\n",
+        "forbidden glob import proc_macro2",
+    ),
+    (
+        "schema field",
+        "pub struct S { pub doc: crate::schema::TheoremDoc }\n",
+        "structural schema type 'TheoremDoc'",
+    ),
+    (
+        "aliased schema field",
+        "use crate::schema::TheoremDoc as Doc;\npub struct S { pub doc: Doc }\n",
+        "structural schema type 'TheoremDoc'",
+    ),
+    (
+        "module-aliased schema field",
+        "use crate::schema as schema_mod;\npub struct S { pub doc: schema_mod::TheoremDoc }\n",
+        "structural schema type 'TheoremDoc'",
+    ),
+    (
+        "transitive field type",
+        "pub struct Outer { pub inner: Inner }\npub struct Inner { pub doc: crate::schema::TheoremDoc }\n",
+        "structural schema type 'TheoremDoc'",
+    ),
 ];
 
-/// Rendering and parser crates the plan must never import.
-const FORBIDDEN_CRATES: [&str; 3] = ["quote", "proc_macro2", "theoremc_macros"];
-
-/// Returns the source's non-doc `use` lines, with comments stripped.
-fn imports(source: &str) -> Vec<String> {
-    source
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with("use ") || line.starts_with("pub use "))
-        .map(ToOwned::to_owned)
-        .collect()
-}
-
-/// Returns the identifiers named by `use crate::schema::{..}` imports.
-fn schema_imports(source: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    for line in imports(source) {
-        let Some(rest) = line.split("crate::schema::").nth(1) else {
-            continue;
-        };
-        let remainder = rest.trim_end_matches(';');
-        if let Some(group) = remainder.strip_prefix('{') {
-            names.extend(
-                group
-                    .trim_end_matches('}')
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .map(ToOwned::to_owned),
-            );
-        } else {
-            names.push(remainder.split("::").next().unwrap_or(remainder).to_owned());
-        }
-    }
-    names
-}
-
+/// The syntactic boundary checks fail on any forbidden crate or schema type.
 #[test]
-fn no_module_source_names_a_structural_schema_type() {
-    for (file, source) in MODULE_SOURCES {
-        let names = schema_imports(source);
-        for forbidden in FORBIDDEN_SCHEMA_TYPES {
-            assert!(
-                !names.iter().any(|name| name.contains(forbidden)),
-                "{file} imports the structural schema type '{forbidden}'; the plan may \
-                 only use the shared leaf items",
-            );
-            // A fully-qualified reference would bypass the import check.
-            let qualified = format!("schema::{forbidden}");
-            for line in source
-                .lines()
-                .filter(|line| !line.trim_start().starts_with("//"))
-            {
-                assert!(
-                    !line.contains(&qualified),
-                    "{file} names '{qualified}'; qualified schema paths are forbidden too",
-                );
-            }
-        }
-    }
+fn production_modules_stay_inside_the_shared_boundary() {
+    let report = BoundaryReport::from_sources(&MODULE_SOURCES);
+    let crate_violations: Vec<&String> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.contains("forbidden crate"))
+        .collect();
+    assert!(
+        crate_violations.is_empty(),
+        "production modules must not import or name a parser, renderer, or backend crate: {crate_violations:?}"
+    );
+    let schema_violations: Vec<&String> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.contains("structural schema type"))
+        .collect();
+    assert!(
+        schema_violations.is_empty(),
+        "production modules must not name a structural schema type, even through a qualified path or alias: {schema_violations:?}"
+    );
+    let outside: Vec<&String> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.contains("outside the shared leaf allow-list"))
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "every schema item must be on the shared leaf allow-list: {outside:?}"
+    );
 }
 
+/// The production module imports exactly the three allow-listed schema leaves.
 #[test]
 fn the_schema_allow_list_is_exactly_what_the_plan_uses() {
-    let mut seen: Vec<String> = Vec::new();
-    for (_, source) in MODULE_SOURCES {
-        seen.extend(schema_imports(source));
-    }
-    seen.sort();
-    seen.dedup();
+    let report = BoundaryReport::from_sources(&MODULE_SOURCES);
+    assert_eq!(
+        report.schema_leaves,
+        ALLOWED_SCHEMA_ITEMS
+            .iter()
+            .map(ToString::to_string)
+            .collect::<BTreeSet<_>>(),
+        "the production module must use exactly the three allowed schema leaves"
+    );
+}
 
-    for name in &seen {
+/// The real checker rejects seeded contaminants, including transitive fields.
+#[test]
+fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
+    for (label, source, expected) in SEEDED_CASES {
+        let report = BoundaryReport::from_sources(&[("seeded.rs", source)]);
         assert!(
-            ["TheoremName", "KaniExpectation", "validate_identifier"].contains(&name.as_str()),
-            "the plan imports 'schema::{name}', which is outside the shared leaf allow-list",
+            report
+                .findings
+                .iter()
+                .any(|finding| finding.contains(expected)),
+            "the checker must reject the seeded {label}; findings: {:?}",
+            report.findings
         );
     }
-}
-
-#[test]
-fn no_module_source_imports_a_rendering_or_parser_crate() {
-    for (file, source) in MODULE_SOURCES {
-        for line in imports(source) {
-            for forbidden in FORBIDDEN_CRATES {
-                let direct = format!("use {forbidden}");
-                let scoped = format!("use {forbidden}::");
-                assert!(
-                    !line.starts_with(&direct) && !line.starts_with(&scoped),
-                    "{file} imports '{forbidden}': '{line}'",
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn the_forbidden_identifier_check_reacts_to_contamination() {
-    let contaminated = r"
-        use crate::schema::TheoremDoc;
-        use crate::schema::{Step, TheoremName};
-    ";
-
-    let names = schema_imports(contaminated);
+    let transitive = BoundaryReport::from_sources(&[(
+        "seeded.rs",
+        "pub struct Outer { pub inner: Inner }\npub struct Inner { pub doc: crate::schema::TheoremDoc }\n",
+    )]);
     assert!(
-        names.iter().any(|name| name == "TheoremDoc"),
-        "the checker must see a structural type when one is present, saw {names:?}",
+        transitive.reachable_types("Outer").contains("Inner"),
+        "the transitive field graph must follow Outer to Inner"
     );
-
-    let quote_import = "use quote::quote;";
+    let clean = BoundaryReport::from_sources(&[(
+        "clean.rs",
+        "use crate::schema::TheoremName;\npub struct S { pub name: TheoremName }\n",
+    )]);
     assert!(
-        quote_import.starts_with("use quote"),
-        "the crate check must match a seeded quote import",
+        clean.findings.is_empty(),
+        "the positive control must be clean: {:?}",
+        clean.findings
     );
-
-    let qualified = "    let doc: crate::schema::TheoremDoc = load();";
     assert!(
-        qualified.contains("schema::TheoremDoc"),
-        "the qualified-path check must match a seeded fully-qualified reference",
+        !clean.schema_leaves.is_empty(),
+        "the positive control must exercise the schema allow-list"
     );
 }
 
+/// The plan representation is Send and Sync despite parser crate internals.
 #[test]
 fn the_plan_can_be_shared_between_threads() {
-    // Supplementary evidence only. `syn` trees are not stored, and
-    // `proc-macro2`'s representation type is neither `Send` nor `Sync`; these
-    // assertions exercise the concrete plan rather than proving that no parser
-    // representation *could* be introduced. The import check above is the
-    // primary evidence.
+    // Supplementary evidence only. Pinned proc-macro2 1.0.107 embeds
+    // `PhantomData<Rc<()>>` in `ProcMacroAutoTraits` (`src/marker.rs`), so its
+    // token and syntax trees are neither Send nor Sync. These assertions check
+    // the concrete plan representation, not every possible parser storage.
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<HarnessPlan>();
     assert_send_sync::<Operation>();
@@ -188,35 +198,178 @@ fn the_plan_can_be_shared_between_threads() {
     assert_send_sync::<Rationale>();
 }
 
-#[test]
-fn authored_text_may_resemble_generated_identifiers() {
-    let plan = test_fixtures::longhand_plan();
+/// Structural identity fields of a plan, excluding author Rust source text.
+#[derive(Debug, PartialEq, Eq)]
+struct IdentityProjection {
+    /// Theorem identity key.
+    theorem_key: String,
+    /// Generated obligation identities in operation order.
+    obligation_ids: Vec<String>,
+    /// Source binding names referenced or defined by operations.
+    binding_names: BTreeSet<String>,
+}
 
-    // An author may write anything in a predicate, including text that looks
-    // like a renderer's own output. The model keeps *its own* generated text out
-    // of identity; it never claims to police authored text.
-    let predicate = Predicate::opaque(
-        RustExpression::try_new(r#"label == "kani::__theoremc__x""#)
-            .expect("a comparison with a string literal"),
-    );
-    assert_eq!(
-        predicate.source(),
-        r#"label == "kani::__theoremc__x""#,
-        "authored text is retained verbatim, whatever it resembles",
-    );
-
-    // Identity fields carry only the author's names and structural positions.
+/// Projects only structural identity fields, excluding Rust text.
+fn identity_projection(plan: &HarnessPlan) -> IdentityProjection {
+    let mut obligation_ids = Vec::new();
+    let mut binding_names = BTreeSet::new();
     for operation in plan.operations() {
-        let id = operation.view().id().to_string();
-        assert!(
-            !id.contains("__theoremc") && !id.contains("kani"),
-            "obligation identity '{id}' must come from structure alone",
-        );
-        if let OperationView::Symbolic { binding, .. } = operation.view() {
-            assert!(
-                !binding.to_string().contains("__theoremc"),
-                "a source binding cannot enter the renderer's prefix",
-            );
+        let view = operation.view();
+        obligation_ids.push(view.id().to_string());
+        match view {
+            OperationView::Symbolic { binding, .. } => {
+                binding_names.insert(binding.to_string());
+            }
+            OperationView::Invoke { invocation, .. } => {
+                if let Some(result) = invocation.result() {
+                    binding_names.insert(result.to_string());
+                }
+                for argument in invocation.arguments() {
+                    collect_argument_bindings(argument.value(), &mut binding_names);
+                }
+            }
+            OperationView::Assume { .. }
+            | OperationView::Assert { .. }
+            | OperationView::Cover { .. } => {}
         }
     }
+    IdentityProjection {
+        theorem_key: plan.theorem().key(),
+        obligation_ids,
+        binding_names,
+    }
+}
+
+/// Collects binding names from one argument value without reading Rust text.
+fn collect_argument_bindings(value: &super::ArgumentValue, bindings: &mut BTreeSet<String>) {
+    match value.view() {
+        ArgumentValueView::Value(plan_value) => collect_value_bindings(plan_value, bindings),
+        ArgumentValueView::Record(fields) => {
+            for field in fields {
+                collect_record_bindings(field, bindings);
+            }
+        }
+    }
+}
+
+/// Collects binding names from a record field's value.
+fn collect_record_bindings(field: &RecordField, bindings: &mut BTreeSet<String>) {
+    collect_value_bindings(field.value(), bindings);
+}
+
+/// Collects binding names from a plan value, ignoring literals.
+fn collect_value_bindings(value: &PlanValue, bindings: &mut BTreeSet<String>) {
+    match value {
+        PlanValue::Literal(_) => {}
+        PlanValue::Binding(binding) => {
+            bindings.insert(binding.to_string());
+        }
+        PlanValue::List(elements) => {
+            for element in elements {
+                collect_value_bindings(element, bindings);
+            }
+        }
+    }
+}
+
+/// Returns projected fields that contain a forbidden backend marker.
+fn marker_findings(projection: &IdentityProjection) -> Vec<String> {
+    let mut fields = vec![format!("theorem:{}", projection.theorem_key)];
+    fields.extend(
+        projection
+            .obligation_ids
+            .iter()
+            .map(|id| format!("obligation:{id}")),
+    );
+    fields.extend(
+        projection
+            .binding_names
+            .iter()
+            .map(|name| format!("binding:{name}")),
+    );
+    fields
+        .into_iter()
+        .filter(|field| BACKEND_MARKERS.iter().any(|marker| field.contains(marker)))
+        .collect()
+}
+
+/// Backend-looking authored Rust text stays out of the identity projection.
+#[test]
+fn authored_text_may_resemble_generated_identifiers() {
+    let authored = "label == \"kani::__theoremc__x\"";
+    let predicate = Predicate::opaque(
+        RustExpression::try_new(authored).expect("a comparison with a string literal"),
+    );
+    let plan = HarnessPlan::try_new(
+        test_fixtures::theorem_identity(),
+        test_fixtures::provenance(),
+        test_fixtures::vacuous_evidence(),
+        vec![Operation::assume(
+            0,
+            predicate,
+            Rationale::try_new("authored text may resemble backend syntax").expect("rationale"),
+        )],
+    )
+    .expect("an assumption with a valid opaque predicate is accepted");
+    let projection = identity_projection(&plan);
+    assert!(
+        marker_findings(&projection).is_empty(),
+        "backend markers in authored Rust text must not enter the structural projection"
+    );
+    assert!(
+        !projection
+            .obligation_ids
+            .iter()
+            .chain(projection.binding_names.iter())
+            .any(|field| field.contains("kani::__theoremc__x")),
+        "source text must not be projected into identity fields"
+    );
+    let assumed = plan
+        .operations()
+        .first()
+        .and_then(|operation| match operation.view() {
+            OperationView::Assume {
+                predicate: assumed, ..
+            } => Some(assumed.source()),
+            _ => None,
+        })
+        .expect("the plan contains its assumption");
+    assert_eq!(assumed, authored, "authored source is retained verbatim");
+}
+
+/// A backend marker in a structural identity field is reported.
+#[test]
+fn a_contaminated_structural_identity_is_rejected() {
+    let contaminated_path =
+        TheoremPath::try_new("theorems/kani_structural.theorem").expect("a relative path");
+    let contaminated_name =
+        TheoremName::new("kani_structural".to_owned()).expect("a valid theorem name");
+    let plan = HarnessPlan::try_new(
+        TheoremIdentity::new(contaminated_path.clone(), contaminated_name),
+        test_fixtures::provenance(),
+        test_fixtures::vacuous_evidence(),
+        vec![
+            Operation::symbolic(
+                0,
+                BindingId::source("kani_binding").expect("a legal binding name"),
+                RustType::try_new("u8").expect("a Rust type"),
+            ),
+            Operation::symbolic(
+                1,
+                BindingId::source("second_kani_binding").expect("a legal binding name"),
+                RustType::try_new("u8").expect("a Rust type"),
+            ),
+        ],
+    )
+    .expect("two distinct binding names make a valid plan");
+    assert_eq!(
+        plan.theorem().path().as_str(),
+        "theorems/kani_structural.theorem",
+        "the seeded plan must retain the contaminated path"
+    );
+    let projection = identity_projection(&plan);
+    assert!(
+        !marker_findings(&projection).is_empty(),
+        "a backend marker in a structural identity field must be reported"
+    );
 }

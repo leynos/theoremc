@@ -20,12 +20,18 @@
 //! # What is proved, and where
 //!
 //! `verus/scope_kernel.rs` states the mathematical model over arbitrary finite
-//! sequences and proves `L-prefix`, `L-sound`, `L-complete` and `L-first` for
-//! it. The same file carries the executable bodies below between `MIRROR`
-//! markers, and `crates/theoremc-runner/tests/verus_mirror.rs` requires the two
-//! copies to stay equal after comments and whitespace are normalized and the
-//! mirror's proof-only (`// ghost`) lines are dropped. The proof therefore
-//! applies to the code that ships, not to a separate model.
+//! sequences and proves `L-prefix`, `L-sound`, `L-complete`, the strengthened
+//! exact `L-first` (the reported kind is the local rule at the least index,
+//! with the first undefined-use position, and the executable result equals
+//! `scan(events@)`), and `L-renaming` (independent injective binding and
+//! identity renamings preserve the scan result). The executable bodies live in
+//! `verus/scope_kernel/exec.rs` between `MIRROR` markers. The checker in
+//! `crates/theoremc-runner/tests/verus_mirror.rs` validates that every dropped
+//! `// ghost` line is proof-only, then requires the remaining copies to equal
+//! the marked bodies here after comments and whitespace are normalized. The
+//! checker compares marked bodies only, not signatures, data definitions,
+//! callers, or the operation adapter. The proof therefore applies to the code
+//! that ships, within that stated mirror boundary.
 //!
 //! The ordinals are *ephemeral*: the adapter assigns them per validation run and
 //! they never leave it. Structural identity and diagnostics keep the domain

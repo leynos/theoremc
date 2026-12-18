@@ -14,8 +14,6 @@
 
 use std::fmt;
 
-use camino::Utf8Path;
-
 use crate::path_format::normalize_path_separators;
 use crate::schema::TheoremName;
 
@@ -26,7 +24,9 @@ use crate::schema::TheoremName;
 /// exactly as `theorem_file!` does before computing the harness key, so a plan
 /// built on any host names the same file. Absolute paths and paths containing a
 /// `..` segment are rejected: a plan must describe a file inside the package,
-/// and snapshots must stay machine-independent (decision D16).
+/// and snapshots must stay machine-independent (decision D16). Windows drive
+/// prefixes (`C:/...` or `C:relative`) are rejected on every host, so a plan
+/// validated on Unix cannot smuggle in a Windows absolute path.
 ///
 /// # Examples
 ///
@@ -55,7 +55,7 @@ impl TheoremPath {
         if normalized.is_empty() {
             return Err(PathError::Empty);
         }
-        if normalized.starts_with('/') || Utf8Path::new(&normalized).has_root() {
+        if normalized.starts_with('/') || has_windows_drive_prefix(&normalized) {
             return Err(PathError::Absolute { path: normalized });
         }
         if normalized
@@ -84,6 +84,19 @@ impl fmt::Display for TheoremPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
+}
+
+/// Reports whether `path` starts with a Windows drive designator.
+///
+/// A drive prefix is an ASCII letter followed by `:`; both `C:/x` (absolute on
+/// Windows) and `C:relative` (drive-relative) are host-independent absolute
+/// forms that have no meaning inside a package root.
+fn has_windows_drive_prefix(path: &str) -> bool {
+    let mut chars = path.chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some(letter), Some(':')) if letter.is_ascii_alphabetic()
+    )
 }
 
 /// Why a [`TheoremPath`] was rejected.
@@ -213,7 +226,7 @@ pub enum PlanSection {
     Assume,
     /// A `let` result binding.
     Let,
-    /// A `do` step without a result binding.
+    /// A `do` step, whether or not it binds a result.
     Do,
     /// An assertion.
     Prove,
@@ -233,14 +246,6 @@ impl PlanSection {
             Self::Prove => "prove",
             Self::Witness => "witness",
         }
-    }
-
-    /// Returns the section a plan's `let`/`do` invocation kind maps to.
-    ///
-    /// A `let` invocation always binds a result; a `do` invocation may not.
-    #[must_use]
-    pub const fn for_invocation(has_result: bool) -> Self {
-        if has_result { Self::Let } else { Self::Do }
     }
 }
 

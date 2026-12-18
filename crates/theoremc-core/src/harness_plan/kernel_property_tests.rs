@@ -21,9 +21,11 @@ use proptest::test_runner::TestRunner;
 
 use super::test_fixtures_infallible as test_fixtures;
 use super::{
-    ArgumentValue, BindingId, EvidencePlan, HarnessPlan, Operation, ParameterName, PlanError,
-    PlanLiteral, PlanValue, ScopeEvent, ScopeViolationKind, VacuityPolicy, first_scope_violation,
+    ActionParameter, ArgumentValue, BindingId, EvidencePlan, HarnessPlan, Operation, OperationView,
+    ParameterName, PlanError, PlanLiteral, PlanValue, ResolvedAction, RustType, ScopeEvent,
+    ScopeViolationKind, VacuityPolicy, first_scope_violation,
 };
+use crate::canonical_action_name::CanonicalActionName;
 
 /// The binding ordinals the generator may use.
 const BINDING_KEYS: std::ops::Range<u32> = 0..4;
@@ -237,27 +239,62 @@ fn the_generator_reaches_every_outcome_class() {
 }
 
 proptest! {
-    /// Reordering argument maps never changes the resolved argument order.
+    /// Reordering any zero-to-six argument map keeps declared order and values.
     #[test]
-    fn argument_order_is_independent_of_supplied_order(left in any::<u8>(), right in any::<u8>()) {
-        let integer = |value: u8| {
-            ArgumentValue::value(PlanValue::from(PlanLiteral::Integer(i64::from(value))))
+    fn argument_order_is_independent_of_supplied_order(
+        count in 0usize..=6,
+        values in prop::collection::vec(any::<u16>(), 6),
+        keys in prop::collection::vec(any::<u16>(), 6),
+    ) {
+        let parameters: Vec<ActionParameter> = (0..count)
+            .map(|index| {
+                ActionParameter::new(
+                    ParameterName::try_new(format!("p{index}")).expect("a parameter name"),
+                    RustType::try_new("&u8").expect("a valid type"),
+                )
+            })
+            .collect();
+        let action = ResolvedAction::try_new(
+            CanonicalActionName::new("demo.permute").expect("a canonical action name"),
+            parameters,
+            RustType::try_new("()").expect("the unit type"),
+        )
+        .expect("distinct parameter names");
+        let value_at = |index: usize| -> u16 { values.get(index).copied().unwrap_or(0) };
+        let key_at = |index: usize| -> u16 { keys.get(index).copied().unwrap_or(0) };
+        let argument = |index: usize| {
+            let name = ParameterName::try_new(format!("p{index}")).expect("a parameter name");
+            let value = ArgumentValue::value(PlanValue::from(PlanLiteral::Integer(i64::from(
+                value_at(index),
+            ))));
+            (name, value)
         };
+        let natural: IndexMap<ParameterName, ArgumentValue> =
+            (0..count).map(argument).collect();
+        let mut order: Vec<usize> = (0..count).collect();
+        order.sort_by_key(|&index| (key_at(index), index));
+        let supplied: IndexMap<ParameterName, ArgumentValue> =
+            order.into_iter().map(argument).collect();
 
-        let forward = IndexMap::from([
-            (ParameterName::try_new("left").expect("parameter"), integer(left)),
-            (ParameterName::try_new("right").expect("parameter"), integer(right)),
-        ]);
-        let reversed = IndexMap::from([
-            (ParameterName::try_new("right").expect("parameter"), integer(right)),
-            (ParameterName::try_new("left").expect("parameter"), integer(left)),
-        ]);
-
-        let first = Operation::do_call(0, test_fixtures::combine_action(), &forward, None)
+        let first = Operation::do_call(0, action.clone(), &supplied, None)
             .expect("complete arguments");
-        let second = Operation::do_call(0, test_fixtures::combine_action(), &reversed, None)
+        let second = Operation::do_call(0, action, &natural, None)
             .expect("complete arguments");
-        prop_assert_eq!(first, second);
+        prop_assert_eq!(&first, &second);
+        let OperationView::Invoke { invocation, .. } = first.view() else {
+            return Err(TestCaseError::fail("a do call must view as an invocation"));
+        };
+        prop_assert_eq!(invocation.arguments().len(), count);
+        for (index, resolved) in invocation.arguments().iter().enumerate() {
+            let expected_name = format!("p{index}");
+            prop_assert_eq!(resolved.parameter().name().as_str(), expected_name.as_str());
+            prop_assert_eq!(
+                resolved.value(),
+                &ArgumentValue::value(PlanValue::from(PlanLiteral::Integer(i64::from(
+                    value_at(index),
+                ))))
+            );
+        }
     }
 }
 
