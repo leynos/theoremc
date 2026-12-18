@@ -1,0 +1,226 @@
+---
+source: crates/theoremc-core/src/harness_plan/plan_tests.rs
+expression: "&plan"
+---
+HarnessPlan {
+    theorem: TheoremIdentity {
+        path: TheoremPath(
+            "theorems/idempotence.theorem",
+        ),
+        name: TheoremName(
+            "NormalizeIsIdempotent",
+        ),
+    },
+    provenance: PlanProvenance {
+        document_index: 0,
+    },
+    evidence: EvidencePlan {
+        vacuity: RequireWitness,
+        kani: Some(
+            KaniEvidencePlan {
+                unwind: 1,
+                expectation: Success,
+            },
+        ),
+    },
+    operations: [
+        Operation(
+            Symbolic {
+                id: ObligationId {
+                    section: Forall,
+                    position: 0,
+                },
+                binding: Source(
+                    BindingName(
+                        "x",
+                    ),
+                ),
+                declared: RustType {
+                    source: "u8",
+                    canonical: "u8",
+                },
+            },
+        ),
+        Operation(
+            Assume {
+                id: ObligationId {
+                    section: Assume,
+                    position: 0,
+                },
+                predicate: OpaqueRust(
+                    RustExpression {
+                        source: "x <= 200",
+                        canonical: "x <= 200",
+                    },
+                ),
+                rationale: Rationale(
+                    "keep the domain small",
+                ),
+            },
+        ),
+        Operation(
+            Invoke {
+                id: ObligationId {
+                    section: Let,
+                    position: 0,
+                },
+                invocation: ResolvedInvocation {
+                    site: Let(
+                        0,
+                    ),
+                    action: ResolvedAction {
+                        name: CanonicalActionName(
+                            "demo.normalize",
+                        ),
+                        parameters: [
+                            ActionParameter {
+                                name: ParameterName(
+                                    "value",
+                                ),
+                                declared: RustType {
+                                    source: "&u8",
+                                    canonical: "& u8",
+                                },
+                            },
+                        ],
+                        returns: RustType {
+                            source: "u8",
+                            canonical: "u8",
+                        },
+                    },
+                    arguments: [
+                        ResolvedArgument {
+                            parameter: ActionParameter {
+                                name: ParameterName(
+                                    "value",
+                                ),
+                                declared: RustType {
+                                    source: "&u8",
+                                    canonical: "& u8",
+                                },
+                            },
+                            value: ArgumentValue(
+                                Value(
+                                    Binding(
+                                        Source(
+                                            BindingName(
+                                                "x",
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        },
+                    ],
+                    mode: Call,
+                    result: Some(
+                        Source(
+                            BindingName(
+                                "once",
+                            ),
+                        ),
+                    ),
+                },
+            },
+        ),
+        Operation(
+            Invoke {
+                id: ObligationId {
+                    section: Let,
+                    position: 1,
+                },
+                invocation: ResolvedInvocation {
+                    site: Let(
+                        1,
+                    ),
+                    action: ResolvedAction {
+                        name: CanonicalActionName(
+                            "demo.normalize",
+                        ),
+                        parameters: [
+                            ActionParameter {
+                                name: ParameterName(
+                                    "value",
+                                ),
+                                declared: RustType {
+                                    source: "&u8",
+                                    canonical: "& u8",
+                                },
+                            },
+                        ],
+                        returns: RustType {
+                            source: "u8",
+                            canonical: "u8",
+                        },
+                    },
+                    arguments: [
+                        ResolvedArgument {
+                            parameter: ActionParameter {
+                                name: ParameterName(
+                                    "value",
+                                ),
+                                declared: RustType {
+                                    source: "&u8",
+                                    canonical: "& u8",
+                                },
+                            },
+                            value: ArgumentValue(
+                                Value(
+                                    Binding(
+                                        Source(
+                                            BindingName(
+                                                "once",
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        },
+                    ],
+                    mode: Call,
+                    result: Some(
+                        Source(
+                            BindingName(
+                                "twice",
+                            ),
+                        ),
+                    ),
+                },
+            },
+        ),
+        Operation(
+            Assert {
+                id: ObligationId {
+                    section: Prove,
+                    position: 0,
+                },
+                predicate: OpaqueRust(
+                    RustExpression {
+                        source: "once == twice",
+                        canonical: "once == twice",
+                    },
+                ),
+                rationale: Rationale(
+                    "normalizing twice equals normalizing once",
+                ),
+            },
+        ),
+        Operation(
+            Cover {
+                id: ObligationId {
+                    section: Witness,
+                    position: 0,
+                },
+                predicate: OpaqueRust(
+                    RustExpression {
+                        source: "once != x",
+                        canonical: "once != x",
+                    },
+                ),
+                rationale: Rationale(
+                    "some input changes under normalization",
+                ),
+            },
+        ),
+    ],
+}

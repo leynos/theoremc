@@ -282,3 +282,63 @@ fn an_argument_segment_renders_its_step(
         "each segment renders its own step",
     );
 }
+
+#[test]
+fn a_record_target_checks_the_declared_type_for_each_parameter() {
+    let action = ResolvedAction::try_new(
+        CanonicalActionName::new("demo.records").expect("a canonical action name"),
+        vec![
+            ActionParameter::new(
+                ParameterName::try_new("config").expect("a parameter name"),
+                RustType::try_new("&Config").expect("a valid type"),
+            ),
+            ActionParameter::new(
+                ParameterName::try_new("values").expect("a parameter name"),
+                RustType::try_new("Vec<u8>").expect("a valid type"),
+            ),
+        ],
+        RustType::try_new("()").expect("the unit type"),
+    )
+    .expect("distinct parameter names");
+    let record = ArgumentValue::record(vec![RecordField::new(
+        FieldName::try_new("id").expect("a field name"),
+        PlanValue::from(PlanLiteral::Integer(1)),
+    )])
+    .expect("distinct field names");
+
+    let accepted = IndexMap::from([
+        (
+            ParameterName::try_new("config").expect("a parameter name"),
+            record.clone(),
+        ),
+        (
+            ParameterName::try_new("values").expect("a parameter name"),
+            ArgumentValue::value(PlanValue::List(Vec::new())),
+        ),
+    ]);
+    assert!(
+        ResolvedInvocation::try_new(InvocationSite::Do(0), action.clone(), &accepted, None).is_ok(),
+        "a path parameter accepts a record while a generic parameter accepts a list",
+    );
+
+    let refused = IndexMap::from([
+        (
+            ParameterName::try_new("config").expect("a parameter name"),
+            ArgumentValue::value(PlanValue::List(Vec::new())),
+        ),
+        (
+            ParameterName::try_new("values").expect("a parameter name"),
+            record,
+        ),
+    ]);
+    let error = ResolvedInvocation::try_new(InvocationSite::Do(0), action, &refused, None)
+        .expect_err("a generic parameter rejects a record target");
+    assert!(
+        matches!(
+            error.kind,
+            super::InvocationErrorKind::UnsupportedRecordType { .. }
+        ),
+        "the refusal must be a record-target type-shape error, got {:?}",
+        error.kind
+    );
+}

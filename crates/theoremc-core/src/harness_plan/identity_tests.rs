@@ -19,6 +19,9 @@ fn a_relative_path_is_normalized(#[case] input: &str, #[case] expected: &str) {
 
 #[rstest]
 #[case::absolute("/etc/theoremc/proof.theorem")]
+#[case::windows_drive_forward("C:/work/proof.theorem")]
+#[case::windows_drive_backslash(r"C:\work\proof.theorem")]
+#[case::windows_drive_relative("C:proof.theorem")]
 #[case::leading_parent("../escape.theorem")]
 #[case::inner_parent("theorems/../escape.theorem")]
 #[case::current_dir("./theorems/proof.theorem")]
@@ -40,6 +43,7 @@ fn an_empty_path_is_rejected() {
 
 #[rstest]
 #[case::absolute("/etc/proof.theorem", "Absolute")]
+#[case::windows_drive("C:/proof.theorem", "Absolute")]
 #[case::parent("../proof.theorem", "NotRelative")]
 fn the_rejection_reason_is_typed(#[case] input: &str, #[case] expected: &str) {
     let error = TheoremPath::try_new(input).expect_err("the path is rejected");
@@ -141,19 +145,5 @@ fn root_identities_distinguish_section_and_position() {
         prove_one.section(),
         PlanSection::Prove,
         "the section is retained"
-    );
-}
-
-#[test]
-fn plan_section_for_invocation_follows_the_result() {
-    assert_eq!(
-        PlanSection::for_invocation(true),
-        PlanSection::Let,
-        "an invocation with a result is a let",
-    );
-    assert_eq!(
-        PlanSection::for_invocation(false),
-        PlanSection::Do,
-        "an invocation without a result is a do",
     );
 }

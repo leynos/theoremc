@@ -136,7 +136,7 @@ fn a_let_invocation_requires_a_result() {
 }
 
 #[test]
-fn a_do_invocation_with_a_result_is_a_let() {
+fn a_do_invocation_with_a_result_keeps_a_do_identity() {
     let operation = Operation::do_call(
         0,
         action("&u8"),
@@ -147,14 +147,19 @@ fn a_do_invocation_with_a_result_is_a_let() {
 
     assert_eq!(
         operation.section(),
-        PlanSection::Let,
-        "a do step that binds a result carries a let identity",
+        PlanSection::Do,
+        "section follows the source step, not whether the result is named",
+    );
+    assert_eq!(
+        operation.id().to_string(),
+        "do[0]",
+        "a do step that binds a result carries a do identity",
     );
     match operation.view() {
         OperationView::Invoke { invocation, .. } => assert_eq!(
             invocation.site(),
             InvocationSite::Do(0),
-            "the site still records the do position",
+            "the site records the do position",
         ),
         _ => panic!("a do_call must view as an invocation"),
     }

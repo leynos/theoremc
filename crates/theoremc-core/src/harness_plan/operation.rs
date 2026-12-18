@@ -168,14 +168,10 @@ impl Operation {
         arguments: &IndexMap<ParameterName, ArgumentValue>,
         result: BindingId,
     ) -> Result<Self, InvocationError> {
-        let invocation = ResolvedInvocation::try_new(
-            InvocationSite::Let(position),
-            action,
-            arguments,
-            Some(result),
-        )?;
+        let site = InvocationSite::Let(position);
+        let invocation = ResolvedInvocation::try_new(site, action, arguments, Some(result))?;
         Ok(Self(OperationRepr::Invoke {
-            id: ObligationId::root(PlanSection::Let, position),
+            id: ObligationId::root(site.section(), position),
             invocation,
         }))
     }
@@ -192,9 +188,13 @@ impl Operation {
         arguments: &IndexMap<ParameterName, ArgumentValue>,
         result: Option<BindingId>,
     ) -> Result<Self, InvocationError> {
-        let id = ObligationId::root(PlanSection::for_invocation(result.is_some()), position);
-        let invocation =
-            ResolvedInvocation::try_new(InvocationSite::Do(position), action, arguments, result)?;
-        Ok(Self(OperationRepr::Invoke { id, invocation }))
+        let site = InvocationSite::Do(position);
+        let invocation = ResolvedInvocation::try_new(site, action, arguments, result)?;
+        // A `do` step keeps a `do` identity even when it binds a result: section
+        // follows the source step, not whether the result is named.
+        Ok(Self(OperationRepr::Invoke {
+            id: ObligationId::root(site.section(), position),
+            invocation,
+        }))
     }
 }

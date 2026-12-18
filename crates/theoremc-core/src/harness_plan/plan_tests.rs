@@ -282,3 +282,36 @@ fn a_predicate_bears_its_author_source_text() {
         "the author's text is retained for messages and rendering",
     );
 }
+
+#[test]
+fn longhand_plan_debug_snapshot_pins_the_public_shape() {
+    let plan = test_fixtures::longhand_plan();
+    assert_eq!(
+        plan.theorem().key(),
+        "theorems/idempotence.theorem#NormalizeIsIdempotent",
+        "the snapshot plan keeps its theorem identity",
+    );
+    assert_eq!(
+        plan.operations().len(),
+        6,
+        "the snapshot plan keeps all six operations",
+    );
+    let identities: Vec<String> = plan
+        .operations()
+        .iter()
+        .map(|operation| operation.id().to_string())
+        .collect();
+    assert_eq!(
+        identities,
+        vec![
+            "forall[0]",
+            "assume[0]",
+            "let[0]",
+            "let[1]",
+            "prove[0]",
+            "witness[0]",
+        ],
+        "semantic identities are asserted alongside the snapshot",
+    );
+    insta::assert_debug_snapshot!("longhand_plan", &plan);
+}

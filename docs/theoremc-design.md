@@ -1807,17 +1807,23 @@ missing-witness checked only once both structural scans are clean.
 
 **Verified kernel.** `harness_plan::kernel` reduces operations to scope events
 carrying interning ordinals, and reports the first violation in operation order.
-`verus/scope_kernel.rs` states the same scan over arbitrary finite sequences,
+`verus/scope_kernel.rs` (model, exact scan proofs, executable mirror, and
+renaming proof modules) states the same scan over arbitrary finite sequences,
 proves `L-prefix` (appending an event extends a well-formed prefix exactly when
 it is admissible), `L-sound` and `L-complete` (the scan accepts exactly the
-well-formed sequences), and `L-first` (the reported violation is the least one,
-with an undefined use reported at its earliest use position). The marked
-production bodies are textually mirrored in the proof file, and
+well-formed sequences), exact `L-first` (the reported violation is the least
+one, its kind is the local rule with the first undefined-use position, and the
+executable result equals `scan(events@)`), and `L-renaming` (independent
+injective renamings of binding and identity domains preserve the scan result).
+The marked production bodies are textually mirrored in
+`verus/scope_kernel/exec.rs`, and
 `crates/theoremc-runner/tests/verus_mirror.rs` fails the ordinary test gate
-when the two drift. The proof's trusted assumptions are the pinned Verus/Z3
-toolchain, the semantics of the `vstd` sequence and integer operations it uses,
-and `syn`'s parsing; the executable claim is scoped to representable indices
-and successful allocations.
+when the two drift, after validating that every dropped `// ghost` line is
+proof-only. The mirror checker covers marked executable bodies only, not
+signatures, data definitions, callers, or adapter semantics. The proof's
+trusted assumptions are the pinned Verus/Z3 toolchain, the semantics of the
+`vstd` sequence and integer operations it uses, and `syn`'s parsing; the
+executable claim is scoped to representable indices and successful allocations.
 
 The proof covers the flat scan only. Operation decoding, leaf validity,
 action-signature consistency, opaque-expression validity, Rust compilation,

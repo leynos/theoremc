@@ -50,8 +50,12 @@ Each production kernel body sits between `// MIRROR-BEGIN <name>` and
 `crates/theoremc-core/src/harness_plan`, and the Verus `exec fn` body sits
 between the same markers in `verus/`. Proof-only lines in the mirror carry a
 trailing `// ghost` tag. The tripwire in
-`crates/theoremc-runner/tests/verus_mirror.rs` drops comments, collapses
-whitespace, removes the tagged lines, and requires the two bodies to be equal.
+`crates/theoremc-runner/tests/verus_mirror.rs` validates that each tagged line
+is proof-only (empty, loop invariant/decreases clause, proof block, ghost
+assertion, or ghost binding), rejects executable lines hidden behind the tag,
+drops comments and validated tags, collapses whitespace, and requires the two
+bodies to be equal. The checker covers marked executable text only; it does not
+check signatures, data definitions, callers, or adapter semantics.
 
 A change to a proved kernel therefore needs the same textual change in its
 mirror. Verus files contain no `assume`, `admit`, or

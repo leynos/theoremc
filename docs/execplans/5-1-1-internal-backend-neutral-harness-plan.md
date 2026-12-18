@@ -6,7 +6,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: COMPLETE. All local gates green; PR #259 targets `main`. (Branch
-rebased onto `main` at `2fed20d96bcda7152daf9e5c6fc752e6739fbaa2`; the 4.4.1
+rebased onto `main` at `86e811f385ccc63c0839332c156b9dde49a84dcb`; the 4.4.1
 provider landing is `ac1b305dca698380842a1699092ba66008bfe6f7`.)
 
 Branch: `5-1-1-internal-backend-neutral-harness-plan`
@@ -357,16 +357,62 @@ The measured comparisons and estimates appear under Plan of work.
   module-boundary section, and the repository layout names the module.
   Documentation gates (`markdownlint`, `nixie`, `spelling`) pass.
 
-- [ ] (2026-12-17) Hosted coverage gate. `build-test`, `Verus`, `Kani`, the
+- [x] (2026-12-17) Hosted coverage gate. `build-test`, `Verus`, `Kani`, the
   CodeScene review and Gecko all pass on the milestone candidate; the
-  `coverage` job fails with `Coverage decreased — Current coverage: 91.18%`
-  against the 91.55% baseline. The drop is real: the task adds roughly 1,000
-  production lines to `theoremc-core`, and `syntax.rs` (51%), `evidence.rs`
-  (69%) and `action.rs` (74%) were its least covered files, because their
-  `Display` impls and accessors were reached only through doctests, which the
-  coverage lane does not measure. The response is to raise coverage, not lower
-  the ratchet: a new `display_tests` module pins every rendered form and the
-  error conversions.
+  `coverage` job failed at 91.18% against the 91.55% baseline. The drop was
+  real: the task adds roughly 1,000 production lines to `theoremc-core`, and
+  `syntax.rs` (51%), `evidence.rs` (69%) and `action.rs` (74%) were its least
+  covered files, because their `Display` impls and accessors were reached only
+  through doctests, which the coverage lane does not measure. The response was
+  to raise coverage, not lower the ratchet: `display_tests` and the split-out
+  `accessor_tests` pin every rendered form and the error conversions. Hosted
+  `coverage` passes on `5a710831` and `0d499e79`.
+- [x] (2026-12-18) Assessment repairs for `5-1-1-completeness-2026-12-17-a` and
+  `5-1-1-proof-2026-12-17-a` (base `2fed20d9`, head `5a710831`, plan blob
+  `decf987f1a818466110dbe874c91c26ae285d252`):
+  - `do_call` now derives its `ObligationId` from `InvocationSite::Do` even
+    when a result is bound, and the contrary test is replaced.
+  - `TheoremPath` rejects Windows drive prefixes host-independently.
+  - The scope contract proves exact `L-first` (`result == scan(events@)`, least
+    index, clean prefix, exact local kind and first use position) and
+    `L-renaming` for independent injective binding and identity renamings. The
+    proof is split under `verus/scope_kernel/`; every file is at most 400
+    lines.
+  - `verus_mirror.rs` validates that each `// ghost` line is proof-only and
+    rejects executable lines hidden behind the marker.
+  - Added the operation-level independent oracle (`plan_oracle.rs`), the
+    zero-to-six-parameter argument permutation property, record-target cases,
+    the `syn`-based boundary parser with seeded controls and schema allow-list
+    check, the contaminated structural-identity negative control, and the
+    `insta` longhand plan snapshot.
+  - Recorded controls: reversing kind precedence in both kernels fails Verus
+    (`105 verified, 1 errors`) and M4; an early `definition_repeats` return
+    fails the exact `L-first` postcondition; mirror-only and production-only
+    drift each fail the mirror test. Logs:
+    `/tmp/verus-proof-failure-control.out`,
+    `/tmp/m4-proof-failure-control.out`,
+    `/tmp/verus-lfirst-control.out`,
+    `/tmp/mirror-exact-pair-control.out`,
+    `/tmp/mirror-production-drift-control.out`. Restored sources verify
+    `106 verified, 0 errors`.
+  - `display_tests` was split into `display_tests` and `accessor_tests` after
+    the hosted `build-test` module-length check rejected its 416 lines.
+  - Size reconciliation is recorded in D25: 68 non-ExecPlan changed files and
+    2,170 net Verus lines exceed their tolerances, and every file stays within
+    the repository's 400-line limit.
+  - After rebasing onto `main` at `86e811f3`, all nine local gates pass on the
+    candidate: `make check-fmt` (97 files unchanged), explicit `mdtablefix`
+    on the seven changed Markdown files, `make lint` (interrogate 100.0%,
+    yamllint, actionlint, rustdoc, Clippy, Whitaker), `make typecheck`,
+    `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS=1800 make test` (1,957 nextest
+    tests passed, 2 skipped; docs `expand` 12 and `compile_fail` 3; workspace
+    doctests pass), `make verus` (106 verified, 0 errors), `make markdownlint`
+    (97 files, 0 errors), `make nixie`, and `make spelling`. No proof escape
+    hatch appears under `verus/`, and all 43 in-scope files are at most 400
+    lines.
+- [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
+  proof, adapter, and negative-control acceptance criteria are implemented and
+  covered by the candidate gates, with hosted checks tracked on PR #259.
 
 ## Surprises & discoveries
 
@@ -635,10 +681,32 @@ and current verification dependencies appear in Context and orientation.
   index, breaking ties in favour of scope. An action conflict at index 1
   therefore survives a scope error at index 2. A clean structural result
   precedes any check for a missing witness.
+- D25 (2026-12-18). Accept the size-tolerance overruns required by the
+  approved scope and the assessment repairs. Compared with `86e811f3`
+  (`git diff --find-renames --numstat` plus untracked files), the branch has 68
+  changed non-ExecPlan files against the 45-file tolerance, 2,170 net Verus
+  lines against 1,000, and 10,765 total Rust and Verus net lines against 7,400.
+  Every code file remains within the 400-line limit; the largest are
+  `verus_mirror.rs` (399 lines), `values.rs` (385 lines), `boundary_tests.rs`
+  (375 lines), `operation_tests.rs` (369 lines), and `proofs_support.rs` (366
+  lines). The overruns fund the exact `L-first` and `L-renaming` proofs, the
+  operation oracle, the syntax-aware boundary checker and controls, the
+  longhand snapshot, and the splits that keep each file under 400 lines.
+  Removing that evidence would leave the assessment findings unresolved.
+  Date/Author: 2026-12-18, implementation agent, under the user's standing
+  direction to complete all assessment repairs and merge PR #259.
 
 ## Outcomes & retrospective
 
-Implementation awaits approval.
+The implementation is complete and the 2026-12-17 completeness and proof
+assessment findings have been repaired. The candidate now has the internal
+backend-neutral plan, the exact verified flat scope kernel with renaming
+preservation, a stronger production-to-mirror boundary, an operation-level
+independent oracle, argument-permutation and record-target evidence, a
+syntax-aware import and type-graph boundary checker, seeded negative controls,
+and the representative snapshot. The remaining delivery steps are the renewed
+candidate-bound assessments, hosted required checks, readiness, formal
+CodeRabbit review, and merge; the size-tolerance decision is recorded as D25.
 
 ## Context and orientation
 
@@ -1624,3 +1692,10 @@ add `insta = "1.47.2"` for snapshots.
 - 2026-12-12: refreshed the PR target, proof inventory and capture measurements
   after replay. EP-M0 must check the complete provider landing from PR #311
   before implementation.
+- 2026-12-18: recorded the completeness and proof assessment repairs (do-step
+  identity, host-independent Windows path rejection, split
+  `verus/scope_kernel/` with exact `L-first` and `L-renaming`, ghost-line
+  validation in the mirror checker, operation oracle and precedence cases,
+  expanded boundary parser and controls, snapshot, and file splits) and the D25
+  size-tolerance decision; rebased onto `main` at `86e811f3` and reran all
+  local gates green.
