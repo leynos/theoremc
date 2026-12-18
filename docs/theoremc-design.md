@@ -881,6 +881,13 @@ after `prettyplease` moved to `0.3.0`, which requires `syn 3.0.3`:
   `ty` field. Tests cover a free lifetime in `fn(&'a crate::Account)` and
   `dyn Fn(&'a crate::Account)` so a dropped input walk cannot pass unnoticed.
 
+### 6.5.2 Addendum (2026-12-18): `rust_syntax` module move
+
+Task 5.1.1 moved `schema/expr.rs` and `schema/rust_type.rs`, together with
+`rust_type_tests.rs` and `rust_type_property_tests.rs`, into the crate-private
+`crate::rust_syntax` module. The paths in the historical decision record above
+name their locations at the time of those decisions.
+
 ### 6.6 Implementation decisions (Step 1.1)
 
 The following decisions were taken during the implementation of schema

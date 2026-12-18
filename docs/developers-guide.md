@@ -187,9 +187,9 @@ the `Spanned` action names survive into the conversion diagnostics. The
 new raw shape that is a single-key mapping should reuse it, but nothing outside
 the raw adapters should depend on it.
 
-Rust-type lifetime unit tests live in `schema/rust_type_tests.rs`. Property
-tests remain in `schema/rust_type_property_tests.rs`, which
-`schema/rust_type.rs` registers through its `property_tests` module.
+Rust-type lifetime unit tests live in `rust_syntax/rust_type_tests.rs`.
+Property tests remain in `rust_syntax/rust_type_property_tests.rs`, which
+`rust_syntax/rust_type.rs` registers through its `property_tests` module.
 
 The schema layer must not import from `mangle`, and vice versa. Shared domain
 concepts that both layers need belong in neutral top-level modules. For
