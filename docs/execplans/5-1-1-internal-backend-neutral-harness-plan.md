@@ -404,12 +404,17 @@ The measured comparisons and estimates appear under Plan of work.
     candidate: `make check-fmt` (97 files unchanged), explicit `mdtablefix`
     on the seven changed Markdown files, `make lint` (interrogate 100.0%,
     yamllint, actionlint, rustdoc, Clippy, Whitaker), `make typecheck`,
-    `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS=1800 make test` (1,957 nextest
+    `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS=1800 make test` (1,959 nextest
     tests passed, 2 skipped; docs `expand` 12 and `compile_fail` 3; workspace
     doctests pass), `make verus` (106 verified, 0 errors), `make markdownlint`
     (97 files, 0 errors), `make nixie`, and `make spelling`. No proof escape
     hatch appears under `verus/`, and all 43 in-scope files are at most 400
     lines.
+  - Hosted CodeScene review found complexity and duplicated-structure findings
+    in `boundary_parser.rs`, `boundary_rules.rs`, `plan_oracle.rs`,
+    `plan_precedence_tests.rs`, and `verus_mirror.rs`. Those files were
+    refactored into smaller helpers and a parameterized precedence test; each
+    now scores 10.0 and `cs delta 86e811f3` reports no new findings.
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
   covered by the candidate gates, with hosted checks tracked on PR #259.
@@ -685,9 +690,9 @@ and current verification dependencies appear in Context and orientation.
   approved scope and the assessment repairs. Compared with `86e811f3`
   (`git diff --find-renames --numstat` plus untracked files), the branch has 68
   changed non-ExecPlan files against the 45-file tolerance, 2,170 net Verus
-  lines against 1,000, and 10,765 total Rust and Verus net lines against 7,400.
+  lines against 1,000, and 10,838 total Rust and Verus net lines against 7,400.
   Every code file remains within the 400-line limit; the largest are
-  `verus_mirror.rs` (399 lines), `values.rs` (385 lines), `boundary_tests.rs`
+  `verus_mirror.rs` (386 lines), `values.rs` (385 lines), `boundary_tests.rs`
   (375 lines), `operation_tests.rs` (369 lines), and `proofs_support.rs` (366
   lines). The overruns fund the exact `L-first` and `L-renaming` proofs, the
   operation oracle, the syntax-aware boundary checker and controls, the

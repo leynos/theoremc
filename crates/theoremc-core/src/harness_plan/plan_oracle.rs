@@ -10,8 +10,8 @@ use indexmap::IndexMap;
 use super::test_fixtures_infallible as test_fixtures;
 use super::{
     ActionParameter, ArgumentValue, ArgumentValueView, BindingId, EvidencePlan, HarnessPlan,
-    ObligationId, Operation, OperationView, ParameterName, PlanError, PlanLiteral, PlanSection,
-    PlanValue, ResolvedAction, RustType,
+    ObligationId, Operation, OperationView, ParameterName, PlanError, PlanLiteral, PlanValue,
+    ResolvedAction, RustType,
 };
 use crate::canonical_action_name::CanonicalActionName;
 
@@ -145,6 +145,94 @@ fn signatures_agree(left: &ResolvedAction, right: &ResolvedAction) -> bool {
         )
 }
 
+/// What one operation contributes to the oracle's forward scan.
+#[derive(Default)]
+struct OperationFacts {
+    /// The binding the operation defines, when it defines one.
+    definition: Option<BindingId>,
+    /// Binding uses in traversal order with their argument paths.
+    uses: Vec<(BindingId, String)>,
+    /// A conflicting action invocation, when this operation disagrees with an
+    /// earlier signature for the same action.
+    action_conflict: Option<CanonicalActionName>,
+    /// The action signature to remember for later comparisons.
+    action: Option<ResolvedAction>,
+}
+
+/// Extracts one operation's definitions, uses, and signature facts.
+fn operation_facts(view: OperationView<'_>, seen_actions: &[ResolvedAction]) -> OperationFacts {
+    let mut facts = OperationFacts::default();
+    match view {
+        OperationView::Symbolic { binding, .. } => facts.definition = Some(binding.clone()),
+        OperationView::Assume { .. }
+        | OperationView::Assert { .. }
+        | OperationView::Cover { .. } => {}
+        OperationView::Invoke { invocation, .. } => {
+            facts.definition = invocation.result().cloned();
+            for argument in invocation.arguments() {
+                collect_argument_uses(
+                    argument.value(),
+                    argument.parameter().name(),
+                    &mut facts.uses,
+                );
+            }
+            let action = invocation.action();
+            if seen_actions
+                .iter()
+                .find(|previous| previous.name() == action.name())
+                .is_some_and(|previous| !signatures_agree(previous, action))
+            {
+                facts.action_conflict = Some(action.name().clone());
+            }
+            facts.action = Some(action.clone());
+        }
+    }
+    facts
+}
+
+/// Returns the first undefined use in `uses`, if any.
+fn first_undefined_use<'a>(
+    uses: &'a [(BindingId, String)],
+    definitions: &[BindingId],
+) -> Option<&'a (BindingId, String)> {
+    uses.iter()
+        .find(|(binding, _)| !definitions.contains(binding))
+}
+
+/// Returns the first error at one operation, ranking scope before action.
+fn operation_error(
+    id: &ObligationId,
+    facts: &OperationFacts,
+    definitions: &[BindingId],
+    identities: &[ObligationId],
+) -> Option<OracleError> {
+    if let Some((binding, argument)) = first_undefined_use(&facts.uses, definitions) {
+        return Some(OracleError::UndefinedBinding {
+            binding: binding.clone(),
+            site: id.clone(),
+            argument: argument.clone(),
+        });
+    }
+    if let Some(binding) = &facts.definition
+        && definitions.contains(binding)
+    {
+        return Some(OracleError::DuplicateBinding {
+            binding: binding.clone(),
+            site: id.clone(),
+        });
+    }
+    if identities.contains(id) {
+        return Some(OracleError::DuplicateIdentity { id: id.clone() });
+    }
+    facts
+        .action_conflict
+        .clone()
+        .map(|action| OracleError::InconsistentAction {
+            action,
+            site: id.clone(),
+        })
+}
+
 /// Predicts the validator's outcome by scanning operations directly.
 pub(super) fn oracle(operations: &[Operation], requires_witness: bool) -> Result<(), OracleError> {
     let mut definitions: Vec<BindingId> = Vec::new();
@@ -153,63 +241,21 @@ pub(super) fn oracle(operations: &[Operation], requires_witness: bool) -> Result
     for operation in operations {
         let view = operation.view();
         let id = view.id().clone();
-        let mut uses = Vec::new();
-        let mut definition = None;
-        let mut action_conflict = None;
-        match view {
-            OperationView::Symbolic { binding, .. } => definition = Some(binding.clone()),
-            OperationView::Assume { .. }
-            | OperationView::Assert { .. }
-            | OperationView::Cover { .. } => {}
-            OperationView::Invoke { invocation, .. } => {
-                definition = invocation.result().cloned();
-                for argument in invocation.arguments() {
-                    collect_argument_uses(argument.value(), argument.parameter().name(), &mut uses);
-                }
-                let action = invocation.action();
-                if seen_actions
-                    .iter()
-                    .find(|previous| previous.name() == action.name())
-                    .is_some_and(|previous| !signatures_agree(previous, action))
-                {
-                    action_conflict = Some(action.name().clone());
-                }
-                seen_actions.push(action.clone());
-            }
+        let facts = operation_facts(view, &seen_actions);
+        if let Some(error) = operation_error(&id, &facts, &definitions, &identities) {
+            return Err(error);
         }
-        if let Some((binding, argument)) = uses
-            .iter()
-            .find(|(binding, _)| !definitions.contains(binding))
-        {
-            return Err(OracleError::UndefinedBinding {
-                binding: binding.clone(),
-                site: id,
-                argument: argument.clone(),
-            });
+        if let Some(binding) = &facts.definition {
+            definitions.push(binding.clone());
         }
-        if let Some(binding) = &definition
-            && definitions.contains(binding)
-        {
-            return Err(OracleError::DuplicateBinding {
-                binding: binding.clone(),
-                site: id,
-            });
-        }
-        if identities.contains(&id) {
-            return Err(OracleError::DuplicateIdentity { id });
-        }
-        if let Some(action) = action_conflict {
-            return Err(OracleError::InconsistentAction { action, site: id });
-        }
-        if let Some(binding) = definition {
-            definitions.push(binding);
+        if let Some(action) = facts.action {
+            seen_actions.push(action);
         }
         identities.push(id);
     }
-    let has_source_witness = operations.iter().any(|operation| match operation.view() {
-        OperationView::Cover { id, .. } => id.section() == PlanSection::Witness,
-        _ => false,
-    });
+    let has_source_witness = operations
+        .iter()
+        .any(|operation| operation.view().is_source_witness());
     if requires_witness && !has_source_witness {
         return Err(OracleError::MissingWitness);
     }

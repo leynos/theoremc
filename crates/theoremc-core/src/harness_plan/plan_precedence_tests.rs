@@ -8,6 +8,8 @@
 //! operations, multiple scope failures in one operation, nested argument paths,
 //! and missing-witness ordering.
 
+use rstest::rstest;
+
 use super::plan_oracle::{
     OracleError, binding_arg, compare_outcome, literal_arg, pair_action, pair_map,
 };
@@ -46,16 +48,27 @@ fn an_earlier_action_conflict_survives_a_later_scope_error() {
     );
 }
 
-#[test]
-fn scope_precedes_action_at_the_same_operation() {
+#[rstest]
+#[case::same_operation_scope_precedes_action("x", "missing", 1)]
+#[case::earlier_scope_outranks_later_action("missing", "x", 0)]
+fn scope_precedes_action_at_the_same_or_earlier_operation(
+    #[case] first_binding: &str,
+    #[case] second_binding: &str,
+    #[case] expected_site: usize,
+) {
     let operations = vec![
         test_fixtures::symbolic_x(),
-        Operation::do_call(0, call_action("demo.first"), &binding_map("x"), None)
-            .expect("the call must succeed"),
+        Operation::do_call(
+            0,
+            call_action("demo.first"),
+            &binding_map(first_binding),
+            None,
+        )
+        .expect("the call must succeed"),
         Operation::do_call(
             1,
             action_with("demo.first", "&mut u8"),
-            &binding_map("missing"),
+            &binding_map(second_binding),
             None,
         )
         .expect("the call must succeed"),
@@ -65,36 +78,10 @@ fn scope_precedes_action_at_the_same_operation() {
         error,
         OracleError::UndefinedBinding {
             binding: BindingId::source("missing").expect("binding"),
-            site: ObligationId::root(PlanSection::Do, 1),
+            site: ObligationId::root(PlanSection::Do, expected_site),
             argument: "value".to_owned(),
         },
-        "at one operation, scope is reported before action consistency",
-    );
-}
-
-#[test]
-fn an_earlier_scope_error_outranks_a_later_action_conflict() {
-    let operations = vec![
-        test_fixtures::symbolic_x(),
-        Operation::do_call(0, call_action("demo.first"), &binding_map("missing"), None)
-            .expect("the call must succeed"),
-        Operation::do_call(
-            1,
-            action_with("demo.first", "&mut u8"),
-            &binding_map("x"),
-            None,
-        )
-        .expect("the call must succeed"),
-    ];
-    let error = compare_outcome(strict(), operations).expect_err("the plan is invalid");
-    assert_eq!(
-        error,
-        OracleError::UndefinedBinding {
-            binding: BindingId::source("missing").expect("binding"),
-            site: ObligationId::root(PlanSection::Do, 0),
-            argument: "value".to_owned(),
-        },
-        "the earlier scope error outranks a later action conflict",
+        "scope outranks an action conflict at the same operation, and an earlier scope error outranks a later conflict",
     );
 }
 
