@@ -12,6 +12,8 @@ use crate::schema::TheoremName;
     "theorems/nested/idempotence.theorem"
 )]
 #[case::bare_file("idempotence.theorem", "idempotence.theorem")]
+#[case::current_dir("./theorems/proof.theorem", "./theorems/proof.theorem")]
+#[case::inner_current_dir("theorems/./proof.theorem", "theorems/./proof.theorem")]
 fn a_relative_path_is_normalized(#[case] input: &str, #[case] expected: &str) {
     let path = TheoremPath::try_new(input).expect("a relative path is accepted");
     assert_eq!(path.as_str(), expected, "separators normalize to '/'");
@@ -24,7 +26,6 @@ fn a_relative_path_is_normalized(#[case] input: &str, #[case] expected: &str) {
 #[case::windows_drive_relative("C:proof.theorem")]
 #[case::leading_parent("../escape.theorem")]
 #[case::inner_parent("theorems/../escape.theorem")]
-#[case::current_dir("./theorems/proof.theorem")]
 fn an_unsafe_path_is_rejected(#[case] input: &str) {
     assert!(
         TheoremPath::try_new(input).is_err(),

@@ -1787,6 +1787,9 @@ index), an `EvidencePlan` (vacuity policy plus backend-indexed Kani evidence),
 and a finite ordered list of `Operation`s. An `ObligationId` is
 `section[position]` with a zero-based position, and its section always agrees
 with its operation's kind because the typed constructors derive both.
+`TheoremPath` rejects absolute paths, Windows drive prefixes on every host, and
+`..` segments, while preserving `./` components as the existing theorem-file
+policy does; canonical removal of leading `./` remains roadmap 4.2.2.
 
 Binding, parameter, and record-field names are distinct validated newtypes;
 source binding names reject `_` and the reserved renderer prefix `__theoremc`.
@@ -1795,7 +1798,10 @@ canonical token text, and compare by the canonical text. Every author-written
 predicate is an explicit `Predicate::OpaqueRust`. Argument values are a
 literal, a binding reference, or a list; struct-literal records appear only at
 an argument root and only for a declared path type with no generic arguments,
-after removing at most one reference layer.
+after removing parentheses and at most one reference layer. Passing modes
+unwrap parenthesized types as well as parser groups: `(&u8)` is a shared borrow
+and `(&mut u8)` is a mutable borrow. `InvocationSite::Let` requires a result
+binding at both `Operation::let_call` and `ResolvedInvocation::try_new`.
 
 Plans exist only through `HarnessPlan::try_new`, which validates every
 plan-level invariant: no use before its definition, no repeated binding, no
@@ -1829,7 +1835,9 @@ The proof covers the flat scan only. Operation decoding, leaf validity,
 action-signature consistency, opaque-expression validity, Rust compilation,
 backend capability, and theorem execution each carry their own evidence:
 `rstest` tables for the adapter, an independent exhaustive oracle, generated
-differential tests, and the validator's precedence tests. Nested `maybe` scopes
+differential tests, and the validator's precedence tests. The generated
+differential run compares 1,024 sampled sequences with the production kernel
+and asserts minimum counts for every non-vacuity class. Nested `maybe` scopes
 arrive in roadmap 5.2.3, and roadmap 5.2.4 must extend or generalize this
 kernel with a scope stack.
 

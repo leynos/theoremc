@@ -80,6 +80,14 @@ mod kernel_oracle_tests;
 mod kernel_property_tests;
 
 #[cfg(test)]
+#[path = "kernel_differential_tests.rs"]
+mod kernel_differential_tests;
+
+#[cfg(test)]
+#[path = "kernel_classification_tests.rs"]
+mod kernel_classification_tests;
+
+#[cfg(test)]
 #[path = "identity_tests.rs"]
 mod identity_tests;
 
@@ -130,6 +138,10 @@ mod boundary_parser;
 #[cfg(test)]
 #[path = "boundary_tests.rs"]
 mod boundary_tests;
+
+#[cfg(test)]
+#[path = "boundary_identity_tests.rs"]
+mod boundary_identity_tests;
 
 #[cfg(test)]
 #[path = "display_tests.rs"]

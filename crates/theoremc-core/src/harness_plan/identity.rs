@@ -28,6 +28,11 @@ use crate::schema::TheoremName;
 /// prefixes (`C:/...` or `C:relative`) are rejected on every host, so a plan
 /// validated on Unix cannot smuggle in a Windows absolute path.
 ///
+/// A current-directory component (`./theorems/proof.theorem`) is accepted and
+/// preserved unchanged, matching the existing theorem-file path policy. Removing
+/// leading `./` is deferred to the canonical external theorem identifier work
+/// (roadmap 4.2.2) rather than performed inconsistently here.
+///
 /// # Examples
 ///
 /// ```
@@ -36,6 +41,10 @@ use crate::schema::TheoremName;
 /// let path = TheoremPath::try_new(r"theorems\nested\idempotence.theorem")
 ///     .expect("a relative path is accepted");
 /// assert_eq!(path.as_str(), "theorems/nested/idempotence.theorem");
+///
+/// let current_dir = TheoremPath::try_new("./theorems/proof.theorem")
+///     .expect("a current-directory component is accepted");
+/// assert_eq!(current_dir.as_str(), "./theorems/proof.theorem");
 ///
 /// assert!(TheoremPath::try_new("/etc/theorem").is_err(), "absolute paths are rejected");
 /// assert!(TheoremPath::try_new("../escape.theorem").is_err(), "parent traversal is rejected");
@@ -49,7 +58,7 @@ impl TheoremPath {
     /// # Errors
     ///
     /// Returns [`PathError`] when the path is empty, absolute, or contains a
-    /// `..` or `.` segment.
+    /// `..` segment.
     pub fn try_new(path: impl AsRef<str>) -> Result<Self, PathError> {
         let normalized = normalize_path_separators(path.as_ref());
         if normalized.is_empty() {
@@ -58,10 +67,7 @@ impl TheoremPath {
         if normalized.starts_with('/') || has_windows_drive_prefix(&normalized) {
             return Err(PathError::Absolute { path: normalized });
         }
-        if normalized
-            .split('/')
-            .any(|segment| segment == ".." || segment == ".")
-        {
+        if normalized.split('/').any(|segment| segment == "..") {
             return Err(PathError::NotRelative { path: normalized });
         }
         Ok(Self(normalized))
@@ -112,8 +118,8 @@ pub enum PathError {
         /// The normalized path that was rejected.
         path: String,
     },
-    /// The path climbed out of the package or named the current directory.
-    #[error("theorem path '{path}' must not contain '.' or '..' segments")]
+    /// The path climbed out of the package.
+    #[error("theorem path '{path}' must not contain '..' segments")]
     NotRelative {
         /// The normalized path that was rejected.
         path: String,

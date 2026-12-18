@@ -159,15 +159,17 @@ impl ResolvedInvocation {
     ///
     /// # Errors
     ///
-    /// Returns [`InvocationError`] when an argument names no declared
-    /// parameter, a declared parameter has no argument, or a record argument
-    /// targets a parameter type that cannot name a struct.
+    /// Returns [`InvocationError`] when a `let` site has no result binding, an
+    /// argument names no declared parameter, a declared parameter has no
+    /// argument, or a record argument targets a parameter type that cannot name
+    /// a struct.
     pub fn try_new(
         site: InvocationSite,
         action: ResolvedAction,
         arguments: &IndexMap<ParameterName, ArgumentValue>,
         result: Option<BindingId>,
     ) -> Result<Self, InvocationError> {
+        reject_missing_let_result(site, result.as_ref(), &action)?;
         let ordered = order_arguments(&action, arguments)?;
         Ok(Self {
             site,
@@ -266,6 +268,23 @@ impl<'a> ResolvedInvocationView<'a> {
     pub const fn result(self) -> Option<&'a BindingId> {
         self.result
     }
+}
+
+/// Rejects a `let` site that failed to bind a result.
+fn reject_missing_let_result(
+    site: InvocationSite,
+    result: Option<&BindingId>,
+    action: &ResolvedAction,
+) -> Result<(), InvocationError> {
+    if matches!(site, InvocationSite::Let(_)) && result.is_none() {
+        return Err(InvocationError {
+            action: action.name().clone(),
+            parameter: None,
+            kind: InvocationErrorKind::MissingLetResult,
+            path: None,
+        });
+    }
+    Ok(())
 }
 
 /// Returns the arguments in declared parameter order.

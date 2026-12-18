@@ -41,7 +41,11 @@ replace the installer or its digests.
 runs the mirror tripwire that keeps the proved copies equal to production.
 
 CI runs the same commands through the shared `install-prover-tools` action in
-`.github/workflows/verus.yml`.
+`.github/workflows/verus.yml`. The required `build-test` lane in
+`.github/workflows/ci.yml` also detects changes to the covered proof paths and
+runs the pinned `make install-verus` and `make verus` targets, so proof changes
+cannot merge without a proof under the repository's `main-required-checks`
+ruleset.
 
 ## Mirror rule
 
@@ -50,12 +54,14 @@ Each production kernel body sits between `// MIRROR-BEGIN <name>` and
 `crates/theoremc-core/src/harness_plan`, and the Verus `exec fn` body sits
 between the same markers in `verus/`. Proof-only lines in the mirror carry a
 trailing `// ghost` tag. The tripwire in
-`crates/theoremc-runner/tests/verus_mirror.rs` validates that each tagged line
-is proof-only (empty, loop invariant/decreases clause, proof block, ghost
-assertion, or ghost binding), rejects executable lines hidden behind the tag,
-drops comments and validated tags, collapses whitespace, and requires the two
-bodies to be equal. The checker covers marked executable text only; it does not
-check signatures, data definitions, callers, or adapter semantics.
+`crates/theoremc-runner/tests/verus_mirror.rs` and its `tests/mirror_support`
+normalizer validate that each tagged line is proof-only (empty, loop
+invariant/decreases clause, proof block, ghost assertion, or ghost binding),
+reject executable lines hidden behind the tag, reject executable text after a
+closed proof block or complete ghost statement, drop comments and validated
+tags, collapse whitespace, and require the two bodies to be equal. The checker
+covers marked executable text only; it does not check signatures, data
+definitions, callers, or adapter semantics.
 
 A change to a proved kernel therefore needs the same textual change in its
 mirror. Verus files contain no `assume`, `admit`, or

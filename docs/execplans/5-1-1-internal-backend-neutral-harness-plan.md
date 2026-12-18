@@ -415,6 +415,69 @@ The measured comparisons and estimates appear under Plan of work.
     `plan_precedence_tests.rs`, and `verus_mirror.rs`. Those files were
     refactored into smaller helpers and a parameterized precedence test; each
     now scores 10.0 and `cs delta 86e811f3` reports no new findings.
+- [x] (2026-12-18) Assessment repairs for
+  `5-1-1-completeness-2026-12-18-b` and `5-1-1-proof-2026-12-18-b` (base
+  `86e811f3`, head `9b826046`, plan blob
+  `9b376df92ac9c0f763d47cd4ae8314fccb995e62`):
+  - Parentheses and parser groups are transparent for passing modes and
+    record targets: `(&u8)` is a shared borrow, `(&mut u8)` a mutable borrow,
+    and `(Config)`, `(&Config)` and `&(Config)` accept records. Shared and
+    mutable parenthesized cases are in the passing-mode table.
+  - `TheoremPath` accepts and preserves safe current-directory components such
+    as `./theorems/proof.theorem`, matching the existing theorem-file policy;
+    `..`, absolute paths, and Windows drive prefixes remain rejected, and
+    leading `./` removal stays deferred to roadmap 4.2.2.
+  - `ResolvedInvocation::try_new` enforces the `Let` result invariant with
+    `InvocationErrorKind::MissingLetResult`; `Operation::let_call` already
+    supplied a result. A regression covers rejection at a `let` site and
+    acceptance of an unbound `do` site.
+  - The boundary predicate fails on every finding, `syn` is a forbidden crate,
+    and seeded controls exercise the same predicate for a forbidden `syn`
+    import, a schema glob import, a whole-schema import, and a parse failure.
+    The identity-projection tests moved to `boundary_identity_tests.rs`.
+  - The mirror normalizer now rejects executable text after a closed proof
+    block or complete ghost statement, and executable text on an invariant
+    line. It rejects `proof { } return None; // ghost`, multiline proof
+    closers with trailing code, `assert(x); return None; // ghost`, and
+    `let ghost ...; return None; // ghost`; all 21 existing mirrors still
+    normalize cleanly. The normalizer lives in `tests/mirror_support`. Its
+    statement scanner was split into delimiter-state helpers for CodeScene;
+    the file scores 10.0 and `cs delta` reports no findings.
+  - The generated differential run uses 1,024 cases with fixed seed
+    `0x5A110511`, compares every sampled sequence with the production kernel,
+    records proptest's minimized counterexample on failure, and asserts
+    non-vacuity minimum counts. Counts on the recorded seed: cases 1,024,
+    accepted with a use 193, accepted with three events 183, undefined use 678,
+    self-reference 86, forward reference 330, duplicate definition 4, duplicate
+    identity 16, first violation at index two 30, competing violations in one
+    event 535. The case generator mixes arbitrary sequences with repaired
+    well-formed prefixes over the same key space so accepted-with-use cases are
+    non-vacuous while invalid shapes remain reachable.
+  - Control: mutating the validator selector to always return the scope
+    candidate makes
+    `an_earlier_action_conflict_survives_a_later_scope_error` fail with
+    `UndefinedBinding` instead of `InconsistentAction`; restoring the selector
+    passes. Logs: `/tmp/pr259-scope-first-mutation.out` and
+    `/tmp/pr259-scope-first-restored.out`.
+  - Timing evidence (debug profile): the exhaustive oracle test runs all
+    254,080 sequences in 0.39 s (0.515 s including Cargo), under the five
+    second limit; the 2,048-event collision-free long-prefix late-error cases
+    (undefined use, duplicate definition, duplicate identity) pass in 0.20 s
+    with the production kernel's linear membership. Logs:
+    `/tmp/pr259-oracle-timing.out` and `/tmp/pr259-long-prefix-timing.out`.
+  - Required-check enforcement: the active `main-required-checks` ruleset
+    (`id` 19842996) requires only `build-test`, and the classic protection
+    endpoint returns 403. To satisfy the covered-file proof requirement under
+    that ruleset, `.github/workflows/ci.yml` now detects changes to the proof
+    paths inside a shell step (without a step-level `if:`, which would violate
+    the lint CI contract) and runs the pinned `make install-verus` and
+    `make verus` targets in `build-test`; `verus.yml` remains the
+    path-filtered and scheduled proof workflow. A contract test in
+    `tests/verus_makefile_contract.rs` pins this wiring.
+  - Size reconciliation is recorded in D25 with every category measured
+    independently against `86e811f3`, including the fixture, production and
+    named-test overruns found during this review.
+
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
   covered by the candidate gates, with hosted checks tracked on PR #259.
@@ -687,15 +750,37 @@ and current verification dependencies appear in Context and orientation.
   therefore survives a scope error at index 2. A clean structural result
   precedes any check for a missing witness.
 - D25 (2026-12-18). Accept the size-tolerance overruns required by the
-  approved scope and the assessment repairs. Compared with `86e811f3`
-  (`git diff --find-renames --numstat` plus untracked files), the branch has 68
-  changed non-ExecPlan files against the 45-file tolerance, 2,170 net Verus
-  lines against 1,000, and 10,838 total Rust and Verus net lines against 7,400.
-  Every code file remains within the 400-line limit; the largest are
-  `verus_mirror.rs` (386 lines), `values.rs` (385 lines), `boundary_tests.rs`
-  (375 lines), `operation_tests.rs` (369 lines), and `proofs_support.rs` (366
-  lines). The overruns fund the exact `L-first` and `L-renaming` proofs, the
-  operation oracle, the syntax-aware boundary checker and controls, the
+  approved scope and the assessment repairs. Comparison base is `86e811f3`
+  (`git diff --find-renames --numstat` plus untracked files; mixed hunks
+  inspected with `git diff --unified=0`). Every category is measured
+  independently, and each changed line counted once; snapshot lines (226) and
+  generated lockfile lines (1) are excluded from line totals but the snapshot
+  and lockfile are included in the changed-file count. The changed non-ExecPlan
+  file count is 74 against the 45-file tolerance; production Rust is 3,252 net
+  lines excluding Rustdoc example blocks (3,714 in the files, less 462 lines in
+  70 fence pairs and content) against 1,600; fixtures are 532 net lines
+  excluding their Rustdoc example block (540 total, less 8) against 350; named
+  unit, integration, snapshot, and boundary tests are 3,476 net lines against
+  1,000; Verus specification, proofs, and mirror are 2,515 net lines (2,170 in
+  `verus/`, 40 in `verus_mirror.rs`, 305 in `mirror_support`) against 1,000;
+  and total code is 11,462 net Rust and Verus lines against 7,400. The
+  remaining categories are within tolerance: Rustdoc examples 470 lines
+  including 78 fence lines (392 content lines) against 650; exhaustive oracle
+  and coverage classification 854 lines (308 `kernel_oracle_tests`, 221
+  `kernel_classification_tests`, 325 `plan_oracle`) against 1,100; property and
+  generated tests 363 lines (149 `kernel_property_tests`, 214
+  `kernel_differential_tests`) against 1,050; M1-M7 negative controls have no
+  dedicated files or net lines (they are disposable one-line source mutations
+  over existing tests recorded in Progress) against 650; configuration 23 lines
+  (the two workflows, `.gitignore`, and the `insta` manifest line) against 200;
+  and documentation 121 lines (`docs/theoremc-design.md`,
+  `docs/developers-guide.md`, `docs/roadmap.md`, `docs/contents.md`, and
+  `tools/verus/README.md`) against 700. Every code file remains within the
+  400-line limit; the largest are `invocation_tests.rs` (395 lines),
+  `values.rs` (385), `operation_tests.rs` (369), `proofs_support.rs` (366), and
+  `invocation.rs` (340). The overruns fund the exact `L-first` and `L-renaming`
+  proofs, the operation oracle, the syntax-aware boundary checker and controls,
+  the 1,024-case differential accounting, the ghost-line hardening, the
   longhand snapshot, and the splits that keep each file under 400 lines.
   Removing that evidence would leave the assessment findings unresolved.
   Date/Author: 2026-12-18, implementation agent, under the user's standing
@@ -703,15 +788,20 @@ and current verification dependencies appear in Context and orientation.
 
 ## Outcomes & retrospective
 
-The implementation is complete and the 2026-12-17 completeness and proof
-assessment findings have been repaired. The candidate now has the internal
-backend-neutral plan, the exact verified flat scope kernel with renaming
-preservation, a stronger production-to-mirror boundary, an operation-level
-independent oracle, argument-permutation and record-target evidence, a
-syntax-aware import and type-graph boundary checker, seeded negative controls,
-and the representative snapshot. The remaining delivery steps are the renewed
-candidate-bound assessments, hosted required checks, readiness, formal
-CodeRabbit review, and merge; the size-tolerance decision is recorded as D25.
+The implementation is complete and the 2026-12-17 and 2026-12-18 completeness
+and proof assessment findings have been repaired. The candidate now has the
+internal backend-neutral plan, the exact verified flat scope kernel with
+renaming preservation, a stronger production-to-mirror boundary with strict
+ghost-line and executable-text validation, an operation-level independent
+oracle, parenthesized-reference and current-directory path handling, the
+standalone `Let` result invariant, argument-permutation and record-target
+evidence, a syntax-aware import and type-graph boundary checker that fails on
+every finding, seeded negative controls, generated differential accounting with
+minimum class counts, debug-profile timing evidence, required-lane proof
+enforcement, and the representative snapshot. The remaining delivery steps are
+the renewed candidate-bound assessments, hosted required checks, readiness,
+formal CodeRabbit review, and merge; the size-tolerance decision is recorded as
+D25.
 
 ## Context and orientation
 
@@ -1121,7 +1211,10 @@ binding keys and six identity keys, for 1,024 cases. Record non-vacuity classes
 and assert minimum counts for: accepted with a use, accepted with three events,
 undefined use, self-reference, forward reference, duplicate definition,
 duplicate identity, first violation at index two, and competing violations in
-one event. Record the seed and minimized counterexample on failure.
+one event. Record the seed and minimized counterexample on failure. The
+deterministic run uses seed `0x5A110511`, compares every sampled case with the
+production kernel, and mixes arbitrary sequences with repaired well-formed
+prefixes so accepted cases with uses are non-vacuous.
 
 ### Mandatory mirror and negative controls
 
@@ -1304,8 +1397,11 @@ module to its module declarations. Run `make install-verus` and then
 production kernel, `Makefile`, and Verus tooling. The workflow must invoke the
 existing `make verus` target. Keep `make verus` out of `make test`,
 `make lint`, and `make all`, as prescribed by 4.4.1. The proof target is a
-required CI check for files it covers. The mirror checker remains part of
-mandatory `make test` and its CI gate.
+required CI check for files it covers: because the repository ruleset requires
+only `build-test`, that lane detects changes to the covered proof paths and
+runs the pinned `make install-verus` and `make verus` targets, while
+`verus.yml` stays the path-filtered and scheduled proof workflow. The mirror
+checker remains part of mandatory `make test` and its CI gate.
 
 Acceptance: Verus reports zero errors for the default proof entry. Verus
 rejects an intentional defect to a proved property. The mirror checker rejects
@@ -1704,3 +1800,11 @@ add `insta = "1.47.2"` for snapshots.
   expanded boundary parser and controls, snapshot, and file splits) and the D25
   size-tolerance decision; rebased onto `main` at `86e811f3` and reran all
   local gates green.
+- 2026-12-18: recorded the second completeness and proof assessment repairs
+  (parenthesized reference passing modes, accepted current-directory theorem
+  path segments, enforced `Let` result invariant, fail-closed boundary
+  predicate with `syn` forbidden and seeded controls, stricter ghost-line
+  validation rejecting trailing executable text, complete 1,024-case
+  differential classification and minimum counts, scope-first validator
+  mutation control, debug-profile oracle and long-prefix timings, required
+  `build-test` proof-lane enforcement, and full per-category D25 accounting).

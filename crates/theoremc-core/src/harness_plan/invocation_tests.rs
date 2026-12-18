@@ -37,6 +37,11 @@ fn integer(value: i64) -> ArgumentValue {
     ArgumentValue::value(PlanValue::from(PlanLiteral::Integer(value)))
 }
 
+/// Builds the result binding a `let` site requires.
+fn let_result() -> BindingId {
+    BindingId::source("result").expect("a legal binding name")
+}
+
 #[test]
 fn arguments_follow_declared_order() {
     let action = test_fixtures::combine_action();
@@ -51,8 +56,13 @@ fn arguments_follow_declared_order() {
         ),
     ]);
 
-    let invocation = ResolvedInvocation::try_new(InvocationSite::Let(0), action, &supplied, None)
-        .expect("complete arguments");
+    let invocation = ResolvedInvocation::try_new(
+        InvocationSite::Let(0),
+        action,
+        &supplied,
+        Some(let_result()),
+    )
+    .expect("complete arguments");
 
     let order: Vec<&str> = invocation
         .arguments()
@@ -84,8 +94,13 @@ fn an_undeclared_argument_is_rejected() {
         ),
     ]);
 
-    let error = ResolvedInvocation::try_new(InvocationSite::Let(0), action, &supplied, None)
-        .expect_err("an undeclared argument is refused");
+    let error = ResolvedInvocation::try_new(
+        InvocationSite::Let(0),
+        action,
+        &supplied,
+        Some(let_result()),
+    )
+    .expect_err("an undeclared argument is refused");
 
     assert_eq!(
         error.kind,
@@ -111,8 +126,13 @@ fn a_missing_argument_is_rejected() {
         integer(1),
     )]);
 
-    let error = ResolvedInvocation::try_new(InvocationSite::Let(0), action, &supplied, None)
-        .expect_err("a missing argument is refused");
+    let error = ResolvedInvocation::try_new(
+        InvocationSite::Let(0),
+        action,
+        &supplied,
+        Some(let_result()),
+    )
+    .expect_err("a missing argument is refused");
 
     assert_eq!(
         error.kind,
@@ -139,7 +159,7 @@ fn a_record_for_a_generic_parameter_is_rejected() {
         InvocationSite::Let(0),
         action_with("Vec<u8>"),
         &supplied,
-        None,
+        Some(let_result()),
     )
     .expect_err("a record needs a path type");
 
@@ -170,13 +190,44 @@ fn a_record_for_a_shared_path_parameter_is_accepted() {
         InvocationSite::Let(0),
         action_with("&Config"),
         &supplied,
-        None,
+        Some(let_result()),
     )
     .expect("a path type accepts a record");
     assert_eq!(
         invocation.arguments().len(),
         1,
         "the record argument fills its parameter",
+    );
+}
+
+#[test]
+fn a_let_invocation_requires_a_result_binding() {
+    let supplied = IndexMap::from([(
+        ParameterName::try_new("value").expect("parameter"),
+        binding("x"),
+    )]);
+    let error =
+        ResolvedInvocation::try_new(InvocationSite::Let(0), action_with("&u8"), &supplied, None)
+            .expect_err("a let site without a result is refused");
+
+    assert_eq!(
+        error.kind,
+        InvocationErrorKind::MissingLetResult,
+        "the error is the let-result invariant, got {:?}",
+        error.kind,
+    );
+    assert_eq!(
+        error.parameter, None,
+        "the missing result names no parameter",
+    );
+    assert!(
+        error.to_string().contains("demo.call"),
+        "the message names the action, got {error}",
+    );
+    assert!(
+        ResolvedInvocation::try_new(InvocationSite::Do(0), action_with("&u8"), &supplied, None,)
+            .is_ok(),
+        "a do site may still omit a result",
     );
 }
 

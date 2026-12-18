@@ -89,6 +89,23 @@ jobs:
         run: cargo install cargo-nextest --version 0.9.145 --locked
       - name: Test
         run: make test
+      # The ruleset requires only this build-test lane. Covered proof changes
+      # must therefore run the pinned Verus target here as well as in the
+      # path-filtered Verus workflow, so they cannot merge without a proof.
+      # The coverage check stays in shell rather than a step-level `if:` so the
+      # required lane never makes the lint gate conditional.
+      - name: Verify covered proof changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            changed=$(git diff --name-only "$BASE_SHA...HEAD")
+            if ! printf '%s\n' "$changed" | grep -Eq '^(verus/|tools/verus/|tools/rust-prover-tools/|crates/theoremc-runner/src/capture\.rs$|crates/theoremc-runner/src/binding_kernel\.rs$|crates/theoremc-core/src/harness_plan/|crates/theoremc-runner/tests/verus_mirror\.rs$|tests/verus_makefile_contract\.rs$|Makefile$|\.github/workflows/(verus|ci)\.yml$)'; then
+              exit 0
+            fi
+          fi
+          make install-verus
+          make verus
 
   coverage:
     runs-on: ubuntu-latest
