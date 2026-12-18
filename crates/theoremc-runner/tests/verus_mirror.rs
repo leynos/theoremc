@@ -9,21 +9,12 @@
 use pretty_assertions::assert_eq;
 
 /// One source file that carries marked kernel bodies.
+#[derive(Clone, Copy)]
 struct Source {
     /// The repository-relative path, for diagnostics.
     label: &'static str,
     /// The file's contents.
     text: &'static str,
-}
-
-/// One kernel, named by its marker suffix.
-struct Kernel {
-    /// The marker suffix, matching `MIRROR-BEGIN` and `MIRROR-END`.
-    name: &'static str,
-    /// The production file.
-    production: Source,
-    /// The Verus mirror.
-    mirror: Source,
 }
 
 const PRODUCTION_CAPTURE: Source = Source {
@@ -87,112 +78,57 @@ const MIRROR_SCOPE: Source = Source {
     )),
 };
 
-const KERNELS: [Kernel; 21] = [
-    Kernel {
-        name: "capture_push",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
-    },
-    Kernel {
-        name: "capture_push_byte",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
-    },
-    Kernel {
-        name: "capture_copy_range",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE_TAIL,
-    },
-    Kernel {
-        name: "capture_ordered_tail",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE_TAIL,
-    },
-    Kernel {
-        name: "capture_next_tail_start",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
-    },
-    Kernel {
-        name: "protected_key_at",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_position_of",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_find_key",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_contains_key",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_find_duplicate",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_bind_each",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
-    },
-    Kernel {
-        name: "protected_find_extra",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
-    },
-    Kernel {
-        name: "protected_bind_keys",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
-    },
-    Kernel {
-        name: "scope_ordinal_at",
-        production: PRODUCTION_SCOPE,
-        mirror: MIRROR_SCOPE,
-    },
-    Kernel {
-        name: "scope_event_at",
-        production: PRODUCTION_SCOPE,
-        mirror: MIRROR_SCOPE,
-    },
-    Kernel {
-        name: "scope_use_at",
-        production: PRODUCTION_SCOPE,
-        mirror: MIRROR_SCOPE,
-    },
-    Kernel {
-        name: "scope_contains_ordinal",
-        production: PRODUCTION_SCOPE,
-        mirror: MIRROR_SCOPE,
-    },
-    Kernel {
-        name: "scope_first_undefined_use",
-        production: PRODUCTION_SCOPE,
-        mirror: MIRROR_SCOPE,
-    },
-    Kernel {
-        name: "scope_violation_kind",
-        production: PRODUCTION_SCOPE,
-        mirror: MIRROR_SCOPE,
-    },
-    Kernel {
-        name: "scope_definition_repeats",
-        production: PRODUCTION_SCOPE,
-        mirror: MIRROR_SCOPE,
-    },
-    Kernel {
-        name: "scope_first_violation",
-        production: PRODUCTION_SCOPE,
-        mirror: MIRROR_SCOPE,
-    },
+/// Every mirrored kernel as `(marker name, production, mirror)`.
+const KERNELS: [(&str, Source, Source); 21] = [
+    ("capture_push", PRODUCTION_CAPTURE, MIRROR_CAPTURE),
+    ("capture_push_byte", PRODUCTION_CAPTURE, MIRROR_CAPTURE),
+    (
+        "capture_copy_range",
+        PRODUCTION_CAPTURE,
+        MIRROR_CAPTURE_TAIL,
+    ),
+    (
+        "capture_ordered_tail",
+        PRODUCTION_CAPTURE,
+        MIRROR_CAPTURE_TAIL,
+    ),
+    (
+        "capture_next_tail_start",
+        PRODUCTION_CAPTURE,
+        MIRROR_CAPTURE,
+    ),
+    ("protected_key_at", PRODUCTION_BINDING, MIRROR_BINDING_SCAN),
+    (
+        "protected_position_of",
+        PRODUCTION_BINDING,
+        MIRROR_BINDING_SCAN,
+    ),
+    (
+        "protected_find_key",
+        PRODUCTION_BINDING,
+        MIRROR_BINDING_SCAN,
+    ),
+    (
+        "protected_contains_key",
+        PRODUCTION_BINDING,
+        MIRROR_BINDING_SCAN,
+    ),
+    (
+        "protected_find_duplicate",
+        PRODUCTION_BINDING,
+        MIRROR_BINDING_SCAN,
+    ),
+    ("protected_bind_each", PRODUCTION_BINDING, MIRROR_BINDING),
+    ("protected_find_extra", PRODUCTION_BINDING, MIRROR_BINDING),
+    ("protected_bind_keys", PRODUCTION_BINDING, MIRROR_BINDING),
+    ("scope_ordinal_at", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_event_at", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_use_at", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_contains_ordinal", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_first_undefined_use", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_violation_kind", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_definition_repeats", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_first_violation", PRODUCTION_SCOPE, MIRROR_SCOPE),
 ];
 
 /// Return the text between one kernel's markers.
@@ -213,19 +149,49 @@ fn extract(source: &Source, name: &str) -> Option<String> {
     None
 }
 
-/// Returns whether a mirror line's code is proof-only in the current context.
-fn is_proof_context_line(code: &str, in_proof: usize, in_invariant: bool) -> bool {
-    let trimmed = code.trim();
-    if in_proof > 0 || in_invariant {
-        return true;
+/// One mirror line split into its code and ghost-marker state.
+struct MirrorLine<'a> {
+    /// The code before any line comment.
+    code: &'a str,
+    /// Whether the raw line carries a `// ghost` marker.
+    has_ghost: bool,
+}
+
+impl<'a> MirrorLine<'a> {
+    /// Splits a raw mirror line into code and ghost-marker state.
+    fn new(raw: &'a str) -> Self {
+        let has_ghost = raw.contains("// ghost");
+        let code = raw
+            .find("//")
+            .map_or(raw, |at| raw.get(..at).unwrap_or_default());
+        Self { code, has_ghost }
     }
-    trimmed.is_empty()
+
+    /// Returns the code with surrounding whitespace removed.
+    fn trimmed(&self) -> &str {
+        self.code.trim()
+    }
+}
+
+/// Leading forms of proof-only lines that need no enclosing block.
+const PROOF_PREFIXES: [&str; 5] = [
+    "decreases ",
+    "proof {",
+    "assert(",
+    "assert forall",
+    "let ghost ",
+];
+
+/// Returns whether a mirror line's code is proof-only in the current context.
+fn is_proof_context_line(line: &MirrorLine<'_>, in_proof: usize, in_invariant: bool) -> bool {
+    let trimmed = line.trimmed();
+    in_proof > 0
+        || in_invariant
+        || trimmed.is_empty()
         || trimmed == "invariant"
-        || trimmed.starts_with("decreases ")
-        || trimmed.starts_with("proof {")
-        || trimmed.starts_with("assert(")
-        || trimmed.starts_with("assert forall")
-        || trimmed.starts_with("let ghost ")
+        || PROOF_PREFIXES
+            .iter()
+            .any(|prefix| trimmed.starts_with(prefix))
 }
 
 /// Tracks proof-block depth and invariant-clause state across mirror lines.
@@ -239,41 +205,69 @@ struct GhostState {
 
 impl GhostState {
     /// Rejects a mirror line whose ghost marker does not match its context.
-    fn validate(&self, offset: usize, code: &str, has_ghost: bool) -> Result<(), String> {
-        if !has_ghost {
-            return if self.in_proof > 0 || self.in_invariant {
-                Err(format!(
-                    "line {} is inside a proof or invariant context without a // ghost marker",
-                    offset + 1
-                ))
-            } else {
-                Ok(())
-            };
-        }
-        if is_proof_context_line(code, self.in_proof, self.in_invariant) {
-            Ok(())
-        } else {
-            Err(format!(
-                "line {} is tagged // ghost but is not proof-only: {}",
-                offset + 1,
-                code.trim()
-            ))
+    fn validate(&self, offset: usize, line: &MirrorLine<'_>) -> Result<(), String> {
+        let in_context = self.in_proof > 0 || self.in_invariant;
+        match (line.has_ghost, in_context) {
+            (false, true) => Err(unmarked_ghost_error(offset)),
+            (false, false) => Ok(()),
+            (true, _) if is_proof_context_line(line, self.in_proof, self.in_invariant) => Ok(()),
+            (true, _) => Err(executable_ghost_error(offset, line)),
         }
     }
 
-    /// Updates proof-block and invariant-clause state after validating one line.
-    fn advance(&mut self, trimmed: &str, code: &str) {
+    /// Updates proof-block and invariant-clause state after one line.
+    fn advance(&mut self, line: &MirrorLine<'_>) {
+        self.advance_invariant(line);
+        self.advance_proof_depth(line);
+    }
+
+    /// Tracks invariant and decreases clause boundaries.
+    fn advance_invariant(&mut self, line: &MirrorLine<'_>) {
+        let trimmed = line.trimmed();
         if trimmed == "invariant" {
             self.in_invariant = true;
         } else if self.in_invariant && trimmed.starts_with("decreases ") {
             self.in_invariant = false;
         }
-        if self.in_proof > 0 || trimmed.starts_with("proof {") {
-            let opens = code.chars().filter(|&c| c == '{').count();
-            let closes = code.chars().filter(|&c| c == '}').count();
-            self.in_proof = self.in_proof.saturating_add(opens).saturating_sub(closes);
-        }
     }
+
+    /// Tracks brace depth once a proof block is open.
+    fn advance_proof_depth(&mut self, line: &MirrorLine<'_>) {
+        if self.in_proof == 0 && !line.trimmed().starts_with("proof {") {
+            return;
+        }
+        let opens = line.code.chars().filter(|&c| c == '{').count();
+        let closes = line.code.chars().filter(|&c| c == '}').count();
+        self.in_proof = self.in_proof.saturating_add(opens).saturating_sub(closes);
+    }
+
+    /// Rejects a body that ends inside a proof or invariant context.
+    fn finish(&self) -> Result<(), String> {
+        if self.in_proof != 0 {
+            return Err("unterminated proof block in mirror body".to_owned());
+        }
+        if self.in_invariant {
+            return Err("unterminated invariant clause in mirror body".to_owned());
+        }
+        Ok(())
+    }
+}
+
+/// Formats the error for an unmarked line inside a proof context.
+fn unmarked_ghost_error(offset: usize) -> String {
+    format!(
+        "line {} is inside a proof or invariant context without a // ghost marker",
+        offset + 1
+    )
+}
+
+/// Formats the error for a ghost-tagged executable line.
+fn executable_ghost_error(offset: usize, line: &MirrorLine<'_>) -> String {
+    format!(
+        "line {} is tagged // ghost but is not proof-only: {}",
+        offset + 1,
+        line.trimmed()
+    )
 }
 
 /// Remove comments, drop validated proof-only ghost lines, and collapse
@@ -281,62 +275,47 @@ impl GhostState {
 fn normalized(body: &str, drop_ghost_lines: bool) -> Result<String, String> {
     let mut tokens = Vec::new();
     let mut state = GhostState::default();
-    for (offset, line) in body.lines().enumerate() {
-        let has_ghost = line.contains("// ghost");
-        let code = line
-            .find("//")
-            .map_or(line, |at| line.get(..at).unwrap_or_default());
+    for (offset, raw) in body.lines().enumerate() {
+        let line = MirrorLine::new(raw);
         if drop_ghost_lines {
-            state.validate(offset, code, has_ghost)?;
-            state.advance(code.trim(), code);
-            if has_ghost {
-                continue;
-            }
+            state.validate(offset, &line)?;
+            state.advance(&line);
         }
-        tokens.extend(code.split_whitespace());
+        if drop_ghost_lines && line.has_ghost {
+            continue;
+        }
+        tokens.extend(line.code.split_whitespace());
     }
-    if drop_ghost_lines && state.in_proof != 0 {
-        return Err("unterminated proof block in mirror body".to_owned());
-    }
-    if drop_ghost_lines && state.in_invariant {
-        return Err("unterminated invariant clause in mirror body".to_owned());
+    if drop_ghost_lines {
+        state.finish()?;
     }
     Ok(tokens.join(" "))
 }
 
 #[test]
 fn every_mirrored_kernel_matches_its_production_body() {
-    for kernel in &KERNELS {
-        let production = extract(&kernel.production, kernel.name).unwrap_or_else(|| {
-            panic!(
-                "{} has no MIRROR-BEGIN {}",
-                kernel.production.label, kernel.name
-            )
-        });
-        let mirror = extract(&kernel.mirror, kernel.name).unwrap_or_else(|| {
-            panic!(
-                "{} has no MIRROR-BEGIN {}",
-                kernel.mirror.label, kernel.name
-            )
-        });
+    for (name, production_source, mirror_source) in KERNELS {
+        let production = extract(&production_source, name)
+            .unwrap_or_else(|| panic!("{} has no MIRROR-BEGIN {name}", production_source.label));
+        let mirror = extract(&mirror_source, name)
+            .unwrap_or_else(|| panic!("{} has no MIRROR-BEGIN {name}", mirror_source.label));
         assert!(
             !production.trim().is_empty(),
-            "{} marks {} with an empty body",
-            kernel.production.label,
-            kernel.name
+            "{} marks {name} with an empty body",
+            production_source.label
         );
         let mirror_normalized = normalized(&mirror, true).unwrap_or_else(|error| {
             panic!(
-                "{} ghost-line validation failed for {}: {error}",
-                kernel.mirror.label, kernel.name
+                "{} ghost-line validation failed for {name}: {error}",
+                mirror_source.label
             )
         });
         let production_normalized =
             normalized(&production, false).expect("production has no ghost validation");
         assert_eq!(
             mirror_normalized, production_normalized,
-            "the Verus mirror of {} has drifted from {}",
-            kernel.name, kernel.production.label
+            "the Verus mirror of {name} has drifted from {}",
+            production_source.label
         );
     }
 }
@@ -360,6 +339,10 @@ fn the_normalizer_detects_a_changed_token() {
         "a b",
         "line comments must be removed"
     );
+}
+
+#[test]
+fn the_normalizer_drops_validated_ghost_lines() {
     assert_eq!(
         normalized("a\n // ghost proof only\n", true).expect("empty ghost line is accepted"),
         "a",
@@ -380,6 +363,10 @@ fn the_normalizer_detects_a_changed_token() {
         "a",
         "invariant and decreases clauses are proof-only"
     );
+}
+
+#[test]
+fn the_normalizer_rejects_executable_ghost_lines() {
     assert!(
         normalized("let mut hidden = 0; // ghost\n", true).is_err(),
         "an executable statement tagged ghost must be rejected"

@@ -40,35 +40,11 @@ impl FieldGraph {
         }
     }
 
-    /// Records all fields of a struct or enum variant.
-    fn record_fields(
+    /// Records every field type in `fields` against its owner type.
+    fn record_fields<'a>(
         &mut self,
         owner: &str,
-        fields: &syn::Fields,
-        aliases: &BTreeMap<String, Vec<String>>,
-    ) {
-        for field in fields {
-            self.record(owner, &field.ty, aliases);
-        }
-    }
-
-    /// Records all variants' fields of an enum.
-    fn record_variants(
-        &mut self,
-        owner: &str,
-        variants: &syn::punctuated::Punctuated<syn::Variant, syn::token::Comma>,
-        aliases: &BTreeMap<String, Vec<String>>,
-    ) {
-        for variant in variants {
-            self.record_fields(owner, &variant.fields, aliases);
-        }
-    }
-
-    /// Records all named fields of a union or struct payload.
-    fn record_named_fields(
-        &mut self,
-        owner: &str,
-        fields: &syn::punctuated::Punctuated<syn::Field, syn::token::Comma>,
+        fields: impl Iterator<Item = &'a syn::Field>,
         aliases: &BTreeMap<String, Vec<String>>,
     ) {
         for field in fields {
@@ -82,15 +58,19 @@ impl FieldGraph {
             match item {
                 Item::Struct(item_struct) => {
                     let owner = item_struct.ident.to_string();
-                    self.record_fields(&owner, &item_struct.fields, aliases);
+                    self.record_fields(&owner, item_struct.fields.iter(), aliases);
                 }
                 Item::Enum(item_enum) => {
                     let owner = item_enum.ident.to_string();
-                    self.record_variants(&owner, &item_enum.variants, aliases);
+                    let fields = item_enum
+                        .variants
+                        .iter()
+                        .flat_map(|variant| variant.fields.iter());
+                    self.record_fields(&owner, fields, aliases);
                 }
                 Item::Union(item_union) => {
                     let owner = item_union.ident.to_string();
-                    self.record_named_fields(&owner, &item_union.fields.named, aliases);
+                    self.record_fields(&owner, item_union.fields.named.iter(), aliases);
                 }
                 Item::Type(item_type) => {
                     let owner = item_type.ident.to_string();
@@ -100,6 +80,38 @@ impl FieldGraph {
             }
         }
     }
+}
+
+/// One parsed source with its flattened imports and resolved aliases.
+struct ParsedSource {
+    /// The file label used in findings.
+    file: String,
+    /// The parsed syntax tree.
+    syntax: File,
+    /// Flattened use leaves in source order.
+    leaves: Vec<ImportLeaf>,
+    /// Resolved leading aliases.
+    aliases: BTreeMap<String, Vec<String>>,
+}
+
+/// Parses one source and records a finding when it cannot be parsed.
+fn parse_source(file: &str, source: &str, findings: &mut Vec<String>) -> Option<ParsedSource> {
+    let syntax = match syn::parse_file(source) {
+        Ok(syntax) => syntax,
+        Err(error) => {
+            findings.push(format!("{file}: failed to parse: {error}"));
+            return None;
+        }
+    };
+    let mut imports = ImportScan::default();
+    imports.visit_file(&syntax);
+    let aliases = collect_aliases(&imports.leaves);
+    Some(ParsedSource {
+        file: file.to_owned(),
+        syntax,
+        leaves: imports.leaves,
+        aliases,
+    })
 }
 
 /// Boundary inspection result over a set of parsed sources.
@@ -147,48 +159,56 @@ impl BoundaryReport {
         }
     }
 
+    /// Inspects one parsed source, updating findings and the field graph.
+    fn inspect_source(&mut self, parsed: &ParsedSource) {
+        self.check_imports(&parsed.file, &parsed.leaves, &parsed.aliases);
+        self.scan_paths(parsed);
+        self.collect_field_graph(parsed);
+    }
+
+    /// Walks every path in one parsed source.
+    fn scan_paths(&mut self, parsed: &ParsedSource) {
+        let mut scan = PathScan {
+            file: &parsed.file,
+            aliases: &parsed.aliases,
+            findings: &mut self.findings,
+            schema_leaves: &mut self.schema_leaves,
+        };
+        scan.visit_file(&parsed.syntax);
+    }
+
+    /// Merges one parsed source's field graph into the report.
+    fn collect_field_graph(&mut self, parsed: &ParsedSource) {
+        let mut graph = FieldGraph::default();
+        graph.collect(&parsed.syntax, &parsed.aliases);
+        for (owner, targets) in graph.edges {
+            self.field_graph.entry(owner).or_default().extend(targets);
+        }
+        for (owner, paths) in graph.paths {
+            self.field_paths.entry(owner).or_default().extend(paths);
+        }
+    }
+
+    /// Checks every resolved field-type path against the boundary rules.
+    fn check_field_paths(&mut self) {
+        for (owner, paths) in &self.field_paths {
+            for path in paths {
+                check_path(path, owner, &mut self.findings, &mut self.schema_leaves);
+            }
+        }
+    }
+
     /// Parses and inspects the given `(name, source)` pairs.
     pub(super) fn from_sources(sources: &[(&str, &str)]) -> Self {
         let mut report = Self::default();
-        let mut parsed_files = Vec::new();
-        for (file, source) in sources {
-            let parsed = match syn::parse_file(source) {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    report
-                        .findings
-                        .push(format!("{file}: failed to parse: {error}"));
-                    continue;
-                }
-            };
-            let mut imports = ImportScan::default();
-            imports.visit_file(&parsed);
-            let aliases = collect_aliases(&imports.leaves);
-            report.check_imports(file, &imports.leaves, &aliases);
-            parsed_files.push(((*file).to_owned(), aliases, parsed));
+        let parsed_sources: Vec<_> = sources
+            .iter()
+            .filter_map(|(file, source)| parse_source(file, source, &mut report.findings))
+            .collect();
+        for parsed in &parsed_sources {
+            report.inspect_source(parsed);
         }
-        for (file, aliases, parsed) in &parsed_files {
-            let mut scan = PathScan {
-                file,
-                aliases,
-                findings: &mut report.findings,
-                schema_leaves: &mut report.schema_leaves,
-            };
-            scan.visit_file(parsed);
-            let mut graph = FieldGraph::default();
-            graph.collect(parsed, aliases);
-            for (owner, targets) in graph.edges {
-                report.field_graph.entry(owner).or_default().extend(targets);
-            }
-            for (owner, paths) in graph.paths {
-                report.field_paths.entry(owner).or_default().extend(paths);
-            }
-        }
-        for (owner, paths) in &report.field_paths {
-            for path in paths {
-                check_path(path, owner, &mut report.findings, &mut report.schema_leaves);
-            }
-        }
+        report.check_field_paths();
         report.findings.sort();
         report.findings.dedup();
         report
