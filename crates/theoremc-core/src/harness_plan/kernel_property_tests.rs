@@ -1,153 +1,18 @@
-//! Generated differential tests for the flat scope kernel and the plan adapter.
+//! Property tests for invocation ordering and plan-level validation.
 //!
-//! The exhaustive oracle in `kernel_oracle_tests.rs` is exact but tiny. These
-//! properties reach longer interleavings over a wider key space: sequences of up
-//! to twelve events, four binding keys, and six identity keys. The oracle used
-//! here is written independently of the kernel — it states well-formedness
-//! directly and searches for the first violation itself — so agreement is real
-//! evidence rather than two copies of one algorithm.
-//!
-//! Non-vacuity is tracked explicitly. A property that never generated an
-//! undefined use would pass while proving nothing, so the deterministic
-//! sampling test records which outcome classes it reached and requires every
-//! class to appear.
-
-use std::collections::BTreeSet;
+//! The flat scope kernel's generated differential tests live in
+//! `kernel_differential_tests.rs`. These properties cover argument-order
+//! independence and the plan constructor's structural and witness rules.
 
 use indexmap::IndexMap;
 use proptest::prelude::*;
-use proptest::strategy::ValueTree;
-use proptest::test_runner::TestRunner;
 
 use super::test_fixtures_infallible as test_fixtures;
 use super::{
     ActionParameter, ArgumentValue, BindingId, EvidencePlan, HarnessPlan, Operation, OperationView,
-    ParameterName, PlanError, PlanLiteral, PlanValue, ResolvedAction, RustType, ScopeEvent,
-    ScopeViolationKind, VacuityPolicy, first_scope_violation,
+    ParameterName, PlanError, PlanLiteral, PlanValue, ResolvedAction, RustType, VacuityPolicy,
 };
 use crate::canonical_action_name::CanonicalActionName;
-
-/// The binding ordinals the generator may use.
-const BINDING_KEYS: std::ops::Range<u32> = 0..4;
-
-/// The identity ordinals the generator may use.
-const IDENTITY_KEYS: std::ops::Range<u32> = 0..6;
-
-/// One generated event, stated without the production representation.
-#[derive(Debug, Clone)]
-struct GeneratedEvent {
-    /// The defined binding, when there is one.
-    defined: Option<u32>,
-    /// The ordered uses.
-    used: Vec<u32>,
-    /// The identity ordinal.
-    identity: u32,
-}
-
-/// Generates one event with zero to three uses.
-fn generated_event() -> impl Strategy<Value = GeneratedEvent> {
-    (
-        prop::option::of(BINDING_KEYS),
-        prop::collection::vec(BINDING_KEYS, 0..=3),
-        IDENTITY_KEYS,
-    )
-        .prop_map(|(defined, used, identity)| GeneratedEvent {
-            defined,
-            used,
-            identity,
-        })
-}
-
-/// Generates a whole sequence of up to twelve events.
-fn generated_sequence() -> impl Strategy<Value = Vec<GeneratedEvent>> {
-    prop::collection::vec(generated_event(), 0..=12)
-}
-
-/// The oracle's verdict for one sequence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Oracle {
-    /// The sequence is well formed.
-    Clean,
-    /// An event used a binding its prefix does not define.
-    UndefinedUse {
-        /// The violating event.
-        index: usize,
-        /// The first undefined use position.
-        position: usize,
-    },
-    /// An event redefined a binding an earlier event defined.
-    DuplicateDefinition {
-        /// The violating event.
-        index: usize,
-    },
-    /// An event reused an identity.
-    DuplicateIdentity {
-        /// The violating event.
-        index: usize,
-    },
-}
-
-impl Oracle {
-    /// Returns a stable label for coverage accounting.
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Clean => "clean",
-            Self::UndefinedUse { .. } => "undefined use",
-            Self::DuplicateDefinition { .. } => "duplicate definition",
-            Self::DuplicateIdentity { .. } => "duplicate identity",
-        }
-    }
-}
-
-/// States the expected verdict directly, searching the strict prefix each time.
-fn oracle(sequence: &[GeneratedEvent]) -> Oracle {
-    for (index, event) in sequence.iter().enumerate() {
-        let defined: Vec<u32> = sequence
-            .iter()
-            .take(index)
-            .filter_map(|earlier| earlier.defined)
-            .collect();
-        if let Some(position) = event.used.iter().position(|used| !defined.contains(used)) {
-            return Oracle::UndefinedUse { index, position };
-        }
-        if event.defined.is_some_and(|key| defined.contains(&key)) {
-            return Oracle::DuplicateDefinition { index };
-        }
-        let identities: Vec<u32> = sequence
-            .iter()
-            .take(index)
-            .map(|earlier| earlier.identity)
-            .collect();
-        if identities.contains(&event.identity) {
-            return Oracle::DuplicateIdentity { index };
-        }
-    }
-    Oracle::Clean
-}
-
-/// Converts a generated sequence into production events.
-fn to_events(sequence: &[GeneratedEvent]) -> Vec<ScopeEvent> {
-    sequence
-        .iter()
-        .map(|event| ScopeEvent::new(event.defined, event.used.clone(), event.identity))
-        .collect()
-}
-
-/// Converts the kernel's verdict into the oracle's vocabulary.
-fn observed(sequence: &[ScopeEvent]) -> Oracle {
-    first_scope_violation(sequence).map_or(Oracle::Clean, |violation| match violation.kind() {
-        ScopeViolationKind::UndefinedUse { position } => Oracle::UndefinedUse {
-            index: violation.index(),
-            position,
-        },
-        ScopeViolationKind::DuplicateDefinition => Oracle::DuplicateDefinition {
-            index: violation.index(),
-        },
-        ScopeViolationKind::DuplicateIdentity => Oracle::DuplicateIdentity {
-            index: violation.index(),
-        },
-    })
-}
 
 /// Builds a value argument bound to `name`.
 fn binding_argument(name: &str) -> ArgumentValue {
@@ -162,80 +27,6 @@ fn binding_map(name: &str) -> IndexMap<ParameterName, ArgumentValue> {
         ParameterName::try_new("value").expect("a parameter name"),
         binding_argument(name),
     )])
-}
-
-proptest! {
-    /// The kernel agrees with the independent oracle on every generated
-    /// sequence, including the reported index and use position.
-    #[test]
-    fn the_kernel_agrees_with_the_oracle(sequence in generated_sequence()) {
-        let events = to_events(&sequence);
-        prop_assert_eq!(observed(&events), oracle(&sequence));
-    }
-
-    /// A sequence the kernel accepts is exactly one the oracle accepts.
-    #[test]
-    fn acceptance_agrees(sequence in generated_sequence()) {
-        let events = to_events(&sequence);
-        prop_assert_eq!(
-            first_scope_violation(&events).is_none(),
-            oracle(&sequence) == Oracle::Clean,
-        );
-    }
-}
-
-#[test]
-fn the_generator_reaches_every_outcome_class() {
-    let mut reached = BTreeSet::new();
-    let mut accepted_with_use = 0_usize;
-    let mut accepted_with_three = 0_usize;
-    let mut first_violation_at_two = 0_usize;
-
-    let mut runner = TestRunner::deterministic();
-    let strategy = generated_sequence();
-    for _ in 0..1_024 {
-        let Ok(tree) = strategy.new_tree(&mut runner) else {
-            continue;
-        };
-        let sequence = tree.current();
-        let verdict = oracle(&sequence);
-        reached.insert(verdict.label());
-        if verdict == Oracle::Clean {
-            if sequence.iter().any(|event| !event.used.is_empty()) {
-                accepted_with_use += 1;
-            }
-            if sequence.len() >= 3 {
-                accepted_with_three += 1;
-            }
-        }
-        if matches!(verdict, Oracle::UndefinedUse { index: 2, .. }) {
-            first_violation_at_two += 1;
-        }
-    }
-
-    for expected in [
-        "clean",
-        "undefined use",
-        "duplicate definition",
-        "duplicate identity",
-    ] {
-        assert!(
-            reached.contains(expected),
-            "the generator must reach '{expected}', saw {reached:?}",
-        );
-    }
-    assert!(
-        accepted_with_use > 0,
-        "the generator must produce accepted sequences that use a binding",
-    );
-    assert!(
-        accepted_with_three > 0,
-        "the generator must produce accepted sequences of at least three events",
-    );
-    assert!(
-        first_violation_at_two > 0,
-        "the generator must reach a first violation at index two",
-    );
 }
 
 proptest! {

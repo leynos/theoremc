@@ -15,6 +15,12 @@ use cap_std::{ambient_authority, fs::Dir};
 
 const MAKEFILE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Makefile"));
 
+/// The required CI lane that runs the proof when covered files change.
+const CI_WORKFLOW: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/.github/workflows/ci.yml"
+));
+
 /// The archive target this host verifies.
 const TARGET: &str = "x86-linux";
 
@@ -134,6 +140,38 @@ fn an_inherited_prover_tools_is_overridden() {
         !text.contains(sentinel),
         "an inherited PROVER_TOOLS must not select the command: {text}"
     );
+}
+
+#[test]
+fn the_required_ci_lane_runs_the_proof_for_covered_changes() {
+    assert!(
+        CI_WORKFLOW.contains("make install-verus") && CI_WORKFLOW.contains("make verus"),
+        "the required build-test lane must install and run the pinned proof target"
+    );
+    assert!(
+        CI_WORKFLOW.contains("BASE_SHA: ${{ github.event.pull_request.base.sha }}"),
+        "the required lane must detect evidence from the pull-request base"
+    );
+    assert!(
+        !CI_WORKFLOW.contains("if: steps.proof_changes"),
+        "the required lane must not gate its steps with YAML conditionals"
+    );
+    for covered in [
+        "verus/",
+        "tools/verus/",
+        "tools/rust-prover-tools/",
+        "crates/theoremc-runner/src/capture\\.rs$",
+        "crates/theoremc-runner/src/binding_kernel\\.rs$",
+        "crates/theoremc-core/src/harness_plan/",
+        "crates/theoremc-runner/tests/verus_mirror\\.rs$",
+        "tests/verus_makefile_contract\\.rs$",
+        "Makefile$",
+    ] {
+        assert!(
+            CI_WORKFLOW.contains(covered),
+            "the coverage detector must include {covered}"
+        );
+    }
 }
 
 #[test]

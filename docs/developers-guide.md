@@ -244,9 +244,11 @@ leaf values; `operation` for operations and the operation-to-scope-event
 adapter; `plan` for the validator; and `kernel` for the flat binding-scope scan
 that `verus/scope_kernel.rs` (model, executable mirror, and proof modules)
 mirrors and proves. The boundary tests in `harness_plan/boundary_tests.rs`
-parse the module's production sources with `syn` and inspect imports, aliases,
-and field types transitively, so a dependency on a structural schema type or on
-a rendering crate fails the ordinary test gate.
+parse the module's production sources with `syn`, inspect imports, aliases, and
+field types transitively, and fail on every finding, including forbidden glob
+or whole-module imports and parse failures.
+`harness_plan/boundary_identity_tests.rs` holds the marker-projection tests,
+and both call the same production predicate used for seeded negative controls.
 
 [ADR-0011](adrs/adr-0011-vertical-slice-first-roadmap-sequencing.md) makes a
 real version 1 Kani proof and counterexample the next release gate. Step 5.1
@@ -1574,8 +1576,9 @@ the pinned Verus download installed by `make install-verus`. The ordinary test
 gate instead runs `crates/theoremc-runner/tests/verus_mirror.rs`, which fails
 when a marked production body and its Verus mirror differ after comments are
 removed, whitespace is collapsed, and validated proof-only `// ghost` lines are
-dropped. The normalizer rejects executable statements tagged `// ghost` and any
-unmarked line inside a proof block or invariant clause.
+dropped. The normalizer rejects executable statements tagged `// ghost`, any
+unmarked line inside a proof block or invariant clause, and executable text
+after a closed proof block, ghost assertion, ghost binding, or invariant line.
 
 The mirror rule: put a production kernel body between `// MIRROR-BEGIN <name>`
 and `// MIRROR-END <name>`, use the same markers around the Verus `exec fn`
@@ -1587,7 +1590,10 @@ kernel. The checker covers marked executable bodies only, not signatures, data
 definitions, callers, or adapter semantics. Verus files contain no `assume`,
 `admit`, or `#[verifier::external_body]`. The pins and their archive digest
 live in [`tools/verus/`](../tools/verus/README.md), and
-`.github/workflows/verus.yml` runs the proofs in CI.
+`.github/workflows/verus.yml` runs the proofs in CI. Because the branch ruleset
+requires only `build-test`, that required lane also detects changes to covered
+proof paths and runs the pinned `make install-verus` and `make verus` targets,
+so a PR touching them cannot merge without a passing proof.
 
 Kani remains reserved for generated harnesses (`make kani`); the kernels'
 proofs need unbounded reasoning over chunk sequences and declaration lists,

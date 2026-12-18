@@ -39,14 +39,30 @@ pub(crate) fn canonical_token_stream(ty: &str) -> Option<String> {
         .map(|parsed| parsed.to_token_stream().to_string())
 }
 
+/// Removes parentheses and parser groups wrapping a type.
+///
+/// Parentheses do not change a type's outermost shape, so `(&u8)` is the same
+/// reference type as `&u8` and `(Config)` is the same path type as `Config`.
+fn peel_parentheses(mut ty: Type) -> Type {
+    loop {
+        match ty {
+            Type::Paren(paren) => ty = *paren.elem,
+            Type::Group(group) => ty = *group.elem,
+            other => return other,
+        }
+    }
+}
+
 /// Reports whether a type's outermost layer is a reference, and whether it is
 /// mutable.
 ///
 /// `Some(true)` is `&mut T`, `Some(false)` is `&T` or `&'a T`, and `None` is any
-/// other outermost shape, including `Box<&mut T>` and `Option<&T>`. Only the
-/// outermost reference decides how an argument is passed.
+/// other outermost shape, including `Box<&mut T>` and `Option<&T>`. Parentheses
+/// and parser groups are transparent: `(&u8)` is a shared reference and
+/// `(&mut u8)` is a mutable reference. Only the outermost reference decides how
+/// an argument is passed.
 pub(crate) fn outer_reference(ty: &str) -> Option<bool> {
-    match parse(ty).ok()? {
+    match peel_parentheses(parse(ty).ok()?) {
         Type::Reference(reference) => Some(reference.mutability.is_some()),
         _ => None,
     }
@@ -55,17 +71,20 @@ pub(crate) fn outer_reference(ty: &str) -> Option<bool> {
 /// Reports whether a type can name a struct literal target.
 ///
 /// A struct literal needs a path type with no qualified self and no generic
-/// arguments, after removing at most one reference layer. `Config` and
-/// `&Config` qualify; `Vec<u8>`, `Box<Config>`, `Option<&T>` and `(u8, u8)` do
-/// not, because their inner types cannot be spelled as path segments.
+/// arguments, after removing parentheses and at most one reference layer.
+/// `Config`, `(Config)`, `&Config` and `&(Config)` qualify; `Vec<u8>`,
+/// `Box<Config>`, `Option<&T>` and `(u8, u8)` do not, because their inner types
+/// cannot be spelled as path segments.
 pub(crate) fn is_struct_literal_target(ty: &str) -> bool {
-    let Ok(mut parsed) = parse(ty) else {
+    let Ok(parsed) = parse(ty) else {
         return false;
     };
-    if let Type::Reference(reference) = parsed {
-        parsed = *reference.elem;
-    }
-    let Type::Path(path) = parsed else {
+    let unwrapped = peel_parentheses(parsed);
+    let target = match unwrapped {
+        Type::Reference(reference) => peel_parentheses(*reference.elem),
+        other => other,
+    };
+    let Type::Path(path) = target else {
         return false;
     };
     path.qself.is_none()

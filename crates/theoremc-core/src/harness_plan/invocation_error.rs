@@ -139,6 +139,9 @@ pub enum InvocationErrorKind {
     /// A declared parameter had no argument.
     #[error("the signature declares this parameter but no argument was supplied")]
     MissingParameter,
+    /// A `let` invocation had no result binding.
+    #[error("a let invocation must bind its result to a name")]
+    MissingLetResult,
     /// A record argument targeted a parameter type that cannot name a struct.
     #[error(
         "a record argument needs a path type with no generic arguments, \

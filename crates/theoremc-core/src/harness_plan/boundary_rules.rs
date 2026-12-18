@@ -19,7 +19,8 @@ pub(super) const FORBIDDEN_SCHEMA_TYPES: [&str; 9] = [
 ];
 
 /// Rendering, parser, and backend crates the plan must never import or name.
-pub(super) const FORBIDDEN_CRATES: [&str; 4] = ["quote", "proc_macro2", "theoremc_macros", "kani"];
+pub(super) const FORBIDDEN_CRATES: [&str; 5] =
+    ["quote", "proc_macro2", "syn", "theoremc_macros", "kani"];
 
 /// Schema leaf items the plan may use; any other schema item is an error.
 pub(super) const ALLOWED_SCHEMA_ITEMS: [&str; 3] =

@@ -185,3 +185,45 @@ fn a_violation_kind_names_its_rule() {
         "the duplicate-identity rule has a stable name",
     );
 }
+
+/// Length of the long collision-free prefix used for representation evidence.
+const LONG_PREFIX: u32 = 2_048;
+
+/// Builds a collision-free prefix of `LONG_PREFIX` events.
+fn long_prefix() -> Vec<ScopeEvent> {
+    (0..LONG_PREFIX)
+        .map(|key| {
+            let used = if key == 0 { Vec::new() } else { vec![key - 1] };
+            ScopeEvent::new(Some(key), used, key)
+        })
+        .collect()
+}
+
+#[rstest]
+#[case::undefined_use(
+    ScopeEvent::new(None, vec![LONG_PREFIX], LONG_PREFIX),
+    ScopeViolationKind::UndefinedUse { position: 0 },
+)]
+#[case::duplicate_definition(
+    ScopeEvent::new(Some(LONG_PREFIX - 1), Vec::new(), LONG_PREFIX),
+    ScopeViolationKind::DuplicateDefinition,
+)]
+#[case::duplicate_identity(
+    ScopeEvent::new(None, vec![LONG_PREFIX - 1], 0),
+    ScopeViolationKind::DuplicateIdentity,
+)]
+fn a_long_collision_free_prefix_reports_a_late_violation(
+    #[case] late: ScopeEvent,
+    #[case] expected: ScopeViolationKind,
+) {
+    let mut events = long_prefix();
+    events.push(late);
+    assert_eq!(
+        first_scope_violation(&events),
+        Some(ScopeViolation::new(
+            usize::try_from(LONG_PREFIX).expect("the long prefix fits usize"),
+            expected,
+        )),
+        "a late violation after {LONG_PREFIX} collision-free events is still found",
+    );
+}
