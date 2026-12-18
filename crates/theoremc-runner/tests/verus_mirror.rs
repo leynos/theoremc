@@ -9,21 +9,12 @@
 use pretty_assertions::assert_eq;
 
 /// One source file that carries marked kernel bodies.
+#[derive(Clone, Copy)]
 struct Source {
     /// The repository-relative path, for diagnostics.
     label: &'static str,
     /// The file's contents.
     text: &'static str,
-}
-
-/// One kernel, named by its marker suffix.
-struct Kernel {
-    /// The marker suffix, matching `MIRROR-BEGIN` and `MIRROR-END`.
-    name: &'static str,
-    /// The production file.
-    production: Source,
-    /// The Verus mirror.
-    mirror: Source,
 }
 
 const PRODUCTION_CAPTURE: Source = Source {
@@ -71,72 +62,73 @@ const MIRROR_BINDING_SCAN: Source = Source {
     )),
 };
 
-const KERNELS: [Kernel; 13] = [
-    Kernel {
-        name: "capture_push",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
-    },
-    Kernel {
-        name: "capture_push_byte",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
-    },
-    Kernel {
-        name: "capture_copy_range",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE_TAIL,
-    },
-    Kernel {
-        name: "capture_ordered_tail",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE_TAIL,
-    },
-    Kernel {
-        name: "capture_next_tail_start",
-        production: PRODUCTION_CAPTURE,
-        mirror: MIRROR_CAPTURE,
-    },
-    Kernel {
-        name: "protected_key_at",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_position_of",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_find_key",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_contains_key",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_find_duplicate",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING_SCAN,
-    },
-    Kernel {
-        name: "protected_bind_each",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
-    },
-    Kernel {
-        name: "protected_find_extra",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
-    },
-    Kernel {
-        name: "protected_bind_keys",
-        production: PRODUCTION_BINDING,
-        mirror: MIRROR_BINDING,
-    },
+const PRODUCTION_SCOPE: Source = Source {
+    label: "crates/theoremc-core/src/harness_plan/kernel.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../theoremc-core/src/harness_plan/kernel.rs"
+    )),
+};
+
+const MIRROR_SCOPE: Source = Source {
+    label: "verus/scope_kernel/exec.rs",
+    text: include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../verus/scope_kernel/exec.rs"
+    )),
+};
+
+/// Every mirrored kernel as `(marker name, production, mirror)`.
+const KERNELS: [(&str, Source, Source); 21] = [
+    ("capture_push", PRODUCTION_CAPTURE, MIRROR_CAPTURE),
+    ("capture_push_byte", PRODUCTION_CAPTURE, MIRROR_CAPTURE),
+    (
+        "capture_copy_range",
+        PRODUCTION_CAPTURE,
+        MIRROR_CAPTURE_TAIL,
+    ),
+    (
+        "capture_ordered_tail",
+        PRODUCTION_CAPTURE,
+        MIRROR_CAPTURE_TAIL,
+    ),
+    (
+        "capture_next_tail_start",
+        PRODUCTION_CAPTURE,
+        MIRROR_CAPTURE,
+    ),
+    ("protected_key_at", PRODUCTION_BINDING, MIRROR_BINDING_SCAN),
+    (
+        "protected_position_of",
+        PRODUCTION_BINDING,
+        MIRROR_BINDING_SCAN,
+    ),
+    (
+        "protected_find_key",
+        PRODUCTION_BINDING,
+        MIRROR_BINDING_SCAN,
+    ),
+    (
+        "protected_contains_key",
+        PRODUCTION_BINDING,
+        MIRROR_BINDING_SCAN,
+    ),
+    (
+        "protected_find_duplicate",
+        PRODUCTION_BINDING,
+        MIRROR_BINDING_SCAN,
+    ),
+    ("protected_bind_each", PRODUCTION_BINDING, MIRROR_BINDING),
+    ("protected_find_extra", PRODUCTION_BINDING, MIRROR_BINDING),
+    ("protected_bind_keys", PRODUCTION_BINDING, MIRROR_BINDING),
+    ("scope_ordinal_at", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_event_at", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_use_at", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_contains_ordinal", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_first_undefined_use", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_violation_kind", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_definition_repeats", PRODUCTION_SCOPE, MIRROR_SCOPE),
+    ("scope_first_violation", PRODUCTION_SCOPE, MIRROR_SCOPE),
 ];
 
 /// Return the text between one kernel's markers.
@@ -157,48 +149,34 @@ fn extract(source: &Source, name: &str) -> Option<String> {
     None
 }
 
-/// Remove comments, drop optional proof-only lines, and collapse whitespace.
-fn normalized(body: &str, drop_ghost_lines: bool) -> String {
-    let mut tokens = Vec::new();
-    for line in body.lines() {
-        if drop_ghost_lines && line.contains("// ghost") {
-            continue;
-        }
-        let code = line
-            .find("//")
-            .map_or(line, |at| line.get(..at).unwrap_or_default());
-        tokens.extend(code.split_whitespace());
-    }
-    tokens.join(" ")
-}
+mod mirror_support;
+
+use mirror_support::normalized;
 
 #[test]
 fn every_mirrored_kernel_matches_its_production_body() {
-    for kernel in &KERNELS {
-        let production = extract(&kernel.production, kernel.name).unwrap_or_else(|| {
-            panic!(
-                "{} has no MIRROR-BEGIN {}",
-                kernel.production.label, kernel.name
-            )
-        });
-        let mirror = extract(&kernel.mirror, kernel.name).unwrap_or_else(|| {
-            panic!(
-                "{} has no MIRROR-BEGIN {}",
-                kernel.mirror.label, kernel.name
-            )
-        });
+    for (name, production_source, mirror_source) in KERNELS {
+        let production = extract(&production_source, name)
+            .unwrap_or_else(|| panic!("{} has no MIRROR-BEGIN {name}", production_source.label));
+        let mirror = extract(&mirror_source, name)
+            .unwrap_or_else(|| panic!("{} has no MIRROR-BEGIN {name}", mirror_source.label));
         assert!(
             !production.trim().is_empty(),
-            "{} marks {} with an empty body",
-            kernel.production.label,
-            kernel.name
+            "{} marks {name} with an empty body",
+            production_source.label
         );
+        let mirror_normalized = normalized(&mirror, true).unwrap_or_else(|error| {
+            panic!(
+                "{} ghost-line validation failed for {name}: {error}",
+                mirror_source.label
+            )
+        });
+        let production_normalized =
+            normalized(&production, false).expect("production has no ghost validation");
         assert_eq!(
-            normalized(&mirror, true),
-            normalized(&production, false),
-            "the Verus mirror of {} has drifted from {}",
-            kernel.name,
-            kernel.production.label
+            mirror_normalized, production_normalized,
+            "the Verus mirror of {name} has drifted from {}",
+            production_source.label
         );
     }
 }
@@ -208,24 +186,86 @@ fn the_normalizer_detects_a_changed_token() {
     let base = "if self.head.len() < self.head_limit {";
     let changed = "if self.head.len() <= self.head_limit {";
     assert_ne!(
-        normalized(base, false),
-        normalized(changed, false),
+        normalized(base, false).expect("plain text normalizes"),
+        normalized(changed, false).expect("plain text normalizes"),
         "a changed operator must not normalize away"
     );
     assert_eq!(
-        normalized("  a  b\n", false),
-        normalized("a b", false),
+        normalized("  a  b\n", false).expect("plain text normalizes"),
+        "a b",
         "whitespace differences must normalize away"
     );
     assert_eq!(
-        normalized("a // trailing\n b", false),
+        normalized("a // trailing\n b", false).expect("plain text normalizes"),
         "a b",
         "line comments must be removed"
     );
+}
+
+#[test]
+fn the_normalizer_drops_validated_ghost_lines() {
     assert_eq!(
-        normalized("a\n // ghost proof only\n", true),
+        normalized("a\n // ghost proof only\n", true).expect("empty ghost line is accepted"),
         "a",
         "ghost lines must be dropped from the mirror side"
     );
+    assert_eq!(
+        normalized("a\n proof { assert(x); } // ghost\n", true)
+            .expect("proof block ghost line is accepted"),
+        "a",
+        "proof blocks are proof-only ghost lines"
+    );
+    assert_eq!(
+        normalized(
+            "a\n invariant // ghost\n x < y, // ghost\n decreases n, // ghost\n",
+            true
+        )
+        .expect("invariant clauses are accepted"),
+        "a",
+        "invariant and decreases clauses are proof-only"
+    );
 }
-// weave: run 'weave explain crates/theoremc-runner/tests/verus_mirror.rs' for per-hunk detail, 'weave check' to verify your resolution
+
+#[test]
+fn the_normalizer_rejects_executable_ghost_lines() {
+    assert!(
+        normalized("let mut hidden = 0; // ghost\n", true).is_err(),
+        "an executable statement tagged ghost must be rejected"
+    );
+    assert!(
+        normalized("return Some(x); // ghost\n", true).is_err(),
+        "a return tagged ghost must be rejected"
+    );
+    assert!(
+        normalized(
+            "proof { // ghost\n assert(true); // no marker\n } // ghost\n",
+            true
+        )
+        .is_err(),
+        "an unmarked line inside a proof block must be rejected"
+    );
+    assert!(
+        normalized("proof { } return None; // ghost\n", true).is_err(),
+        "a closed proof block followed by executable text must be rejected"
+    );
+    assert!(
+        normalized(
+            "proof { // ghost\n assert(true); // ghost\n} return None; // ghost\n",
+            true
+        )
+        .is_err(),
+        "executable text after a multiline proof block must be rejected"
+    );
+    assert!(
+        normalized("assert(x); return None; // ghost\n", true).is_err(),
+        "trailing executable text after an assert must be rejected"
+    );
+    assert!(
+        normalized("let ghost previous = bound@; return None; // ghost\n", true).is_err(),
+        "trailing executable text after a ghost let must be rejected"
+    );
+    assert!(
+        normalized("invariant return None; // ghost\n", true).is_err(),
+        "an invariant line with executable text must be rejected"
+    );
+}

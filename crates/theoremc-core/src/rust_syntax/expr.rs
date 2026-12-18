@@ -3,8 +3,9 @@
 //! This module provides [`validate_rust_expr`], which parses a string as
 //! `syn::Expr` and rejects statement-like forms (blocks, loops,
 //! assignments, and flow-control constructs) that are not single
-//! expressions. It is called from the post-deserialization validation
-//! pipeline in `validate.rs`.
+//! expressions. Both the schema validation pipeline (`schema::validate`) and
+//! the harness-plan predicate constructor call it, so author-written Rust is
+//! accepted or rejected by exactly one rule.
 
 /// Validates that `input` is a syntactically valid Rust expression and
 /// is not a statement-like form (block, loop, assignment, or
@@ -13,16 +14,25 @@
 /// Returns `Ok(())` if the input is a valid single expression.  Returns
 /// `Err(reason)` with a human-readable reason string if parsing fails
 /// or a disallowed form is detected.
-///
-/// # Examples
-///
-/// ```rust,ignore
-/// use theoremc_core::schema::expr::validate_rust_expr;
-///
-/// assert!(validate_rust_expr("x > 0").is_ok());
-/// assert!(validate_rust_expr("{ let x = 1; x }").is_err());
-/// ```
 pub(crate) fn validate_rust_expr(input: &str) -> Result<(), String> {
+    parse_single_expression(input).map(|_| ())
+}
+
+/// Parses `input` once and returns both the tree and its canonical token text.
+///
+/// The schema validator discards the tree; the harness plan keeps only the text.
+/// Sharing this entry point means both callers apply one rule and one parse.
+pub(crate) fn canonical_token_stream(input: &str) -> Result<(syn::Expr, String), String> {
+    let parsed = parse_single_expression(input)?;
+    let canonical = quote::ToTokens::to_token_stream(&parsed).to_string();
+    Ok((parsed, canonical))
+}
+
+/// Parses `input` as exactly one non-statement Rust expression.
+///
+/// Callers that also need canonical token text should use
+/// [`canonical_token_stream`], which parses once.
+pub(crate) fn parse_single_expression(input: &str) -> Result<syn::Expr, String> {
     let parsed: syn::Expr = syn::parse_str(input)
         .map_err(|err| format!("{}{}", "is not a valid Rust expression: ", err))?;
 
@@ -32,7 +42,7 @@ pub(crate) fn validate_rust_expr(input: &str) -> Result<(), String> {
         );
     }
 
-    Ok(())
+    Ok(parsed)
 }
 
 /// Returns `true` if the given `syn::Expr` variant is a statement-like

@@ -1,0 +1,193 @@
+//! Architectural boundary tests for the harness plan module.
+//!
+//! `REQ-location` and `REQ-backend-free` say the plan must not depend on the
+//! schema's structural model, on a rendering library, or on backend syntax.
+//! These are properties of module paths, imports, aliases, and field types, so
+//! this file parses every production module source with `syn` instead of
+//! matching individual text lines.
+//!
+//! What these tests establish, and what they do not:
+//!
+//! - the parser checks every `use` tree, including groups, renames, globs, and
+//!   qualified paths, and every path reference in types and expressions;
+//! - field types are checked through aliases and local type definitions, and the
+//!   local type graph is followed transitively;
+//! - seeded contamination controls call the same clean-boundary predicate as
+//!   the production test, so a green run is not a checker that matches nothing;
+//! - author-written Rust text inside a predicate is not in the identity
+//!   projection, because no claim excludes backend-looking authored strings.
+
+use std::collections::BTreeSet;
+
+use super::boundary_parser::{ALLOWED_SCHEMA_ITEMS, BoundaryReport};
+use super::{HarnessPlan, Operation, Predicate, Rationale, RustExpression, RustType};
+
+/// Every source file that makes up the harness plan module.
+const MODULE_SOURCES: [(&str, &str); 15] = [
+    ("mod.rs", include_str!("mod.rs")),
+    ("identity.rs", include_str!("identity.rs")),
+    ("names.rs", include_str!("names.rs")),
+    ("syntax.rs", include_str!("syntax.rs")),
+    ("values.rs", include_str!("values.rs")),
+    ("evidence.rs", include_str!("evidence.rs")),
+    ("action.rs", include_str!("action.rs")),
+    ("invocation.rs", include_str!("invocation.rs")),
+    ("invocation_error.rs", include_str!("invocation_error.rs")),
+    ("operation.rs", include_str!("operation.rs")),
+    ("operation_scan.rs", include_str!("operation_scan.rs")),
+    ("operation_view.rs", include_str!("operation_view.rs")),
+    ("plan.rs", include_str!("plan.rs")),
+    ("kernel.rs", include_str!("kernel.rs")),
+    ("test_fixtures.rs", include_str!("test_fixtures.rs")),
+];
+
+/// Seeded boundary contaminants: label, source, and expected finding fragment.
+const SEEDED_CASES: [(&str, &str, &str); 13] = [
+    (
+        "quote import",
+        "use quote::quote;\nstruct S;\n",
+        "forbidden crate 'quote'",
+    ),
+    (
+        "syn import",
+        "use syn::Type;\nstruct S;\n",
+        "forbidden crate 'syn'",
+    ),
+    (
+        "qualified renderer path",
+        "fn emit() { let _ = quote::quote! { fn generated() {} }; }\n",
+        "forbidden crate 'quote'",
+    ),
+    (
+        "grouped quote import",
+        "use quote::{quote, format_ident};\nfn emit() { let _ = quote!(x); }\n",
+        "forbidden crate 'quote'",
+    ),
+    (
+        "renamed quote import",
+        "use quote::quote as emit_tokens;\nfn emit() { let _ = emit_tokens!(x); }\n",
+        "forbidden crate 'quote'",
+    ),
+    (
+        "glob parser import",
+        "use proc_macro2::*;\nfn scan() {}\n",
+        "forbidden glob import proc_macro2",
+    ),
+    (
+        "glob schema import",
+        "use crate::schema::*;\nfn scan() {}\n",
+        "forbidden glob import crate::schema",
+    ),
+    (
+        "whole schema import",
+        "use crate::schema;\nfn scan() {}\n",
+        "import of the whole schema module",
+    ),
+    ("unparsable source", "fn broken( {\n", "failed to parse"),
+    (
+        "schema field",
+        "pub struct S { pub doc: crate::schema::TheoremDoc }\n",
+        "structural schema type 'TheoremDoc'",
+    ),
+    (
+        "aliased schema field",
+        "use crate::schema::TheoremDoc as Doc;\npub struct S { pub doc: Doc }\n",
+        "structural schema type 'TheoremDoc'",
+    ),
+    (
+        "module-aliased schema field",
+        "use crate::schema as schema_mod;\npub struct S { pub doc: schema_mod::TheoremDoc }\n",
+        "structural schema type 'TheoremDoc'",
+    ),
+    (
+        "transitive field type",
+        "pub struct Outer { pub inner: Inner }\npub struct Inner { pub doc: crate::schema::TheoremDoc }\n",
+        "structural schema type 'TheoremDoc'",
+    ),
+];
+
+/// Runs the production boundary predicate over `sources`.
+///
+/// Every finding is a failure, including forbidden glob imports, whole-schema
+/// imports, and parse failures. Seeded controls call this same predicate.
+fn clean_boundary(sources: &[(&str, &str)]) -> Result<BoundaryReport, Vec<String>> {
+    let report = BoundaryReport::from_sources(sources);
+    if report.findings.is_empty() {
+        Ok(report)
+    } else {
+        Err(report.findings)
+    }
+}
+
+/// The syntactic boundary checks fail on any forbidden crate or schema type.
+#[test]
+fn production_modules_stay_inside_the_shared_boundary() {
+    let report = clean_boundary(&MODULE_SOURCES).unwrap_or_else(|findings| {
+        panic!("production modules must stay inside the shared boundary: {findings:?}")
+    });
+    assert!(
+        !report.schema_leaves.is_empty(),
+        "the production modules must import shared schema leaves"
+    );
+}
+
+/// The production module imports exactly the three allow-listed schema leaves.
+#[test]
+fn the_schema_allow_list_is_exactly_what_the_plan_uses() {
+    let report =
+        clean_boundary(&MODULE_SOURCES).expect("production modules must stay inside the boundary");
+    assert_eq!(
+        report.schema_leaves,
+        ALLOWED_SCHEMA_ITEMS
+            .iter()
+            .map(ToString::to_string)
+            .collect::<BTreeSet<_>>(),
+        "the production module must use exactly the three allowed schema leaves"
+    );
+}
+
+/// Seeded contaminants fail the same predicate the production test uses.
+#[test]
+fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
+    for (label, source, expected) in SEEDED_CASES {
+        let findings = clean_boundary(&[("seeded.rs", source)])
+            .expect_err("the production boundary predicate must reject a seed");
+        assert!(
+            findings.iter().any(|finding| finding.contains(expected)),
+            "the checker must reject the seeded {label}; findings: {findings:?}",
+        );
+    }
+    let transitive = BoundaryReport::from_sources(&[(
+        "seeded.rs",
+        "pub struct Outer { pub inner: Inner }\npub struct Inner { pub doc: crate::schema::TheoremDoc }\n",
+    )]);
+    assert!(
+        transitive.reachable_types("Outer").contains("Inner"),
+        "the transitive field graph must follow Outer to Inner"
+    );
+    let clean = clean_boundary(&[(
+        "clean.rs",
+        "use crate::schema::TheoremName;\npub struct S { pub name: TheoremName }\n",
+    )])
+    .expect("the positive control must be clean");
+    assert!(
+        !clean.schema_leaves.is_empty(),
+        "the positive control must exercise the schema allow-list"
+    );
+}
+
+/// The plan representation is Send and Sync despite parser crate internals.
+#[test]
+fn the_plan_can_be_shared_between_threads() {
+    // Supplementary evidence only. Pinned proc-macro2 1.0.107 embeds
+    // `PhantomData<Rc<()>>` in `ProcMacroAutoTraits` (`src/marker.rs`), so its
+    // token and syntax trees are neither Send nor Sync. These assertions check
+    // the concrete plan representation, not every possible parser storage.
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<HarnessPlan>();
+    assert_send_sync::<Operation>();
+    assert_send_sync::<Predicate>();
+    assert_send_sync::<RustExpression>();
+    assert_send_sync::<RustType>();
+    assert_send_sync::<Rationale>();
+}

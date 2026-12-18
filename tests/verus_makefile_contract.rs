@@ -7,13 +7,26 @@
 //! recipes really invoke the tool the pins select.
 
 use std::{
+    io::Write,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 use cap_std::{ambient_authority, fs::Dir};
 
 const MAKEFILE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/Makefile"));
+
+/// The required CI lane that runs the proof when covered files change.
+const CI_WORKFLOW: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/.github/workflows/ci.yml"
+));
+
+/// The path-filtered proof workflow for mirror-support coverage.
+const VERUS_WORKFLOW: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/.github/workflows/verus.yml"
+));
 
 /// The archive target this host verifies.
 const TARGET: &str = "x86-linux";
@@ -133,6 +146,91 @@ fn an_inherited_prover_tools_is_overridden() {
     assert!(
         !text.contains(sentinel),
         "an inherited PROVER_TOOLS must not select the command: {text}"
+    );
+}
+
+#[test]
+fn the_required_ci_lane_runs_the_proof_for_covered_changes() {
+    assert!(
+        CI_WORKFLOW.contains("make install-verus") && CI_WORKFLOW.contains("make verus"),
+        "the required build-test lane must install and run the pinned proof target"
+    );
+    assert!(
+        CI_WORKFLOW.contains("BASE_SHA: ${{ github.event.pull_request.base.sha }}"),
+        "the required lane must detect evidence from the pull-request base"
+    );
+    assert!(
+        !CI_WORKFLOW.contains("if: steps.proof_changes"),
+        "the required lane must not gate its steps with YAML conditionals"
+    );
+    for covered in [
+        "verus/",
+        "tools/verus/",
+        "tools/rust-prover-tools/",
+        "crates/theoremc-runner/src/capture\\.rs$",
+        "crates/theoremc-runner/src/binding_kernel\\.rs$",
+        "crates/theoremc-core/src/harness_plan/",
+        "crates/theoremc-runner/tests/verus_mirror\\.rs$",
+        "tests/verus_makefile_contract\\.rs$",
+        "Makefile$",
+    ] {
+        assert!(
+            CI_WORKFLOW.contains(covered),
+            "the coverage detector must include {covered}"
+        );
+    }
+}
+
+/// Extracts the required build-test lane's covered-path shell regex.
+fn proof_detector_pattern() -> &'static str {
+    CI_WORKFLOW
+        .lines()
+        .find_map(|line| {
+            let (_, tail) = line.split_once("grep -Eq '")?;
+            tail.strip_suffix("'; then")
+        })
+        .expect("the required lane must expose its covered-path regex")
+}
+
+/// Reports whether `path` matches `pattern` with the same `grep -E` used by CI.
+fn grep_path_matches(pattern: &str, path: &str) -> bool {
+    let mut child = Command::new("grep")
+        .args(["-Eq", pattern])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("grep must start");
+    child
+        .stdin
+        .take()
+        .expect("grep stdin must be piped")
+        .write_all(path.as_bytes())
+        .expect("the path must be written to grep");
+    child.wait().expect("grep must finish").success()
+}
+
+#[test]
+fn the_proof_detectors_cover_mirror_support_changes() {
+    let pattern = proof_detector_pattern();
+    assert!(
+        grep_path_matches(
+            pattern,
+            "crates/theoremc-runner/tests/mirror_support/mod.rs"
+        ),
+        "the required lane must treat mirror-support changes as covered proof changes"
+    );
+    assert!(
+        grep_path_matches(pattern, "crates/theoremc-runner/tests/verus_mirror.rs"),
+        "the required lane must keep covering the mirror test itself"
+    );
+    assert!(
+        !grep_path_matches(pattern, "docs/developers-guide.md"),
+        "the required lane must not treat unrelated documentation as proof coverage"
+    );
+    assert!(
+        VERUS_WORKFLOW.contains("- 'crates/theoremc-runner/tests/mirror_support/**'"),
+        "the Verus workflow path filter must include mirror support"
     );
 }
 
