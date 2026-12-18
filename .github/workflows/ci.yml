@@ -100,7 +100,7 @@ jobs:
         run: |
           if [ -n "$BASE_SHA" ]; then
             changed=$(git diff --name-only "$BASE_SHA...HEAD")
-            if ! printf '%s\n' "$changed" | grep -Eq '^(verus/|tools/verus/|tools/rust-prover-tools/|crates/theoremc-runner/src/capture\.rs$|crates/theoremc-runner/src/binding_kernel\.rs$|crates/theoremc-core/src/harness_plan/|crates/theoremc-runner/tests/verus_mirror\.rs$|tests/verus_makefile_contract\.rs$|Makefile$|\.github/workflows/(verus|ci)\.yml$)'; then
+            if ! printf '%s\n' "$changed" | grep -Eq '^(verus/|tools/verus/|tools/rust-prover-tools/|crates/theoremc-runner/src/capture\.rs$|crates/theoremc-runner/src/binding_kernel\.rs$|crates/theoremc-core/src/harness_plan/|crates/theoremc-runner/tests/verus_mirror\.rs$|crates/theoremc-runner/tests/mirror_support/|tests/verus_makefile_contract\.rs$|Makefile$|\.github/workflows/(verus|ci)\.yml$)'; then
               exit 0
             fi
           fi

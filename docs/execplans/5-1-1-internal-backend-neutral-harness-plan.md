@@ -477,6 +477,25 @@ The measured comparisons and estimates appear under Plan of work.
   - Size reconciliation is recorded in D25 with every category measured
     independently against `86e811f3`, including the fixture, production and
     named-test overruns found during this review.
+  - Follow-up repairs for `5-1-1-completeness-2026-12-18-c` and
+    `5-1-1-proof-2026-12-18-c` (base `86e811f3`, prior head `1e697dbf`, prior
+    plan blob `c75d99a14bb4c75a444c307cf3ccf41ce70009ce`):
+    - Added `crates/theoremc-runner/tests/mirror_support/` to the proof-path
+      detectors in `.github/workflows/ci.yml` and `.github/workflows/verus.yml`.
+      The contract test now checks a support-only path and an unrelated path
+      against the required-lane shell regex.
+    - Corrected the moved `rust_type` paths in `docs/developers-guide.md` and
+      added a dated addendum in §6.5.2 of `docs/theoremc-design.md` recording
+      the `rust_syntax` move without rewriting the historical record.
+    - Reconciled the ExecPlan's `MissingLetResult` sentence with the runtime
+      invariant enforced by `ResolvedInvocation::try_new`, and corrected the
+      PR description's D25 location.
+    - All 12 local gates pass on the repair candidate: `make check-fmt`,
+      explicit `mdtablefix --check` on the changed Markdown, `make lint`,
+      `make test` (1,971 nextest passed, 2 skipped; 225 doctests passed, 6
+      ignored), `make verus` (106 verified, 0 errors), `make typecheck`,
+      `make markdownlint`, `make nixie`, `make spelling`, no proof escape
+      hatches, all code files <=400 lines, and `git diff --check`.
 
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
@@ -760,10 +779,10 @@ and current verification dependencies appear in Context and orientation.
   lines excluding Rustdoc example blocks (3,714 in the files, less 462 lines in
   70 fence pairs and content) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 3,476 net lines against
+  unit, integration, snapshot, and boundary tests are 3,536 net lines against
   1,000; Verus specification, proofs, and mirror are 2,515 net lines (2,170 in
   `verus/`, 40 in `verus_mirror.rs`, 305 in `mirror_support`) against 1,000;
-  and total code is 11,462 net Rust and Verus lines against 7,400. The
+  and total code is 11,522 net Rust and Verus lines against 7,400. The
   remaining categories are within tolerance: Rustdoc examples 470 lines
   including 78 fence lines (392 content lines) against 650; exhaustive oracle
   and coverage classification 854 lines (308 `kernel_oracle_tests`, 221
@@ -771,9 +790,9 @@ and current verification dependencies appear in Context and orientation.
   generated tests 363 lines (149 `kernel_property_tests`, 214
   `kernel_differential_tests`) against 1,050; M1-M7 negative controls have no
   dedicated files or net lines (they are disposable one-line source mutations
-  over existing tests recorded in Progress) against 650; configuration 23 lines
+  over existing tests recorded in Progress) against 650; configuration 24 lines
   (the two workflows, `.gitignore`, and the `insta` manifest line) against 200;
-  and documentation 121 lines (`docs/theoremc-design.md`,
+  and documentation 128 lines (`docs/theoremc-design.md`,
   `docs/developers-guide.md`, `docs/roadmap.md`, `docs/contents.md`, and
   `tools/verus/README.md`) against 700. Every code file remains within the
   400-line limit; the largest are `invocation_tests.rs` (395 lines),
@@ -1696,8 +1715,9 @@ operation kind, so an assumption cannot carry an assertion or witness identity.
 `OperationView` borrows those fields for later renderers without permitting
 mutation or constructing an operation. Invocation sites follow the same rule:
 `let_call` requires a result binding in its signature, while `do_call`
-explicitly allows an optional result. There is no runtime `MissingLetResult`
-case because no public value can express it.
+explicitly allows an optional result. `ResolvedInvocation::try_new` also
+enforces the let-word invariant and returns `MissingLetResult` when a
+standalone let site carries no binding.
 
 `ResolvedAction::try_new` accepts its parameters in declared order and rejects
 duplicate parameter names. `ActionParameter` does not accept a caller-selected
@@ -1808,3 +1828,7 @@ add `insta = "1.47.2"` for snapshots.
   differential classification and minimum counts, scope-first validator
   mutation control, debug-profile oracle and long-prefix timings, required
   `build-test` proof-lane enforcement, and full per-category D25 accounting).
+- 2026-12-18: recorded mirror-support proof-path coverage and documentation
+  reconciliation repairs for the completeness and proof assessment follow-up;
+  the proof-path detectors, contract test, developer guide, design addendum, and
+  `MissingLetResult` note now match the candidate.

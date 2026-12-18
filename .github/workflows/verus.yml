@@ -20,6 +20,7 @@ on:
       - 'crates/theoremc-runner/src/binding_kernel.rs'
       - 'crates/theoremc-core/src/harness_plan/**'
       - 'crates/theoremc-runner/tests/verus_mirror.rs'
+      - 'crates/theoremc-runner/tests/mirror_support/**'
       - 'tests/verus_makefile_contract.rs'
       - 'Makefile'
       - '.github/workflows/verus.yml'
