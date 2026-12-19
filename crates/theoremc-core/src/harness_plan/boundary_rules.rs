@@ -26,13 +26,25 @@ pub(super) const FORBIDDEN_CRATES: [&str; 5] =
 pub(super) const ALLOWED_SCHEMA_ITEMS: [&str; 3] =
     ["TheoremName", "KaniExpectation", "validate_identifier"];
 
+/// Borrowed resolved path segments inspected against the boundary rules.
+#[derive(Clone, Copy)]
+pub(super) struct ResolvedPath<'a>(&'a [String]);
+
+impl<'a> ResolvedPath<'a> {
+    /// Borrows path segments for one boundary rule check.
+    pub(super) fn new(segments: &'a [String]) -> Self {
+        Self(segments)
+    }
+}
+
 /// Reports whether a resolved path starts with a forbidden crate root.
 ///
 /// A bare single-segment name is treated as a local item unless
 /// `single_segment` is set for an import path.
-fn starts_with_forbidden_crate(path: &[String], single_segment: bool) -> bool {
-    (single_segment || path.len() > 1)
+fn starts_with_forbidden_crate(path: ResolvedPath<'_>, single_segment: bool) -> bool {
+    (single_segment || path.0.len() > 1)
         && path
+            .0
             .first()
             .is_some_and(|first| FORBIDDEN_CRATES.contains(&first.as_str()))
 }
@@ -67,37 +79,37 @@ impl<'a> PathCheck<'a> {
 }
 
 /// Reports a forbidden crate root in a resolved path.
-fn report_forbidden_crate(path: &[String], check: &mut PathCheck<'_>) {
+fn report_forbidden_crate(path: ResolvedPath<'_>, check: &mut PathCheck<'_>) {
     if starts_with_forbidden_crate(path, check.single_segment_crate_import) {
-        let first = path.first().map_or("", String::as_str);
+        let first = path.0.first().map_or("", String::as_str);
         check.findings.push(format!(
             "{}: forbidden crate '{first}' in path {}",
             check.file,
-            path.join("::")
+            path.0.join("::")
         ));
     }
 }
 
 /// Reports every structural schema type named in a resolved path.
-fn report_forbidden_schema_types(path: &[String], check: &mut PathCheck<'_>) {
-    for segment in path {
+fn report_forbidden_schema_types(path: ResolvedPath<'_>, check: &mut PathCheck<'_>) {
+    for segment in path.0 {
         if FORBIDDEN_SCHEMA_TYPES.contains(&segment.as_str()) {
             check.findings.push(format!(
                 "{}: forbidden structural schema type '{segment}' in {}",
                 check.file,
-                path.join("::")
+                path.0.join("::")
             ));
         }
     }
 }
 
 /// Checks the item following one `schema` path segment.
-fn check_schema_segment(path: &[String], index: usize, check: &mut PathCheck<'_>) {
-    let Some(leaf) = path.get(index + 1) else {
+fn check_schema_segment(path: ResolvedPath<'_>, index: usize, check: &mut PathCheck<'_>) {
+    let Some(leaf) = path.0.get(index + 1) else {
         check.findings.push(format!(
             "{}: import of the whole schema module in {}",
             check.file,
-            path.join("::")
+            path.0.join("::")
         ));
         return;
     };
@@ -107,7 +119,7 @@ fn check_schema_segment(path: &[String], index: usize, check: &mut PathCheck<'_>
         check.findings.push(format!(
             "{}: schema item '{leaf}' is outside the shared leaf allow-list in {}",
             check.file,
-            path.join("::")
+            path.0.join("::")
         ));
     } else {
         check.schema_leaves.insert(leaf.clone());
@@ -115,10 +127,10 @@ fn check_schema_segment(path: &[String], index: usize, check: &mut PathCheck<'_>
 }
 
 /// Checks resolved path segments for forbidden crates, schema types, and leaves.
-fn check_path_with(path: &[String], check: &mut PathCheck<'_>) {
+fn check_path_with(path: ResolvedPath<'_>, check: &mut PathCheck<'_>) {
     report_forbidden_crate(path, check);
     report_forbidden_schema_types(path, check);
-    for (index, segment) in path.iter().enumerate() {
+    for (index, segment) in path.0.iter().enumerate() {
         if segment == "schema" {
             check_schema_segment(path, index, check);
         }
@@ -127,7 +139,7 @@ fn check_path_with(path: &[String], check: &mut PathCheck<'_>) {
 
 /// Checks a resolved type, expression, or field path.
 pub(super) fn check_path(
-    path: &[String],
+    path: ResolvedPath<'_>,
     file: &str,
     findings: &mut Vec<String>,
     schema_leaves: &mut BTreeSet<String>,
@@ -138,7 +150,7 @@ pub(super) fn check_path(
 
 /// Checks a resolved import path, where a bare crate root is an import too.
 pub(super) fn check_import_path(
-    path: &[String],
+    path: ResolvedPath<'_>,
     file: &str,
     findings: &mut Vec<String>,
     schema_leaves: &mut BTreeSet<String>,

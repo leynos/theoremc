@@ -13,7 +13,7 @@ use syn::{File, Item, Type};
 use super::boundary_imports::{
     AliasTable, ImportLeaf, ImportScan, PathScan, collect_aliases, type_paths,
 };
-use super::boundary_rules::{check_import_path, check_path};
+use super::boundary_rules::{ResolvedPath, check_import_path, check_path};
 
 pub(super) use super::boundary_rules::{ALLOWED_SCHEMA_ITEMS, FORBIDDEN_CRATES};
 
@@ -150,7 +150,12 @@ impl BoundaryReport {
                 self.check_glob_import(file, &resolved);
                 continue;
             }
-            check_import_path(&resolved, file, &mut self.findings, &mut self.schema_leaves);
+            check_import_path(
+                ResolvedPath::new(&resolved),
+                file,
+                &mut self.findings,
+                &mut self.schema_leaves,
+            );
         }
     }
 
@@ -188,7 +193,12 @@ impl BoundaryReport {
     fn check_field_paths(&mut self) {
         for (owner, paths) in &self.field_paths {
             for path in paths {
-                check_path(path, owner, &mut self.findings, &mut self.schema_leaves);
+                check_path(
+                    ResolvedPath::new(path),
+                    owner,
+                    &mut self.findings,
+                    &mut self.schema_leaves,
+                );
             }
         }
     }

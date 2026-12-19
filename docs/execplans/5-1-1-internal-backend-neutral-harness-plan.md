@@ -541,6 +541,19 @@ The measured comparisons and estimates appear under Plan of work.
     at most 400 lines (maximum 399, `values.rs`), and `git diff --check`. The
     test gate's first two attempts were stopped by the harness two-hour cap
     with no test failure (at 1,850 and 1,861 of 1,972); attempt 3 passed.
+  - Hosted CodeScene failed the formal-review repair candidate at `022989fb`
+    with `String Heavy Function Arguments` in `boundary_rules.rs` (39% string
+    arguments, score 9.69). A borrowed `ResolvedPath` newtype now carries
+    resolved path segments through `boundary_rules.rs`, `boundary_imports.rs`,
+    and `boundary_parser.rs`; local `cs review` scores all three files 10.0.
+    All 12 local gates were rerun on this code-health repair candidate and
+    passed: `make check-fmt`, explicit `mdtablefix --check` on the seven
+    changed Markdown files, `make lint`, `make test` (1,972 nextest tests
+    passed, 2 skipped; 220 doctests passed, 6 ignored; macros expand 12;
+    runner compile_fail 3), `make verus` (106 verified, 0 errors), `make
+    typecheck`, `make markdownlint` (97 files, 0 errors), `make nixie`, `make
+    spelling`, no proof-code escape hatches, all 68 changed code files at
+    most 400 lines (maximum 399, `values.rs`), and `git diff --check`.
 
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
