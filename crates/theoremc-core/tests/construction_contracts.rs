@@ -10,6 +10,7 @@
 fn construction_boundaries_hold_at_compile_time() {
     let cases = trybuild::TestCases::new();
     cases.pass("tests/ui/valid_operation_construction.rs");
+    cases.pass("tests/ui/valid_let_call_construction.rs");
     cases.pass("tests/ui/valid_plan_construction.rs");
     cases.compile_fail("tests/ui/plan_has_no_mutation_path.rs");
     cases.compile_fail("tests/ui/operation_variant_is_private.rs");

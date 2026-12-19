@@ -56,7 +56,8 @@ pub open spec fn uses_are_defined(used: Seq<u32>, prior: Seq<u32>) -> bool {
         0 <= position < used.len() ==> contains_ordinal_spec(prior, #[trigger] used[position])
 }
 
-/// Returns the definitions contributed by events before `end`, in event order.
+/// Returns the definitions contributed by events before `end`, in event order;
+/// valid for `0 <= end <= events.len()`.
 pub open spec fn definitions_of(events: Seq<ScopeEvent>, end: int) -> Seq<u32>
     decreases end,
 {
@@ -71,7 +72,8 @@ pub open spec fn definitions_of(events: Seq<ScopeEvent>, end: int) -> Seq<u32>
     }
 }
 
-/// Returns the identities introduced by events before `end`, in event order.
+/// Returns the identities introduced by events before `end`, in event order;
+/// valid for `0 <= end <= events.len()`.
 pub open spec fn identities_of(events: Seq<ScopeEvent>, end: int) -> Seq<u32>
     decreases end,
 {
@@ -178,7 +180,8 @@ pub open spec fn scan(events: Seq<ScopeEvent>) -> Option<ScopeViolation> {
     scan_from(events, 0)
 }
 
-/// States that `violation` points at an in-range event at or after `start`.
+/// States that `violation` points at an in-range event at or after `start`;
+/// valid for `0 <= start <= events.len()`.
 pub open spec fn reports_index(
     events: Seq<ScopeEvent>,
     start: int,
@@ -188,7 +191,8 @@ pub open spec fn reports_index(
     &&& (violation.index as int) < events.len()
 }
 
-/// States that every event from `start` up to the violation is admissible.
+/// States that every event from `start` up to the violation is admissible;
+/// valid for `0 <= start <= events.len()`.
 pub open spec fn prefix_is_clean(
     events: Seq<ScopeEvent>,
     start: int,
@@ -198,7 +202,8 @@ pub open spec fn prefix_is_clean(
         start <= candidate < (violation.index as int) ==> admissible(events, candidate)
 }
 
-/// The reported kind is exactly the local rule at the violation index.
+/// The reported kind is exactly the local rule at the violation index; valid
+/// for `0 <= index < events.len()`.
 pub open spec fn local_kind_is_exact(
     events: Seq<ScopeEvent>,
     index: int,
@@ -224,7 +229,8 @@ pub open spec fn local_kind_is_exact(
     }
 }
 
-/// States that `violation` is the exact first violation at or after `start`.
+/// States that `violation` is the exact first violation at or after `start`;
+/// valid for `0 <= start <= events.len()`.
 pub open spec fn is_least_violation(
     events: Seq<ScopeEvent>,
     start: int,
@@ -258,7 +264,8 @@ pub open spec fn event_binding_keys(event: ScopeEvent) -> Seq<u32> {
     }
 }
 
-/// All binding keys mentioned from `index` onward.
+/// All binding keys mentioned from `index` onward; valid for
+/// `0 <= index <= events.len()`.
 pub open spec fn binding_keys_from(events: Seq<ScopeEvent>, index: int) -> Seq<u32>
     decreases events.len() - index,
 {

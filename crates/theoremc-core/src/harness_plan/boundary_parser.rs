@@ -145,7 +145,7 @@ impl BoundaryReport {
     /// Checks one file's flattened imports against the boundary rules.
     fn check_imports(&mut self, file: &str, leaves: &[ImportLeaf], aliases: &AliasTable) {
         for leaf in leaves {
-            let resolved = aliases.resolve(&leaf.scope, &leaf.segments);
+            let resolved = aliases.resolve(&leaf.scope, &leaf.segments, leaf.is_absolute);
             if leaf.is_glob {
                 self.check_glob_import(file, &resolved);
                 continue;
