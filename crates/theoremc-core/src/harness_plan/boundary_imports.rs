@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{Block, ItemMod, Path, Type, UseTree};
 
-use super::boundary_rules::check_path;
+use super::boundary_rules::{ResolvedPath, check_path};
 
 /// One flattened `use` leaf: its full path, local alias, and glob flag.
 #[derive(Debug, Clone)]
@@ -219,7 +219,12 @@ impl<'ast> Visit<'ast> for PathScan<'_> {
     fn visit_path(&mut self, path: &'ast Path) {
         let raw = path_segments(path);
         let resolved = self.aliases.resolve(self.scopes.chain(), &raw);
-        check_path(&resolved, self.file, self.findings, self.schema_leaves);
+        check_path(
+            ResolvedPath::new(&resolved),
+            self.file,
+            self.findings,
+            self.schema_leaves,
+        );
         visit::visit_path(self, path);
     }
 
