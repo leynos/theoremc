@@ -838,10 +838,10 @@ and current verification dependencies appear in Context and orientation.
   is 3,167 net lines excluding Rustdoc example blocks (3,736 in the files, less
   569 lines in fenced examples) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 3,973 net lines against
+  unit, integration, snapshot, and boundary tests are 4,000 net lines against
   1,000; Verus specification, proofs, and mirror are 2,589 net lines (2,223 in
   `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
-  and total code is 12,098 net Rust and Verus lines against 7,400. The
+  and total code is 12,125 net Rust and Verus lines against 7,400. The
   remaining categories are within tolerance: Rustdoc examples 577 lines
   including 68 fence lines (509 content lines) against 650; exhaustive oracle
   and coverage classification 867 lines (325 `plan_oracle`, 312
