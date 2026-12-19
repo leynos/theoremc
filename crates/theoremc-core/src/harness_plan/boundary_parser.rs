@@ -11,9 +11,9 @@ use syn::visit::Visit;
 use syn::{File, Item, Type};
 
 use super::boundary_imports::{
-    ImportLeaf, ImportScan, PathScan, collect_aliases, resolve_path, type_paths,
+    AliasTable, ImportLeaf, ImportScan, PathScan, collect_aliases, type_paths,
 };
-use super::boundary_rules::check_path;
+use super::boundary_rules::{check_import_path, check_path};
 
 pub(super) use super::boundary_rules::{ALLOWED_SCHEMA_ITEMS, FORBIDDEN_CRATES};
 
@@ -28,8 +28,8 @@ struct FieldGraph {
 
 impl FieldGraph {
     /// Records the resolved type paths of one field against its owner type.
-    fn record(&mut self, owner: &str, ty: &Type, aliases: &BTreeMap<String, Vec<String>>) {
-        let paths = type_paths(ty, aliases);
+    fn record(&mut self, owner: &str, ty: &Type, aliases: &AliasTable) {
+        let paths = type_paths(ty, aliases, &[0]);
         let entry = self.edges.entry(owner.to_owned()).or_default();
         let field_entry = self.paths.entry(owner.to_owned()).or_default();
         for path in paths {
@@ -45,7 +45,7 @@ impl FieldGraph {
         &mut self,
         owner: &str,
         fields: impl Iterator<Item = &'a syn::Field>,
-        aliases: &BTreeMap<String, Vec<String>>,
+        aliases: &AliasTable,
     ) {
         for field in fields {
             self.record(owner, &field.ty, aliases);
@@ -53,7 +53,7 @@ impl FieldGraph {
     }
 
     /// Collects fields declared on local structs, enums, unions, and aliases.
-    fn collect(&mut self, file: &File, aliases: &BTreeMap<String, Vec<String>>) {
+    fn collect(&mut self, file: &File, aliases: &AliasTable) {
         for item in &file.items {
             match item {
                 Item::Struct(item_struct) => {
@@ -90,8 +90,8 @@ struct ParsedSource {
     syntax: File,
     /// Flattened use leaves in source order.
     leaves: Vec<ImportLeaf>,
-    /// Resolved leading aliases.
-    aliases: BTreeMap<String, Vec<String>>,
+    /// Lexically resolved import aliases.
+    aliases: AliasTable,
 }
 
 /// Parses one source and records a finding when it cannot be parsed.
@@ -143,19 +143,14 @@ impl BoundaryReport {
     }
 
     /// Checks one file's flattened imports against the boundary rules.
-    fn check_imports(
-        &mut self,
-        file: &str,
-        leaves: &[ImportLeaf],
-        aliases: &BTreeMap<String, Vec<String>>,
-    ) {
+    fn check_imports(&mut self, file: &str, leaves: &[ImportLeaf], aliases: &AliasTable) {
         for leaf in leaves {
-            let resolved = resolve_path(&leaf.segments, aliases);
+            let resolved = aliases.resolve(&leaf.scope, &leaf.segments);
             if leaf.is_glob {
                 self.check_glob_import(file, &resolved);
                 continue;
             }
-            check_path(&resolved, file, &mut self.findings, &mut self.schema_leaves);
+            check_import_path(&resolved, file, &mut self.findings, &mut self.schema_leaves);
         }
     }
 
@@ -168,12 +163,12 @@ impl BoundaryReport {
 
     /// Walks every path in one parsed source.
     fn scan_paths(&mut self, parsed: &ParsedSource) {
-        let mut scan = PathScan {
-            file: &parsed.file,
-            aliases: &parsed.aliases,
-            findings: &mut self.findings,
-            schema_leaves: &mut self.schema_leaves,
-        };
+        let mut scan = PathScan::new(
+            &parsed.file,
+            &parsed.aliases,
+            &mut self.findings,
+            &mut self.schema_leaves,
+        );
         scan.visit_file(&parsed.syntax);
     }
 

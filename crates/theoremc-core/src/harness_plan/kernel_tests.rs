@@ -11,6 +11,8 @@ fn event(defined: Option<u32>, used: &[u32], identity: u32) -> ScopeEvent {
     ScopeEvent::new(defined, used.to_vec(), identity)
 }
 
+/// `contains_ordinal` reports membership across present, absent, and empty
+/// cases.
 #[rstest]
 #[case::first(&[3, 1, 4], 3, true)]
 #[case::middle(&[3, 1, 4], 1, true)]
@@ -29,6 +31,7 @@ fn membership_is_linear_over_the_vector(
     );
 }
 
+/// An empty event sequence has no scope violation.
 #[test]
 fn an_empty_sequence_is_well_formed() {
     assert_eq!(
@@ -38,6 +41,7 @@ fn an_empty_sequence_is_well_formed() {
     );
 }
 
+/// Uses are checked against the strict prefix and accepted when defined.
 #[test]
 fn a_use_of_an_earlier_definition_is_accepted() {
     let events = [
@@ -111,6 +115,7 @@ fn violation_cases() -> Vec<ViolationCase> {
     ]
 }
 
+/// Each single-rule violation reports its index and kind.
 #[test]
 fn each_single_violation_case_reports_its_violation() {
     for (reason, events, expected) in violation_cases() {
@@ -122,6 +127,7 @@ fn each_single_violation_case_reports_its_violation() {
     }
 }
 
+/// One event reports local rules in use, definition, identity order.
 #[rstest]
 #[case::undefined_before_duplicate_definition(
     event(Some(0), &[7], 0),
@@ -149,6 +155,7 @@ fn event_definition_only(defined: Option<u32>, identity: u32) -> ScopeEvent {
     ScopeEvent::new(defined, Vec::new(), identity)
 }
 
+/// An earlier undefined use outranks a later duplicate definition.
 #[test]
 fn the_earliest_operation_wins() {
     let events = [
@@ -167,6 +174,7 @@ fn the_earliest_operation_wins() {
     );
 }
 
+/// Each violation kind exposes its stable rule name.
 #[test]
 fn a_violation_kind_names_its_rule() {
     assert_eq!(
@@ -199,6 +207,7 @@ fn long_prefix() -> Vec<ScopeEvent> {
         .collect()
 }
 
+/// A late violation after a 2,048-event collision-free prefix is still reported.
 #[rstest]
 #[case::undefined_use(
     ScopeEvent::new(None, vec![LONG_PREFIX], LONG_PREFIX),

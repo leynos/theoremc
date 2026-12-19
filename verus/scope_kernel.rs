@@ -57,4 +57,5 @@ mod proofs_scan_renaming;
 
 } // verus!
 
+/// Empty entry point so the Verus crate has a conventional binary root.
 fn main() {}

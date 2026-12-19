@@ -56,7 +56,10 @@ use crate::harness_plan::operation_scan::OperationScan;
 ///     Vec::new(),
 /// )
 /// .expect("an empty plan is vacuously well formed");
-/// assert!(plan.operations().is_empty());
+/// assert!(
+///     plan.operations().is_empty(),
+///     "a vacuity-allowing plan constructed with no operations must have an empty operations slice",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessPlan {

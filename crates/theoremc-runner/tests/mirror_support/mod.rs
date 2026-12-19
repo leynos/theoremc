@@ -29,6 +29,12 @@ impl<'a> MirrorLine<'a> {
     fn trimmed(&self) -> &str {
         self.code.trim()
     }
+
+    /// Reports whether a ghost-tagged line contains block-comment delimiters,
+    /// which could hide executable text from the delimiter scan.
+    fn has_block_comment(&self) -> bool {
+        self.code.contains("/*") || self.code.contains("*/")
+    }
 }
 
 /// Tracks proof-block depth and invariant-clause state across mirror lines.
@@ -51,6 +57,9 @@ impl GhostState {
             } else {
                 Ok(())
             };
+        }
+        if line.has_block_comment() {
+            return Err(executable_ghost_error(offset, line));
         }
         if self.in_proof > 0 {
             return self.consume_proof_line(offset, line);

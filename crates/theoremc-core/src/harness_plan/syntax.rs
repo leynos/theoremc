@@ -36,7 +36,11 @@ use crate::rust_syntax::{expr, rust_type};
 /// let loose = RustType::try_new("Vec < u8 >").expect("a valid Rust type");
 /// let tight = RustType::try_new("Vec<u8>").expect("a valid Rust type");
 /// assert_eq!(loose, tight, "types compare by canonical text");
-/// assert_eq!(loose.source(), "Vec < u8 >");
+/// assert_eq!(
+///     loose.source(),
+///     "Vec < u8 >",
+///     "the source text is retained beside canonical text",
+/// );
 ///
 /// assert!(RustType::try_new("not a type %%").is_err(), "malformed types are rejected");
 /// ```
@@ -111,7 +115,7 @@ impl fmt::Display for RustType {
 ///
 /// let spaced = RustExpression::try_new("once == twice").expect("one comparison");
 /// let tight = RustExpression::try_new("once==twice").expect("one comparison");
-/// assert_eq!(spaced, tight);
+/// assert_eq!(spaced, tight, "expressions compare by canonical text");
 ///
 /// assert!(
 ///     RustExpression::try_new("{ let x = 1; x }").is_err(),
@@ -218,8 +222,15 @@ pub enum SyntaxError {
 ///
 /// let expression = RustExpression::try_new("x <= 200").expect("one comparison");
 /// let predicate = Predicate::opaque(expression);
-/// assert!(matches!(predicate, Predicate::OpaqueRust(_)));
-/// assert_eq!(predicate.source(), "x <= 200");
+/// assert!(
+///     matches!(predicate, Predicate::OpaqueRust(_)),
+///     "an opaque predicate wraps a Rust expression",
+/// );
+/// assert_eq!(
+///     predicate.source(),
+///     "x <= 200",
+///     "the predicate exposes its author text",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Predicate {
@@ -271,7 +282,11 @@ impl fmt::Display for Predicate {
 ///
 /// let why = Rationale::try_new("normalizing twice equals normalizing once")
 ///     .expect("non-empty prose");
-/// assert_eq!(why.as_str(), "normalizing twice equals normalizing once");
+/// assert_eq!(
+///     why.as_str(),
+///     "normalizing twice equals normalizing once",
+///     "a rationale keeps its text",
+/// );
 ///
 /// assert!(Rationale::try_new("   ").is_err(), "whitespace is not a reason");
 /// ```

@@ -8,6 +8,7 @@ use super::{
     RecordField,
 };
 
+/// Valid binding identifiers are accepted.
 #[rstest]
 #[case::plain("x")]
 #[case::underscored("_private")]
@@ -17,6 +18,7 @@ fn a_legal_binding_name_is_accepted(#[case] name: &str) {
     assert_eq!(binding.as_str(), name, "the name is stored verbatim");
 }
 
+/// Keywords, digit-leading names, hyphens, and empty names are rejected.
 #[rstest]
 #[case::keyword("match")]
 #[case::digit_leading("1x")]
@@ -30,6 +32,7 @@ fn an_illegal_binding_name_is_rejected(#[case] name: &str) {
     );
 }
 
+/// The wildcard `_` is not a binding name.
 #[test]
 fn a_binding_cannot_be_the_wildcard() {
     let error = BindingName::try_new("_").expect_err("'_' names no value");
@@ -39,6 +42,7 @@ fn a_binding_cannot_be_the_wildcard() {
     );
 }
 
+/// Renderer-reserved binding prefixes are rejected.
 #[test]
 fn a_binding_cannot_use_the_renderer_prefix() {
     let name = format!("{RESERVED_BINDING_PREFIX}_scratch");
@@ -49,6 +53,7 @@ fn a_binding_cannot_use_the_renderer_prefix() {
     );
 }
 
+/// The bare reserved prefix is rejected without a suffix.
 #[test]
 fn the_bare_prefix_is_reserved_too() {
     // The prefix itself is reserved, not only names that extend it: a binding
@@ -59,6 +64,7 @@ fn the_bare_prefix_is_reserved_too() {
     );
 }
 
+/// A substring match does not trigger the reserved prefix rule.
 #[test]
 fn a_name_merely_containing_the_prefix_is_not_reserved() {
     assert!(
@@ -67,6 +73,7 @@ fn a_name_merely_containing_the_prefix_is_not_reserved() {
     );
 }
 
+/// Name domains render their documented word.
 #[test]
 fn identifier_domains_report_their_own_name() {
     let binding_error = BindingName::try_new("fn").expect_err("a keyword is rejected");
@@ -89,6 +96,7 @@ fn identifier_domains_report_their_own_name() {
     }
 }
 
+/// The reserved binding prefix does not restrict parameter names.
 #[test]
 fn a_parameter_may_use_a_reserved_binding_prefix() {
     let name = format!("{RESERVED_BINDING_PREFIX}_value");
@@ -102,6 +110,7 @@ fn a_parameter_may_use_a_reserved_binding_prefix() {
     );
 }
 
+/// A source binding identity exposes its authored name.
 #[test]
 fn a_binding_identity_names_its_source() {
     let binding = BindingId::source("once").expect("a legal binding name");
@@ -117,6 +126,7 @@ fn a_binding_identity_names_its_source() {
     );
 }
 
+/// Distinct identifier newtypes stay unequal even with identical text.
 #[test]
 fn equal_text_in_different_domains_stays_distinct() {
     let binding = BindingName::try_new("value").expect("valid binding");
@@ -131,6 +141,7 @@ fn equal_text_in_different_domains_stays_distinct() {
     assert_eq!(parameter.as_str(), field.as_str(), "the text is identical");
 }
 
+/// Finite floats, including signed zero, are accepted.
 #[rstest]
 #[case::zero(0.0)]
 #[case::negative_zero(-0.0)]
@@ -145,6 +156,7 @@ fn a_finite_float_is_accepted(#[case] value: f64) {
     );
 }
 
+/// NaN and infinities are rejected with their names.
 #[rstest]
 #[case::nan(f64::NAN, "NaN")]
 #[case::infinity(f64::INFINITY, "inf")]
@@ -161,6 +173,7 @@ fn a_non_finite_float_is_rejected(#[case] value: f64, #[case] expected: &str) {
     );
 }
 
+/// Signed zeros remain distinct under bit-pattern equality.
 #[test]
 fn signed_zero_compares_by_bit_pattern() {
     let positive = FiniteF64::try_new(0.0).expect("finite");
@@ -173,6 +186,7 @@ fn signed_zero_compares_by_bit_pattern() {
     );
 }
 
+/// Every literal variant converts into a plan value.
 #[rstest]
 #[case::boolean(PlanLiteral::Bool(true))]
 #[case::integer(PlanLiteral::Integer(-3))]
@@ -185,6 +199,7 @@ fn literals_convert_into_values(#[case] literal: PlanLiteral) {
     );
 }
 
+/// A plan list preserves its supplied order.
 #[test]
 fn a_list_preserves_element_order() {
     let first = PlanValue::from(PlanLiteral::Integer(1));
@@ -206,6 +221,7 @@ fn a_list_preserves_element_order() {
     );
 }
 
+/// A record argument preserves field order.
 #[test]
 fn a_record_argument_keeps_field_order() {
     let argument = ArgumentValue::record(vec![
@@ -229,6 +245,7 @@ fn a_record_argument_keeps_field_order() {
     }
 }
 
+/// Duplicate record field names are rejected.
 #[test]
 fn a_duplicate_record_field_is_rejected() {
     let repeated = |value: i64| {
@@ -249,6 +266,7 @@ fn a_duplicate_record_field_is_rejected() {
     );
 }
 
+/// A scalar argument views as a value.
 #[test]
 fn a_value_argument_views_as_a_value() {
     let argument = ArgumentValue::value(PlanValue::from(PlanLiteral::Integer(7)));

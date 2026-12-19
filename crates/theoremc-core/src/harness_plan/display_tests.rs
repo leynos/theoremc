@@ -14,6 +14,7 @@ use super::{
     PlanValue, Predicate, Rationale, RustExpression, RustType, TheoremIdentity, TheoremPath,
 };
 
+/// Each name domain renders its documented word.
 #[rstest]
 #[case::binding("binding")]
 #[case::parameter("parameter")]
@@ -31,6 +32,7 @@ fn a_name_domain_renders_its_own_word(#[case] expected: &str) {
     );
 }
 
+/// Identifier newtypes render their stored name.
 #[test]
 fn identifier_newtypes_render_their_name() {
     assert_eq!(
@@ -54,6 +56,7 @@ fn identifier_newtypes_render_their_name() {
     );
 }
 
+/// A source binding identity renders its authored name.
 #[test]
 fn a_binding_identity_renders_its_source_name() {
     let binding = BindingId::source("twice").expect("legal binding");
@@ -64,6 +67,7 @@ fn a_binding_identity_renders_its_source_name() {
     );
 }
 
+/// A theorem path renders its normalized relative form.
 #[test]
 fn a_theorem_path_renders_its_normalized_form() {
     let path = TheoremPath::try_new(r"theorems\nested\proof.theorem").expect("relative path");
@@ -74,6 +78,7 @@ fn a_theorem_path_renders_its_normalized_form() {
     );
 }
 
+/// A theorem identity renders its canonical key.
 #[test]
 fn a_theorem_identity_renders_its_key() {
     let identity = test_fixtures::theorem_identity();
@@ -84,6 +89,7 @@ fn a_theorem_identity_renders_its_key() {
     );
 }
 
+/// Each plan section renders its grammar name.
 #[rstest]
 #[case::forall(PlanSection::Forall, "forall")]
 #[case::assume(PlanSection::Assume, "assume")]
@@ -99,6 +105,7 @@ fn a_plan_section_renders_its_grammar_name(#[case] section: PlanSection, #[case]
     );
 }
 
+/// An obligation identity renders section and zero-based position.
 #[test]
 fn an_obligation_identity_renders_section_and_position() {
     assert_eq!(
@@ -108,6 +115,7 @@ fn an_obligation_identity_renders_section_and_position() {
     );
 }
 
+/// Each passing mode renders its description.
 #[rstest]
 #[case::move_mode(PassingMode::Move, "move")]
 #[case::shared(PassingMode::SharedBorrow, "shared borrow")]
@@ -120,6 +128,7 @@ fn a_passing_mode_renders_its_description(#[case] mode: PassingMode, #[case] exp
     );
 }
 
+/// Invocation modes render their descriptions.
 #[test]
 fn an_invocation_mode_renders_its_description() {
     assert_eq!(
@@ -129,6 +138,7 @@ fn an_invocation_mode_renders_its_description() {
     );
 }
 
+/// A finite float renders its numeric value.
 #[test]
 fn a_finite_float_renders_its_value() {
     assert_eq!(
@@ -138,6 +148,7 @@ fn a_finite_float_renders_its_value() {
     );
 }
 
+/// Rust types and expressions render their author source text.
 #[test]
 fn rust_text_renders_the_author_source() {
     let ty = RustType::try_new("Vec< u8 >").expect("a valid type");
@@ -154,6 +165,7 @@ fn rust_text_renders_the_author_source() {
     );
 }
 
+/// Predicates and rationales render their stored text.
 #[test]
 fn a_predicate_and_rationale_render_their_text() {
     let predicate = Predicate::opaque(RustExpression::try_new("x <= 200").expect("expression"));
@@ -170,6 +182,7 @@ fn a_predicate_and_rationale_render_their_text() {
     );
 }
 
+/// Invocation errors render action, parameter, path, and kind.
 #[test]
 fn an_invocation_error_renders_action_parameter_path_and_kind() {
     use super::InvocationError;
@@ -192,6 +205,7 @@ fn an_invocation_error_renders_action_parameter_path_and_kind() {
     }
 }
 
+/// Name errors render their domain and rejection reason.
 #[test]
 fn a_name_error_renders_its_domain_and_reason() {
     let error = NameError::Invalid {
@@ -206,6 +220,7 @@ fn a_name_error_renders_its_domain_and_reason() {
     );
 }
 
+/// A record field borrows its name and value.
 #[test]
 fn a_record_field_borrows_its_parts() {
     use super::RecordField;
@@ -225,6 +240,7 @@ fn a_record_field_borrows_its_parts() {
     );
 }
 
+/// An action parameter lends its declared Rust type.
 #[test]
 fn an_action_parameter_lends_its_declared_type() {
     let parameter = ActionParameter::new(
@@ -243,6 +259,7 @@ fn an_action_parameter_lends_its_declared_type() {
     );
 }
 
+/// A theorem name renders its validated text verbatim.
 #[test]
 fn a_theorem_name_renders_verbatim() {
     use crate::schema::TheoremName;
@@ -258,6 +275,7 @@ fn a_theorem_name_renders_verbatim() {
     );
 }
 
+/// Evidence accessors report vacuity policy and Kani configuration.
 #[test]
 fn evidence_accessors_report_their_policy() {
     use super::{EvidencePlan, KaniEvidencePlan, VacuityPolicy};

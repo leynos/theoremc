@@ -1,19 +1,18 @@
 //! Tests for invocation construction: ordering, arity, and recorded sites.
 
 use indexmap::IndexMap;
-use rstest::rstest;
 
 use super::test_fixtures_infallible as test_fixtures;
 use super::{
-    ActionParameter, ArgumentPath, ArgumentSegment, ArgumentValue, BindingId, FieldName,
-    InvocationErrorKind, InvocationMode, InvocationSite, ParameterName, PlanLiteral, PlanValue,
-    RecordField, ResolvedAction, ResolvedInvocation, RustType,
+    ActionParameter, ArgumentValue, BindingId, FieldName, InvocationErrorKind, InvocationMode,
+    InvocationSite, ParameterName, PlanLiteral, PlanValue, RecordField, ResolvedAction,
+    ResolvedInvocation, RustType,
 };
 use crate::canonical_action_name::CanonicalActionName;
 use crate::harness_plan::PlanSection;
 
 /// Builds a one-parameter action with the given declared type.
-fn action_with(declared: &str) -> ResolvedAction {
+pub(super) fn action_with(declared: &str) -> ResolvedAction {
     ResolvedAction::try_new(
         CanonicalActionName::new("demo.call").expect("canonical"),
         vec![ActionParameter::new(
@@ -26,7 +25,7 @@ fn action_with(declared: &str) -> ResolvedAction {
 }
 
 /// Builds a binding argument for `name`.
-fn binding(name: &str) -> ArgumentValue {
+pub(super) fn binding(name: &str) -> ArgumentValue {
     ArgumentValue::value(PlanValue::Binding(
         BindingId::source(name).expect("legal binding"),
     ))
@@ -42,6 +41,7 @@ fn let_result() -> BindingId {
     BindingId::source("result").expect("a legal binding name")
 }
 
+/// Arguments are reordered to the signature's declared parameter order.
 #[test]
 fn arguments_follow_declared_order() {
     let action = test_fixtures::combine_action();
@@ -76,6 +76,7 @@ fn arguments_follow_declared_order() {
     );
 }
 
+/// An argument naming an undeclared parameter is rejected with its name.
 #[test]
 fn an_undeclared_argument_is_rejected() {
     let action = test_fixtures::combine_action();
@@ -118,6 +119,7 @@ fn an_undeclared_argument_is_rejected() {
     );
 }
 
+/// A declared parameter with no supplied argument is rejected.
 #[test]
 fn a_missing_argument_is_rejected() {
     let action = test_fixtures::combine_action();
@@ -146,6 +148,7 @@ fn a_missing_argument_is_rejected() {
     );
 }
 
+/// A record target for a generic parameter is refused as a type-shape error.
 #[test]
 fn a_record_for_a_generic_parameter_is_rejected() {
     let record = ArgumentValue::record(vec![RecordField::new(
@@ -177,6 +180,7 @@ fn a_record_for_a_generic_parameter_is_rejected() {
     );
 }
 
+/// A shared path parameter accepts a record argument.
 #[test]
 fn a_record_for_a_shared_path_parameter_is_accepted() {
     let record = ArgumentValue::record(vec![RecordField::new(
@@ -200,6 +204,7 @@ fn a_record_for_a_shared_path_parameter_is_accepted() {
     );
 }
 
+/// A standalone let invocation without a result binding is rejected.
 #[test]
 fn a_let_invocation_requires_a_result_binding() {
     let supplied = IndexMap::from([(
@@ -231,6 +236,7 @@ fn a_let_invocation_requires_a_result_binding() {
     );
 }
 
+/// An invocation records its site, call mode, and result.
 #[test]
 fn an_invocation_records_its_site_mode_and_result() {
     let supplied = IndexMap::from([(
@@ -270,126 +276,5 @@ fn an_invocation_records_its_site_mode_and_result() {
         InvocationSite::Do(2).section(),
         PlanSection::Do,
         "a do site belongs to the do section",
-    );
-}
-
-#[test]
-fn a_view_borrows_the_same_values() {
-    let supplied = IndexMap::from([(
-        ParameterName::try_new("value").expect("parameter"),
-        binding("x"),
-    )]);
-    let invocation =
-        ResolvedInvocation::try_new(InvocationSite::Do(1), action_with("&u8"), &supplied, None)
-            .expect("complete arguments");
-
-    let view = invocation.view();
-    assert_eq!(
-        view.site(),
-        InvocationSite::Do(1),
-        "the view keeps the site"
-    );
-    assert_eq!(view.mode(), InvocationMode::Call, "the view keeps the mode");
-    assert_eq!(view.result(), None, "the view keeps the absent result");
-    assert_eq!(
-        view.arguments().len(),
-        1,
-        "the view keeps the argument list",
-    );
-}
-
-#[test]
-fn an_argument_path_renders_parameter_fields_and_elements() {
-    let path = ArgumentPath::new(
-        ParameterName::try_new("config").expect("parameter"),
-        vec![
-            ArgumentSegment::Element(0),
-            ArgumentSegment::Field(&FieldName::try_new("id").expect("field")),
-        ],
-    );
-
-    assert_eq!(
-        path.to_string(),
-        "config[0].id",
-        "a path names the parameter and each step below it",
-    );
-    assert_eq!(
-        path.parameter().as_str(),
-        "config",
-        "the root parameter is retained",
-    );
-}
-
-#[rstest]
-#[case::field(ArgumentSegment::Field(&FieldName::try_new("id").expect("field")), "id")]
-#[case::element(ArgumentSegment::Element(3), "[3]")]
-fn an_argument_segment_renders_its_step(
-    #[case] segment: ArgumentSegment<'_>,
-    #[case] expected: &str,
-) {
-    assert_eq!(
-        segment.to_string(),
-        expected,
-        "each segment renders its own step",
-    );
-}
-
-#[test]
-fn a_record_target_checks_the_declared_type_for_each_parameter() {
-    let action = ResolvedAction::try_new(
-        CanonicalActionName::new("demo.records").expect("a canonical action name"),
-        vec![
-            ActionParameter::new(
-                ParameterName::try_new("config").expect("a parameter name"),
-                RustType::try_new("&Config").expect("a valid type"),
-            ),
-            ActionParameter::new(
-                ParameterName::try_new("values").expect("a parameter name"),
-                RustType::try_new("Vec<u8>").expect("a valid type"),
-            ),
-        ],
-        RustType::try_new("()").expect("the unit type"),
-    )
-    .expect("distinct parameter names");
-    let record = ArgumentValue::record(vec![RecordField::new(
-        FieldName::try_new("id").expect("a field name"),
-        PlanValue::from(PlanLiteral::Integer(1)),
-    )])
-    .expect("distinct field names");
-
-    let accepted = IndexMap::from([
-        (
-            ParameterName::try_new("config").expect("a parameter name"),
-            record.clone(),
-        ),
-        (
-            ParameterName::try_new("values").expect("a parameter name"),
-            ArgumentValue::value(PlanValue::List(Vec::new())),
-        ),
-    ]);
-    assert!(
-        ResolvedInvocation::try_new(InvocationSite::Do(0), action.clone(), &accepted, None).is_ok(),
-        "a path parameter accepts a record while a generic parameter accepts a list",
-    );
-
-    let refused = IndexMap::from([
-        (
-            ParameterName::try_new("config").expect("a parameter name"),
-            ArgumentValue::value(PlanValue::List(Vec::new())),
-        ),
-        (
-            ParameterName::try_new("values").expect("a parameter name"),
-            record,
-        ),
-    ]);
-    let error = ResolvedInvocation::try_new(InvocationSite::Do(0), action, &refused, None)
-        .expect_err("a generic parameter rejects a record target");
-    assert!(
-        matches!(
-            error.kind,
-            super::InvocationErrorKind::UnsupportedRecordType { .. }
-        ),
-        "the refusal must be a record-target type-shape error, got {:?}",
-        error.kind
     );
 }

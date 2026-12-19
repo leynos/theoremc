@@ -17,6 +17,7 @@ use super::model::{
 
 // ── first_undefined lemmas ─────────────────────────────────────────
 
+/// A `Some(found)` search result establishes the first undefined position.
 pub proof fn lemma_first_undefined_from_some(
     used: Seq<u32>,
     prior: Seq<u32>,
@@ -42,6 +43,7 @@ pub proof fn lemma_first_undefined_from_some(
     }
 }
 
+/// A `None` search result establishes that every use from `start` is defined.
 pub proof fn lemma_first_undefined_from_none(used: Seq<u32>, prior: Seq<u32>, start: int)
     requires
         first_undefined_from(used, prior, start).is_none(),
@@ -94,6 +96,8 @@ pub proof fn lemma_int_usize_roundtrip(value: int)
 {
 }
 
+/// Every validated index below a representable length round-trips through
+/// `usize`.
 pub proof fn lemma_index_roundtrip(index: int, len: nat)
     requires
         0 <= index < len,

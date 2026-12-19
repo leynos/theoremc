@@ -40,11 +40,19 @@ use crate::schema::TheoremName;
 ///
 /// let path = TheoremPath::try_new(r"theorems\nested\idempotence.theorem")
 ///     .expect("a relative path is accepted");
-/// assert_eq!(path.as_str(), "theorems/nested/idempotence.theorem");
+/// assert_eq!(
+///     path.as_str(),
+///     "theorems/nested/idempotence.theorem",
+///     "windows separators normalize to forward slashes",
+/// );
 ///
 /// let current_dir = TheoremPath::try_new("./theorems/proof.theorem")
 ///     .expect("a current-directory component is accepted");
-/// assert_eq!(current_dir.as_str(), "./theorems/proof.theorem");
+/// assert_eq!(
+///     current_dir.as_str(),
+///     "./theorems/proof.theorem",
+///     "current-directory components are preserved",
+/// );
 ///
 /// assert!(TheoremPath::try_new("/etc/theorem").is_err(), "absolute paths are rejected");
 /// assert!(TheoremPath::try_new("../escape.theorem").is_err(), "parent traversal is rejected");
@@ -143,8 +151,16 @@ pub enum PathError {
 ///     TheoremPath::try_new("theorems/idempotence.theorem").expect("path is relative"),
 ///     TheoremName::new("NormalizeIsIdempotent".to_owned()).expect("a valid theorem name"),
 /// );
-/// assert_eq!(identity.path().as_str(), "theorems/idempotence.theorem");
-/// assert_eq!(identity.name().as_str(), "NormalizeIsIdempotent");
+/// assert_eq!(
+///     identity.path().as_str(),
+///     "theorems/idempotence.theorem",
+///     "the identity keeps its normalized relative path",
+/// );
+/// assert_eq!(
+///     identity.name().as_str(),
+///     "NormalizeIsIdempotent",
+///     "the identity keeps its theorem name",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TheoremIdentity {
@@ -196,8 +212,16 @@ impl fmt::Display for TheoremIdentity {
 /// ```
 /// use theoremc_core::harness_plan::PlanProvenance;
 ///
-/// assert_eq!(PlanProvenance::new(0).document_index(), 0);
-/// assert_eq!(PlanProvenance::new(3).document_index(), 3);
+/// assert_eq!(
+///     PlanProvenance::new(0).document_index(),
+///     0,
+///     "zero is a valid zero-based document index",
+/// );
+/// assert_eq!(
+///     PlanProvenance::new(3).document_index(),
+///     3,
+///     "three round-trips as the document index",
+/// );
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlanProvenance {
@@ -283,12 +307,24 @@ impl fmt::Display for PlanSection {
 /// use theoremc_core::harness_plan::{ObligationId, PlanSection};
 ///
 /// let id = ObligationId::root(PlanSection::Prove, 0);
-/// assert_eq!(id.to_string(), "prove[0]");
-/// assert_eq!(id.section(), PlanSection::Prove);
-/// assert_eq!(id.position(), 0);
+/// assert_eq!(
+///     id.to_string(),
+///     "prove[0]",
+///     "the root obligation renders section and position",
+/// );
+/// assert_eq!(
+///     id.section(),
+///     PlanSection::Prove,
+///     "the root section round-trips",
+/// );
+/// assert_eq!(id.position(), 0, "the root position round-trips");
 ///
 /// let child_grammar = ObligationId::root(PlanSection::Let, 1);
-/// assert_eq!(child_grammar.to_string(), "let[1]");
+/// assert_eq!(
+///     child_grammar.to_string(),
+///     "let[1]",
+///     "a later obligation renders section and position",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObligationId {

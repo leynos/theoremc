@@ -18,6 +18,7 @@ fn action_with(declared: &str) -> ResolvedAction {
     .expect("the fixture signature declares distinct parameters")
 }
 
+/// Declared reference forms and parentheses determine the passing mode.
 #[rstest]
 #[case::value("u8", PassingMode::Move)]
 #[case::shared("&u8", PassingMode::SharedBorrow)]
@@ -46,6 +47,7 @@ fn the_declared_type_decides_the_passing_mode(
     );
 }
 
+/// Record arguments are accepted only for parenthesized, non-generic path types.
 #[rstest]
 #[case::plain("Config", true)]
 #[case::module_path("crate::config::Config", true)]
@@ -71,6 +73,7 @@ fn only_a_plain_path_type_accepts_a_record(#[case] declared: &str, #[case] expec
     );
 }
 
+/// A signature with duplicate parameter names is rejected.
 #[test]
 fn a_repeated_parameter_is_rejected() {
     let parameter = || {
@@ -97,6 +100,7 @@ fn a_repeated_parameter_is_rejected() {
     );
 }
 
+/// Equivalent signatures for one canonical action agree.
 #[test]
 fn identical_signatures_agree() {
     assert!(
@@ -105,6 +109,7 @@ fn identical_signatures_agree() {
     );
 }
 
+/// A parameter type change makes an action signature disagree.
 #[test]
 fn a_different_parameter_type_disagrees() {
     assert!(
@@ -113,6 +118,7 @@ fn a_different_parameter_type_disagrees() {
     );
 }
 
+/// Signatures for different action names disagree.
 #[test]
 fn a_different_action_disagrees() {
     let other = ResolvedAction::try_new(

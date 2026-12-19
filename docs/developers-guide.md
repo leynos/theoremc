@@ -1046,12 +1046,12 @@ suite.
   `existing_theorem_files_are_discovered_recursively`,
   `non_theorem_files_do_not_participate_in_discovery` and
   `a_valid_theorem_file_exposes_a_kani_proof_harness`).
-- Tests that start a child `cargo` or `rustc` (the fixture suites, the macros
-  crate's trybuild suite and the `rustc` compile-fail unit test) run in the
-  `nested-cargo-builds` nextest group (`.config/nextest.toml`), one at a time,
-  with an explicit `slow-timeout` and a `global-timeout` for the run. Add a new
-  test of that kind to the group's filter. The group is defence in depth beside
-  the lock, not a substitute for it: it does not cover a direct
+- Tests that start a child `cargo` or `rustc` (the fixture suites, the core and
+  macros crates' trybuild suites, and the `rustc` compile-fail unit test) run
+  in the `nested-cargo-builds` nextest group (`.config/nextest.toml`), one at a
+  time, with an explicit `slow-timeout` and a `global-timeout` for the run. Add
+  a new test of that kind to the group's filter. The group is defence in depth
+  beside the lock, not a substitute for it: it does not cover a direct
   `cargo test --test theorem_file_macro_bdd` run, which `make kani` uses.
 - To inspect the resolved group membership by hand, run
   `cargo nextest show-config test-groups`. It rebuilds the workspace metadata,

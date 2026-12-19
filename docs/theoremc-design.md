@@ -1839,14 +1839,15 @@ trusted assumptions are the pinned Verus/Z3 toolchain, the semantics of the
 executable claim is scoped to representable indices and successful allocations.
 
 The proof covers the flat scan only. Operation decoding, leaf validity,
-action-signature consistency, opaque-expression validity, Rust compilation,
-backend capability, and theorem execution each carry their own evidence:
-`rstest` tables for the adapter, an independent exhaustive oracle, generated
-differential tests, and the validator's precedence tests. The generated
-differential run compares 1,024 sampled sequences with the production kernel
-and asserts minimum counts for every non-vacuity class. Nested `maybe` scopes
-arrive in roadmap 5.2.3, and roadmap 5.2.4 must extend or generalize this
-kernel with a scope stack.
+action-signature consistency, and opaque-expression validity have separate
+evidence: `rstest` tables for the adapter, an independent exhaustive oracle,
+generated differential tests, and the validator's precedence tests. The
+generated differential run compares 1,024 sampled sequences with the production
+kernel and asserts minimum counts for every non-vacuity class. Rust
+compilation, backend capability, and theorem execution are not established by
+those tests and remain future validation for the later backend work. Nested
+`maybe` scopes arrive in roadmap 5.2.3, and roadmap 5.2.4 must extend or
+generalize this kernel with a scope stack.
 
 ______________________________________________________________________
 

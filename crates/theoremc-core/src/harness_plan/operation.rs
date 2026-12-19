@@ -54,9 +54,13 @@ use crate::harness_plan::values::ArgumentValue;
 /// );
 /// match operation.view() {
 ///     OperationView::Symbolic { id, binding, declared } => {
-///         assert_eq!(id, &ObligationId::root(PlanSection::Forall, 0));
-///         assert_eq!(binding.to_string(), "x");
-///         assert_eq!(declared.source(), "u8");
+///         assert_eq!(
+///             id,
+///             &ObligationId::root(PlanSection::Forall, 0),
+///             "the symbolic identity names its section and position",
+///         );
+///         assert_eq!(binding.to_string(), "x", "the binding name round-trips");
+///         assert_eq!(declared.source(), "u8", "the declared type round-trips");
 ///     }
 ///     _ => panic!("a symbolic operation must view as symbolic"),
 /// }

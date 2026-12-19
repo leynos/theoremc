@@ -171,6 +171,7 @@ fn scope(events: &[Event]) -> Vec<ScopeEvent> {
     events.iter().map(|event| event.to_scope_event()).collect()
 }
 
+/// The event enumeration has exactly 63 distinct scope events.
 #[test]
 fn the_enumeration_has_the_expected_size() {
     let events = all_events();
@@ -243,6 +244,7 @@ fn check_every_sequence(events: &[Event]) -> usize {
     checked
 }
 
+/// Every sequence of length zero to three agrees with the independent oracle.
 #[test]
 fn every_sequence_of_length_zero_to_three_agrees_with_the_oracle() {
     let checked = check_every_sequence(&all_events());
@@ -253,6 +255,7 @@ fn every_sequence_of_length_zero_to_three_agrees_with_the_oracle() {
     );
 }
 
+/// The enumeration reaches every clean and violating outcome class.
 #[test]
 fn the_enumeration_reaches_every_outcome() {
     let events = all_events();
@@ -277,6 +280,7 @@ fn the_enumeration_reaches_every_outcome() {
     );
 }
 
+/// A duplicate definition first appearing at the third event is found.
 #[test]
 fn a_violation_at_the_third_event_is_reachable() {
     let sequence = [

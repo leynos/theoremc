@@ -104,6 +104,8 @@ pub proof fn lemma_prefix_extension(events: Seq<ScopeEvent>, appended: ScopeEven
 
 // ── soundness and completeness ────────────────────────────────────
 
+/// `L-sound`: a clean scan result implies every event from `index` is
+/// admissible.
 pub proof fn lemma_scan_sound(events: Seq<ScopeEvent>, index: int)
     requires
         0 <= index <= events.len(),
@@ -121,6 +123,8 @@ pub proof fn lemma_scan_sound(events: Seq<ScopeEvent>, index: int)
     }
 }
 
+/// `L-complete`: if every event from `index` is admissible, the scan reports
+/// nothing.
 pub proof fn lemma_scan_complete(events: Seq<ScopeEvent>, index: int)
     requires
         0 <= index <= events.len(),
@@ -151,6 +155,8 @@ pub proof fn lemma_scan_some_not_wf(events: Seq<ScopeEvent>)
     }
 }
 
+/// `L-sound` and `L-complete` combined: the scan is clean exactly for
+/// well-formed sequences.
 pub proof fn lemma_scan_iff_wf(events: Seq<ScopeEvent>)
     ensures
         scan_from(events, 0).is_none() <==> wf(events),
@@ -288,6 +294,8 @@ pub proof fn lemma_violation_duplicate_identity_exact(events: Seq<ScopeEvent>, i
     assert(is_least_violation(events, index, violation));
 }
 
+/// `L-first`: every violation reported from `index` is the least one, with an
+/// exact local kind and first undefined-use position.
 pub proof fn lemma_scan_first(events: Seq<ScopeEvent>, index: int)
     requires
         0 <= index <= events.len(),

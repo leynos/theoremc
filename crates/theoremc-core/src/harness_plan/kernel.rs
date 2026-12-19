@@ -49,11 +49,22 @@
 /// use theoremc_core::harness_plan::ScopeEvent;
 ///
 /// let definition = ScopeEvent::new(Some(0), Vec::new(), 0);
-/// assert_eq!(definition.defined(), Some(0));
-/// assert!(definition.used().is_empty());
+/// assert_eq!(
+///     definition.defined(),
+///     Some(0),
+///     "the event exposes its binding definition",
+/// );
+/// assert!(
+///     definition.used().is_empty(),
+///     "a definition-only event has no uses",
+/// );
 ///
 /// let use_of_zero = ScopeEvent::new(None, vec![0], 1);
-/// assert_eq!(use_of_zero.identity(), 1);
+/// assert_eq!(
+///     use_of_zero.identity(),
+///     1,
+///     "the event exposes its identity",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScopeEvent {
@@ -141,8 +152,12 @@ impl ScopeViolationKind {
 /// use theoremc_core::harness_plan::{ScopeViolation, ScopeViolationKind};
 ///
 /// let violation = ScopeViolation::new(2, ScopeViolationKind::DuplicateIdentity);
-/// assert_eq!(violation.index(), 2);
-/// assert_eq!(violation.kind(), ScopeViolationKind::DuplicateIdentity);
+/// assert_eq!(violation.index(), 2, "the violation keeps its index");
+/// assert_eq!(
+///     violation.kind(),
+///     ScopeViolationKind::DuplicateIdentity,
+///     "the violation keeps its kind",
+/// );
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ScopeViolation {
@@ -204,8 +219,14 @@ fn use_at(event: &ScopeEvent, position: usize) -> Option<u32> {
 /// ```
 /// use theoremc_core::harness_plan::contains_ordinal;
 ///
-/// assert!(contains_ordinal(&[3, 1, 4], 1));
-/// assert!(!contains_ordinal(&[3, 1, 4], 2));
+/// assert!(
+///     contains_ordinal(&[3, 1, 4], 1),
+///     "1 is present in the prefix",
+/// );
+/// assert!(
+///     !contains_ordinal(&[3, 1, 4], 2),
+///     "2 is absent from the prefix",
+/// );
 /// assert!(!contains_ordinal(&[], 0), "an empty prefix defines nothing");
 /// ```
 #[must_use]
@@ -238,29 +259,6 @@ fn first_undefined_use(event: &ScopeEvent, prior: &[u32]) -> Option<usize> {
     // MIRROR-END scope_first_undefined_use
 }
 
-/// Returns the first scope violation in `events`, if any.
-///
-/// # Examples
-///
-/// ```
-/// use theoremc_core::harness_plan::{
-///     ScopeEvent, ScopeViolationKind, first_scope_violation,
-/// };
-///
-/// let definition = ScopeEvent::new(Some(0), Vec::new(), 0);
-/// let use_of_zero = ScopeEvent::new(None, vec![0], 1);
-/// assert_eq!(
-///     first_scope_violation(&[definition, use_of_zero]).map(|found| found.index()),
-///     None,
-///     "a use of an earlier definition is accepted",
-/// );
-///
-/// let self_reference = ScopeEvent::new(Some(0), vec![0], 0);
-/// let violation =
-///     first_scope_violation(&[self_reference]).expect("a self-reference is a violation");
-/// assert_eq!(violation.index(), 0);
-/// assert_eq!(violation.kind(), ScopeViolationKind::UndefinedUse { position: 0 });
-/// ```
 /// Returns which scope rule `event` breaks against the prefix before it.
 ///
 /// Splitting the checks out of the scan keeps each function's nesting shallow:
@@ -293,6 +291,33 @@ fn definition_repeats(event: &ScopeEvent, prior_bindings: &[u32]) -> bool {
     // MIRROR-END scope_definition_repeats
 }
 
+/// Returns the first scope violation in `events`, if any.
+///
+/// # Examples
+///
+/// ```
+/// use theoremc_core::harness_plan::{
+///     ScopeEvent, ScopeViolationKind, first_scope_violation,
+/// };
+///
+/// let definition = ScopeEvent::new(Some(0), Vec::new(), 0);
+/// let use_of_zero = ScopeEvent::new(None, vec![0], 1);
+/// assert_eq!(
+///     first_scope_violation(&[definition, use_of_zero]).map(|found| found.index()),
+///     None,
+///     "a use of an earlier definition is accepted",
+/// );
+///
+/// let self_reference = ScopeEvent::new(Some(0), vec![0], 0);
+/// let violation =
+///     first_scope_violation(&[self_reference]).expect("a self-reference is a violation");
+/// assert_eq!(violation.index(), 0, "the self-reference is reported at index zero");
+/// assert_eq!(
+///     violation.kind(),
+///     ScopeViolationKind::UndefinedUse { position: 0 },
+///     "the first use position is undefined",
+/// );
+/// ```
 #[must_use]
 pub fn first_scope_violation(events: &[ScopeEvent]) -> Option<ScopeViolation> {
     // MIRROR-BEGIN scope_first_violation

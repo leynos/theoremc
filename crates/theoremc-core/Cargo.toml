@@ -28,6 +28,7 @@ pretty_assertions = "1.4.1"
 proptest = "1.11.0"
 rstest = "0.28.0"
 tempfile = "3.27.0"
+trybuild = { version = "1.0.116", features = ["diff"] }
 
 [lints]
 workspace = true

@@ -83,6 +83,7 @@ fn dry_run_text(target: &str, recorder: &str) -> String {
     String::from_utf8(output.stdout).expect("make writes UTF-8")
 }
 
+/// Protects the pinned Verus release and archive digest.
 #[test]
 fn the_verus_pins_name_a_release_and_its_archive() {
     let raw_version = read("tools/verus/VERSION");
@@ -111,6 +112,7 @@ fn the_verus_pins_name_a_release_and_its_archive() {
     );
 }
 
+/// Protects the non-overridable Verus pin.
 #[test]
 fn the_verus_pins_are_not_overridable_from_the_environment() {
     assert!(
@@ -123,6 +125,7 @@ fn the_verus_pins_are_not_overridable_from_the_environment() {
     );
 }
 
+/// Protects overriding an inherited prover-tools command.
 #[test]
 fn an_inherited_prover_tools_is_overridden() {
     let sentinel = "/tmp/theoremc-inherited-prover-tools";
@@ -149,6 +152,7 @@ fn an_inherited_prover_tools_is_overridden() {
     );
 }
 
+/// Protects the required lane wiring that runs Verus for covered changes.
 #[test]
 fn the_required_ci_lane_runs_the_proof_for_covered_changes() {
     assert!(
@@ -210,6 +214,7 @@ fn grep_path_matches(pattern: &str, path: &str) -> bool {
     child.wait().expect("grep must finish").success()
 }
 
+/// Protects mirror-support coverage in both proof-path detectors.
 #[test]
 fn the_proof_detectors_cover_mirror_support_changes() {
     let pattern = proof_detector_pattern();
@@ -234,6 +239,7 @@ fn the_proof_detectors_cover_mirror_support_changes() {
     );
 }
 
+/// Protects the Makefile recipes that delegate to the pinned installer.
 #[test]
 fn the_verus_recipes_delegate_to_the_pinned_installer() {
     for target in ["install-verus", "verus"] {
@@ -251,6 +257,7 @@ fn the_verus_recipes_delegate_to_the_pinned_installer() {
     }
 }
 
+/// Protects the dry-run invocation contract for the pinned commands.
 #[test]
 fn the_contract_seam_records_the_expected_invocations() {
     let recorder = "/tmp/theoremc-prover-tools-recorder";

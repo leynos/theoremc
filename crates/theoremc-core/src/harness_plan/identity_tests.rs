@@ -5,6 +5,7 @@ use rstest::rstest;
 use super::{ObligationId, PathError, PlanProvenance, PlanSection, TheoremIdentity, TheoremPath};
 use crate::schema::TheoremName;
 
+/// Relative theorem paths normalize separators while preserving safe components.
 #[rstest]
 #[case::relative("theorems/idempotence.theorem", "theorems/idempotence.theorem")]
 #[case::windows(
@@ -19,6 +20,7 @@ fn a_relative_path_is_normalized(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(path.as_str(), expected, "separators normalize to '/'");
 }
 
+/// Absolute paths, drive prefixes, and parent traversal are refused.
 #[rstest]
 #[case::absolute("/etc/theoremc/proof.theorem")]
 #[case::windows_drive_forward("C:/work/proof.theorem")]
@@ -33,6 +35,7 @@ fn an_unsafe_path_is_rejected(#[case] input: &str) {
     );
 }
 
+/// An empty theorem path is rejected with `PathError::Empty`.
 #[test]
 fn an_empty_path_is_rejected() {
     assert_eq!(
@@ -42,6 +45,7 @@ fn an_empty_path_is_rejected() {
     );
 }
 
+/// Unsafe paths retain their typed rejection reason.
 #[rstest]
 #[case::absolute("/etc/proof.theorem", "Absolute")]
 #[case::windows_drive("C:/proof.theorem", "Absolute")]
@@ -55,6 +59,7 @@ fn the_rejection_reason_is_typed(#[case] input: &str, #[case] expected: &str) {
     );
 }
 
+/// `TheoremIdentity` retains its path and name and reproduces the mangler key.
 #[test]
 fn theorem_identity_keeps_path_name_and_key() {
     let identity = TheoremIdentity::new(
@@ -84,6 +89,7 @@ fn theorem_identity_keeps_path_name_and_key() {
     );
 }
 
+/// Document index belongs to provenance, not theorem identity.
 #[test]
 fn document_index_is_provenance_not_identity() {
     let first = TheoremIdentity::new(
@@ -111,6 +117,7 @@ fn document_index_is_provenance_not_identity() {
     );
 }
 
+/// Each plan section renders with its zero-based root position.
 #[rstest]
 #[case::forall(PlanSection::Forall, "forall[0]")]
 #[case::assume(PlanSection::Assume, "assume[0]")]
@@ -127,6 +134,7 @@ fn every_root_section_displays_with_its_position(
     );
 }
 
+/// Root obligation identities order by section and position.
 #[test]
 fn root_identities_distinguish_section_and_position() {
     let prove_zero = ObligationId::root(PlanSection::Prove, 0);
