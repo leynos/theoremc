@@ -95,7 +95,11 @@ impl fmt::Display for InvocationMode {
 ///     ParameterName::try_new("value").expect("valid"),
 ///     RustType::try_new("&u8").expect("valid"),
 /// );
-/// assert_eq!(parameter.passing_mode(), PassingMode::SharedBorrow);
+/// assert_eq!(
+///     parameter.passing_mode(),
+///     PassingMode::SharedBorrow,
+///     "a shared reference declares shared borrowing",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ActionParameter {
@@ -167,8 +171,16 @@ impl ActionParameter {
 ///     RustType::try_new("u8").expect("valid"),
 /// )
 /// .expect("distinct parameters");
-/// assert_eq!(action.name().as_str(), "demo.normalize");
-/// assert_eq!(action.parameters().len(), 1);
+/// assert_eq!(
+///     action.name().as_str(),
+///     "demo.normalize",
+///     "the action name round-trips",
+/// );
+/// assert_eq!(
+///     action.parameters().len(),
+///     1,
+///     "the declared parameter list round-trips",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolvedAction {

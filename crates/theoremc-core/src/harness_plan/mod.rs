@@ -104,6 +104,10 @@ mod action_tests;
 mod invocation_tests;
 
 #[cfg(test)]
+#[path = "invocation_view_tests.rs"]
+mod invocation_view_tests;
+
+#[cfg(test)]
 #[path = "operation_tests.rs"]
 mod operation_tests;
 
@@ -184,15 +188,14 @@ pub use values::{
     RecordField,
 };
 
-/// Compile-time guarantees of the plan's construction boundaries.
+/// Construction-boundary compile-time contracts.
 ///
-/// The type system, not a runtime check, is what keeps an ill-typed operation
-/// from existing, and what keeps a plan immutable after construction. These
-/// examples run in the ordinary doctest gate (no `trybuild` dependency), and each
-/// `compile_fail` example names the diagnostic it expects.
+/// The type system keeps an ill-typed operation from existing and keeps a plan
+/// immutable after construction. Negative compile-fail fixtures and matching
+/// compile-pass fixtures live in `tests/construction_contracts.rs` and
+/// `tests/ui/`.
 ///
-/// The compile-pass counterpart, which demonstrates valid construction through
-/// the checked API:
+/// A valid construction through the checked API:
 ///
 /// ```
 /// use theoremc_core::harness_plan::{
@@ -208,70 +211,6 @@ pub use values::{
 ///     &ObligationId::root(PlanSection::Forall, 0),
 ///     "the constructor derives the identity from the operation kind",
 /// );
-/// ```
-///
-/// A plan lends a shared slice, so there is no mutation path.
-///
-/// ```compile_fail,E0599
-/// use theoremc_core::harness_plan::{
-///     EvidencePlan, HarnessPlan, PlanProvenance, TheoremIdentity, TheoremPath, VacuityPolicy,
-/// };
-/// use theoremc_core::schema::TheoremName;
-/// let mut plan = HarnessPlan::try_new(
-///     TheoremIdentity::new(
-///         TheoremPath::try_new("theorems/proof.theorem").expect("relative path"),
-///         TheoremName::new("Claim".to_owned()).expect("valid name"),
-///     ),
-///     PlanProvenance::new(0),
-///     EvidencePlan::new(VacuityPolicy::RequireWitness, None),
-///     Vec::new(),
-/// )
-/// .expect("an empty plan with no witness requirement is well formed");
-/// let first = plan.operations().first().cloned();
-/// plan.operations().push(first.unwrap_or_else(|| unreachable!()));
-/// ```
-///
-/// An operation's private representation cannot be named, so its variants
-/// cannot be constructed directly.
-///
-/// ```compile_fail,E0599
-/// use theoremc_core::harness_plan::Operation;
-/// let operation = Operation::Symbolic;
-/// ```
-///
-/// A `let` call requires its result binding: the argument list has no default.
-///
-/// ```compile_fail,E0061
-/// use indexmap::IndexMap;
-/// use theoremc_core::canonical_action_name::CanonicalActionName;
-/// use theoremc_core::harness_plan::{
-///     ActionParameter, Operation, ParameterName, ResolvedAction, RustType,
-/// };
-/// let action = ResolvedAction::try_new(
-///     CanonicalActionName::new("demo.call").expect("canonical"),
-///     vec![ActionParameter::new(
-///         ParameterName::try_new("value").expect("parameter"),
-///         RustType::try_new("u8").expect("type"),
-///     )],
-///     RustType::try_new("()").expect("unit"),
-/// )
-/// .expect("distinct parameters");
-/// let operation = Operation::let_call(0, action, IndexMap::new());
-/// ```
-///
-/// A field name cannot stand in for a binding: the identifier domains are
-/// distinct types.
-///
-/// ```compile_fail,E0308
-/// use theoremc_core::harness_plan::{BindingId, FieldName};
-/// let binding: BindingId = FieldName::try_new("id").expect("a field name");
-/// ```
-///
-/// An obligation identity is not a result binding.
-///
-/// ```compile_fail,E0308
-/// use theoremc_core::harness_plan::{BindingId, ObligationId, PlanSection};
-/// let result: BindingId = ObligationId::root(PlanSection::Let, 0);
 /// ```
 #[cfg(doctest)]
 mod construction_doctests {}

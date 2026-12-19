@@ -42,7 +42,7 @@ const MODULE_SOURCES: [(&str, &str); 15] = [
 ];
 
 /// Seeded boundary contaminants: label, source, and expected finding fragment.
-const SEEDED_CASES: [(&str, &str, &str); 13] = [
+const SEEDED_CASES: [(&str, &str, &str); 15] = [
     (
         "quote import",
         "use quote::quote;\nstruct S;\n",
@@ -51,6 +51,16 @@ const SEEDED_CASES: [(&str, &str, &str); 13] = [
     (
         "syn import",
         "use syn::Type;\nstruct S;\n",
+        "forbidden crate 'syn'",
+    ),
+    (
+        "single-segment syn import",
+        "pub use ::syn as parser;\n",
+        "forbidden crate 'syn'",
+    ),
+    (
+        "nested alias shadowing an outer syn import",
+        "use syn::Type;\npub struct Stored { pub ast: Type }\npub mod safe {}\npub mod nested { use super::safe as syn; }\n",
         "forbidden crate 'syn'",
     ),
     (
@@ -174,6 +184,11 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
         !clean.schema_leaves.is_empty(),
         "the positive control must exercise the schema allow-list"
     );
+    clean_boundary(&[(
+        "shadowed.rs",
+        "pub mod safe { pub struct Thing; }\npub mod nested { use super::safe as syn; pub struct S { pub value: syn::Thing } }\n",
+    )])
+    .expect("a shadowing alias inside a nested module must not be treated as the syn crate");
 }
 
 /// The plan representation is Send and Sync despite parser crate internals.
@@ -183,6 +198,7 @@ fn the_plan_can_be_shared_between_threads() {
     // `PhantomData<Rc<()>>` in `ProcMacroAutoTraits` (`src/marker.rs`), so its
     // token and syntax trees are neither Send nor Sync. These assertions check
     // the concrete plan representation, not every possible parser storage.
+    /// Compiles only when `T` is both `Send` and `Sync`.
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<HarnessPlan>();
     assert_send_sync::<Operation>();

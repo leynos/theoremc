@@ -35,7 +35,11 @@ use crate::harness_plan::values::{ArgumentValue, ArgumentValueView};
 ///     ),
 ///     ArgumentValue::value(PlanValue::from(PlanLiteral::Integer(3))),
 /// );
-/// assert_eq!(argument.passing_mode(), PassingMode::Move);
+/// assert_eq!(
+///     argument.passing_mode(),
+///     PassingMode::Move,
+///     "a value argument passes by move",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolvedArgument {
@@ -136,9 +140,17 @@ impl InvocationSite {
 ///     Some(BindingId::source("once").expect("valid")),
 /// )
 /// .expect("complete arguments");
-/// assert_eq!(invocation.mode(), InvocationMode::Call);
-/// assert_eq!(invocation.site(), InvocationSite::Let(0));
-/// assert_eq!(invocation.result().map(ToString::to_string), Some("once".to_owned()));
+/// assert_eq!(invocation.mode(), InvocationMode::Call, "a let site is a call");
+/// assert_eq!(
+///     invocation.site(),
+///     InvocationSite::Let(0),
+///     "the let site round-trips",
+/// );
+/// assert_eq!(
+///     invocation.result().map(ToString::to_string),
+///     Some("once".to_owned()),
+///     "the result binding round-trips",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolvedInvocation {

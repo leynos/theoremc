@@ -27,15 +27,22 @@ use crate::schema::KaniExpectation;
 /// ```
 /// use theoremc_core::harness_plan::{Rationale, VacuityPolicy};
 ///
-/// assert!(VacuityPolicy::RequireWitness.requires_witness());
+/// assert!(
+///     VacuityPolicy::RequireWitness.requires_witness(),
+///     "the require-witness policy requires a witness",
+/// );
 ///
 /// let allowed = VacuityPolicy::allow_vacuous(
 ///     Rationale::try_new("the claim is a pure algebraic identity").expect("non-empty"),
 /// );
-/// assert!(!allowed.requires_witness());
+/// assert!(
+///     !allowed.requires_witness(),
+///     "an allowed-vacuous policy does not require a witness",
+/// );
 /// assert_eq!(
 ///     allowed.reason().map(ToString::to_string),
 ///     Some("the claim is a pure algebraic identity".to_owned()),
+///     "the vacuity rationale is retained as text",
 /// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -83,8 +90,12 @@ impl VacuityPolicy {
 ///
 /// let unwind = NonZeroU32::new(1).expect("one is non-zero");
 /// let kani = KaniEvidencePlan::new(unwind, KaniExpectation::Success);
-/// assert_eq!(kani.unwind().get(), 1);
-/// assert_eq!(kani.expectation(), KaniExpectation::Success);
+/// assert_eq!(kani.unwind().get(), 1, "the unwind bound round-trips");
+/// assert_eq!(
+///     kani.expectation(),
+///     KaniExpectation::Success,
+///     "the expectation round-trips",
+/// );
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KaniEvidencePlan {
@@ -133,8 +144,14 @@ impl KaniEvidencePlan {
 ///         KaniExpectation::Success,
 ///     )),
 /// );
-/// assert!(evidence.vacuity().requires_witness());
-/// assert!(evidence.kani().is_some());
+/// assert!(
+///     evidence.vacuity().requires_witness(),
+///     "the evidence keeps the require-witness policy",
+/// );
+/// assert!(
+///     evidence.kani().is_some(),
+///     "the evidence keeps its Kani configuration",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EvidencePlan {

@@ -21,6 +21,7 @@ use super::{
 };
 use crate::canonical_action_name::CanonicalActionName;
 
+/// An earlier action conflict outranks a later scope failure.
 #[test]
 fn an_earlier_action_conflict_survives_a_later_scope_error() {
     let operations = vec![
@@ -48,6 +49,7 @@ fn an_earlier_action_conflict_survives_a_later_scope_error() {
     );
 }
 
+/// Scope wins at the same operation and when it occurs earlier.
 #[rstest]
 #[case::same_operation_scope_precedes_action("x", "missing", 1)]
 #[case::earlier_scope_outranks_later_action("missing", "x", 0)]
@@ -85,6 +87,7 @@ fn scope_precedes_action_at_the_same_or_earlier_operation(
     );
 }
 
+/// Use, definition, and identity rules keep their local order.
 #[test]
 fn multiple_scope_failures_at_one_operation_keep_local_precedence() {
     let operations = vec![
@@ -122,6 +125,7 @@ fn multiple_scope_failures_at_one_operation_keep_local_precedence() {
     );
 }
 
+/// Nested record and list uses keep traversal order in diagnostics.
 #[test]
 fn nested_argument_paths_are_reported_in_traversal_order() {
     let record = ArgumentValue::record(vec![
@@ -159,6 +163,8 @@ fn nested_argument_paths_are_reported_in_traversal_order() {
     );
 }
 
+/// Duplicate definitions outrank duplicate identities when both break at one
+/// operation.
 #[test]
 fn duplicate_definition_precedes_duplicate_identity() {
     let operations = vec![
@@ -168,7 +174,7 @@ fn duplicate_definition_precedes_duplicate_identity() {
             RustType::try_new("u8").expect("type"),
         ),
         Operation::symbolic(
-            1,
+            0,
             BindingId::source("x").expect("binding"),
             RustType::try_new("u8").expect("type"),
         ),
@@ -178,12 +184,13 @@ fn duplicate_definition_precedes_duplicate_identity() {
         error,
         OracleError::DuplicateBinding {
             binding: BindingId::source("x").expect("binding"),
-            site: ObligationId::root(PlanSection::Forall, 1),
+            site: ObligationId::root(PlanSection::Forall, 0),
         },
-        "a duplicate definition is reported at its own operation identity",
+        "both rules compete at forall[0], and duplicate definition wins",
     );
 }
 
+/// A duplicate identity is reported when definitions and uses are clean.
 #[test]
 fn duplicate_identity_is_reported_when_definitions_and_uses_are_fresh() {
     let operations = vec![
@@ -212,6 +219,7 @@ fn duplicate_identity_is_reported_when_definitions_and_uses_are_fresh() {
     );
 }
 
+/// Missing witness is reported only after both structural scans are clean.
 #[test]
 fn missing_witness_is_reported_only_after_structural_scans_are_clean() {
     let clean_without_witness = super::plan_test_support::without_witness();

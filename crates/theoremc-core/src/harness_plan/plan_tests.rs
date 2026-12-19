@@ -12,6 +12,7 @@ use super::{
     VacuityPolicy,
 };
 
+/// Accepts the full representative idempotence plan.
 #[test]
 fn longhand_idempotence_plan_is_accepted() {
     let plan = test_fixtures::longhand_plan();
@@ -50,6 +51,7 @@ fn longhand_idempotence_plan_is_accepted() {
     );
 }
 
+/// Rejects a binding use before its defining operation.
 #[test]
 fn binding_used_before_definition_is_rejected() {
     // Swapping the invocations makes the first source `let` use `once` before
@@ -91,6 +93,7 @@ fn binding_used_before_definition_is_rejected() {
     );
 }
 
+/// Rejects a plan that defines the same binding twice.
 #[test]
 fn binding_defined_twice_is_rejected() {
     let renamed = vec![
@@ -115,6 +118,7 @@ fn binding_defined_twice_is_rejected() {
     );
 }
 
+/// Rejects a plan missing a witness when policy requires one.
 #[test]
 fn plan_without_witness_is_rejected_by_default() {
     assert_eq!(
@@ -124,6 +128,7 @@ fn plan_without_witness_is_rejected_by_default() {
     );
 }
 
+/// Accepts a vacuous plan with an explicit rationale.
 #[test]
 fn justified_vacuous_plan_is_accepted() {
     let plan = plan_with(test_fixtures::vacuous_evidence(), without_witness())
@@ -140,6 +145,7 @@ fn justified_vacuous_plan_is_accepted() {
     );
 }
 
+/// Reports a structural violation before a missing witness.
 #[test]
 fn a_structural_violation_precedes_a_missing_witness() {
     let broken = vec![
@@ -155,6 +161,7 @@ fn a_structural_violation_precedes_a_missing_witness() {
     );
 }
 
+/// Rejects two operations with the same obligation identity.
 #[test]
 fn a_repeated_identity_is_rejected() {
     let repeated = vec![
@@ -178,6 +185,7 @@ fn a_repeated_identity_is_rejected() {
     );
 }
 
+/// Rejects duplicate record fields before plan construction.
 #[test]
 fn a_record_with_duplicate_fields_never_reaches_the_plan() {
     let repeated = |value: i64| {
@@ -198,6 +206,7 @@ fn a_record_with_duplicate_fields_never_reaches_the_plan() {
     );
 }
 
+/// Rejects inconsistent signatures for one canonical action.
 #[test]
 fn an_inconsistent_action_signature_is_rejected() {
     let operations = vec![
@@ -230,6 +239,7 @@ fn an_inconsistent_action_signature_is_rejected() {
     );
 }
 
+/// Accepts semantically equivalent signatures as consistent.
 #[test]
 fn a_subtly_equivalent_signature_never_conflicts() {
     let operations = vec![
@@ -256,6 +266,7 @@ fn a_subtly_equivalent_signature_never_conflicts() {
     );
 }
 
+/// The policy reports whether a plan needs a source witness.
 #[rstest]
 #[case::requires_witness(VacuityPolicy::RequireWitness, true)]
 #[case::allows_vacuity(
@@ -273,6 +284,7 @@ fn the_vacuity_policy_reports_whether_a_witness_is_needed(
     );
 }
 
+/// An opaque predicate retains its author source text.
 #[test]
 fn a_predicate_bears_its_author_source_text() {
     let predicate = Predicate::opaque(RustExpression::try_new("x <= 200").expect("expression"));
@@ -283,6 +295,7 @@ fn a_predicate_bears_its_author_source_text() {
     );
 }
 
+/// Pins the longhand plan debug snapshot and semantic identities.
 #[test]
 fn longhand_plan_debug_snapshot_pins_the_public_shape() {
     let plan = test_fixtures::longhand_plan();

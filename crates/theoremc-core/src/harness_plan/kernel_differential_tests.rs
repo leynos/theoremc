@@ -7,9 +7,10 @@
 //! directly and searches for the first violation itself -- so agreement is real
 //! evidence rather than two copies of one algorithm.
 //!
-//! The generated cases draw either an arbitrary sequence or a repaired
-//! well-formed one, so accepted sequences with uses are non-vacuous while all
-//! invalid shapes remain reachable. `kernel_classification_tests.rs` runs the
+//! The generated cases draw an arbitrary sequence, a repaired well-formed one,
+//! or a sequence whose first invalid event breaks competing rules, so accepted
+//! sequences with uses are non-vacuous while all invalid shapes remain
+//! reachable. `kernel_classification_tests.rs` runs the
 //! deterministic 1,024-case differential check, compares every case with the
 //! production kernel, and asserts minimum counts for each non-vacuity class.
 
@@ -97,11 +98,40 @@ fn repaired_sequence(raw: &[GeneratedEvent]) -> Vec<GeneratedEvent> {
         .collect()
 }
 
-/// Generates either an unconstrained sequence or a repaired well-formed one.
+/// Builds a sequence whose first invalid event breaks all three local rules.
+///
+/// The first event is an admissible definition; the second repeats its
+/// definition and identity while using a key absent from that strict prefix.
+/// The remaining raw events keep sequence lengths varied without affecting
+/// which event and rule the oracle reports first.
+fn competing_sequence(raw: &[GeneratedEvent]) -> Vec<GeneratedEvent> {
+    let defined_key = raw
+        .first()
+        .and_then(|event| event.defined)
+        .unwrap_or_default();
+    let identity = raw.first().map_or(0, |event| event.identity);
+    let undefined_key = u32::from(defined_key == 0);
+    let prefix = GeneratedEvent {
+        defined: Some(defined_key),
+        used: Vec::new(),
+        identity,
+    };
+    let competing = GeneratedEvent {
+        defined: Some(defined_key),
+        used: vec![undefined_key],
+        identity,
+    };
+    let mut sequence = vec![prefix, competing];
+    sequence.extend(raw.iter().skip(2).cloned());
+    sequence
+}
+
+/// Generates an unconstrained, repaired, or competing-invalid sequence.
 pub(super) fn generated_sequence() -> impl Strategy<Value = Vec<GeneratedEvent>> {
     prop_oneof![
         3 => raw_sequence(),
         1 => raw_sequence().prop_map(|raw| repaired_sequence(&raw)),
+        2 => raw_sequence().prop_map(|raw| competing_sequence(&raw)),
     ]
 }
 

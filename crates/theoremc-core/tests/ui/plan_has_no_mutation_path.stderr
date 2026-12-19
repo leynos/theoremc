@@ -1,0 +1,5 @@
+error[E0599]: no method named `push` found for reference `&[theoremc_core::harness_plan::Operation]` in the current scope
+  --> tests/ui/plan_has_no_mutation_path.rs:31:23
+   |
+31 |     plan.operations().push(operation);
+   |                       ^^^^ method not found in `&[theoremc_core::harness_plan::Operation]`

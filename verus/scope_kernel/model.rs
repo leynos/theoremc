@@ -14,32 +14,49 @@ use vstd::prelude::*;
 
 verus! {
 
+/// One flat scope event: an optional binding definition, ordered uses, and an
+/// obligation identity.
 pub struct ScopeEvent {
+    /// The binding ordinal defined by this event, if any.
     pub defined: Option<u32>,
+    /// Binding ordinals used by this event in author order.
     pub used: Vec<u32>,
+    /// The identity ordinal introduced by this event.
     pub identity: u32,
 }
 
+/// The local rule that rejects an event, with the first offending use position
+/// when the rule is an undefined use.
 pub enum ScopeViolationKind {
+    /// A use at `position` has no definition in the strict prefix.
     UndefinedUse { position: usize },
+    /// The event redefines a binding already defined in the strict prefix.
     DuplicateDefinition,
+    /// The event reuses an identity already introduced in the strict prefix.
     DuplicateIdentity,
 }
 
+/// The least rejected event index together with its exact local rule.
 pub struct ScopeViolation {
+    /// Zero-based index of the rejected event.
     pub index: usize,
+    /// The local rule that rejects that event.
     pub kind: ScopeViolationKind,
 }
 
+/// Reports whether ordinal `key` occurs anywhere in `keys`.
 pub open spec fn contains_ordinal_spec(keys: Seq<u32>, key: u32) -> bool {
     exists|index: int| 0 <= index < keys.len() && #[trigger] keys[index] == key
 }
 
+/// Reports whether every ordinal in `used` occurs in `prior`, which holds the
+/// definitions in the strict prefix.
 pub open spec fn uses_are_defined(used: Seq<u32>, prior: Seq<u32>) -> bool {
     forall|position: int|
         0 <= position < used.len() ==> contains_ordinal_spec(prior, #[trigger] used[position])
 }
 
+/// Returns the definitions contributed by events before `end`, in event order.
 pub open spec fn definitions_of(events: Seq<ScopeEvent>, end: int) -> Seq<u32>
     decreases end,
 {
@@ -54,6 +71,7 @@ pub open spec fn definitions_of(events: Seq<ScopeEvent>, end: int) -> Seq<u32>
     }
 }
 
+/// Returns the identities introduced by events before `end`, in event order.
 pub open spec fn identities_of(events: Seq<ScopeEvent>, end: int) -> Seq<u32>
     decreases end,
 {
@@ -64,6 +82,8 @@ pub open spec fn identities_of(events: Seq<ScopeEvent>, end: int) -> Seq<u32>
     }
 }
 
+/// Reports whether `defined`, when present, is absent from `prior`, which holds
+/// the definitions in the strict prefix.
 pub open spec fn definition_is_fresh(defined: Option<u32>, prior: Seq<u32>) -> bool {
     match defined {
         Some(key) => !contains_ordinal_spec(prior, key),
@@ -71,16 +91,21 @@ pub open spec fn definition_is_fresh(defined: Option<u32>, prior: Seq<u32>) -> b
     }
 }
 
+/// Reports whether the event at `index` satisfies all three strict-prefix
+/// rules; valid for `0 <= index < events.len()`.
 pub open spec fn admissible(events: Seq<ScopeEvent>, index: int) -> bool {
     &&& uses_are_defined(events[index].used@, definitions_of(events, index))
     &&& definition_is_fresh(events[index].defined, definitions_of(events, index))
     &&& !contains_ordinal_spec(identities_of(events, index), events[index].identity)
 }
 
+/// Reports whether every event in `events` is admissible.
 pub open spec fn wf(events: Seq<ScopeEvent>) -> bool {
     forall|index: int| 0 <= index < events.len() ==> admissible(events, index)
 }
 
+/// Finds the least undefined use position at or after `start`, if any; valid
+/// for `0 <= start <= used.len()`.
 pub open spec fn first_undefined_from(used: Seq<u32>, prior: Seq<u32>, start: int) -> Option<int>
     decreases used.len() - start,
 {
@@ -93,10 +118,14 @@ pub open spec fn first_undefined_from(used: Seq<u32>, prior: Seq<u32>, start: in
     }
 }
 
+/// Finds the first undefined use position in `used`, if any.
 pub open spec fn first_undefined(used: Seq<u32>, prior: Seq<u32>) -> Option<int> {
     first_undefined_from(used, prior, 0)
 }
 
+/// Builds the undefined-use violation for the event at `index`; valid for
+/// `0 <= index < events.len()`, and the caller establishes that a first
+/// undefined use exists.
 pub open spec fn undefined_use_at(events: Seq<ScopeEvent>, index: int) -> ScopeViolation {
     ScopeViolation {
         index: index as usize,
@@ -107,6 +136,8 @@ pub open spec fn undefined_use_at(events: Seq<ScopeEvent>, index: int) -> ScopeV
     }
 }
 
+/// Builds the duplicate-definition violation for the event at `index`; valid
+/// for `0 <= index < events.len()`.
 pub open spec fn duplicate_definition_at(index: int) -> ScopeViolation {
     ScopeViolation {
         index: index as usize,
@@ -114,6 +145,8 @@ pub open spec fn duplicate_definition_at(index: int) -> ScopeViolation {
     }
 }
 
+/// Builds the duplicate-identity violation for the event at `index`; valid for
+/// `0 <= index < events.len()`.
 pub open spec fn duplicate_identity_at(index: int) -> ScopeViolation {
     ScopeViolation {
         index: index as usize,
@@ -121,6 +154,9 @@ pub open spec fn duplicate_identity_at(index: int) -> ScopeViolation {
     }
 }
 
+/// Scans from `index` for the least inadmissible event, applying use,
+/// definition, then identity precedence locally; valid for
+/// `0 <= index <= events.len()`.
 pub open spec fn scan_from(events: Seq<ScopeEvent>, index: int) -> Option<ScopeViolation>
     decreases events.len() - index,
 {
@@ -137,10 +173,12 @@ pub open spec fn scan_from(events: Seq<ScopeEvent>, index: int) -> Option<ScopeV
     }
 }
 
+/// Scans the whole sequence from index zero.
 pub open spec fn scan(events: Seq<ScopeEvent>) -> Option<ScopeViolation> {
     scan_from(events, 0)
 }
 
+/// States that `violation` points at an in-range event at or after `start`.
 pub open spec fn reports_index(
     events: Seq<ScopeEvent>,
     start: int,
@@ -150,6 +188,7 @@ pub open spec fn reports_index(
     &&& (violation.index as int) < events.len()
 }
 
+/// States that every event from `start` up to the violation is admissible.
 pub open spec fn prefix_is_clean(
     events: Seq<ScopeEvent>,
     start: int,
@@ -185,6 +224,7 @@ pub open spec fn local_kind_is_exact(
     }
 }
 
+/// States that `violation` is the exact first violation at or after `start`.
 pub open spec fn is_least_violation(
     events: Seq<ScopeEvent>,
     start: int,

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use syn::visit::{self, Visit};
-use syn::{Path, Type, UseTree};
+use syn::{Block, ItemMod, Path, Type, UseTree};
 
 use super::boundary_rules::check_path;
 
@@ -19,27 +19,89 @@ pub(super) struct ImportLeaf {
     pub(super) alias: Option<String>,
     /// Whether the leaf imported a glob.
     pub(super) is_glob: bool,
+    /// Lexical scope chain from the file root to the `use` item.
+    pub(super) scope: Vec<usize>,
 }
 
-/// Collects every `use` tree in a parsed file.
+/// Lexical scope identifiers shared by the import and path traversals.
+struct ScopeIds {
+    /// Scope chain from root (`0`) to the current traversal node.
+    chain: Vec<usize>,
+    /// Next identifier assigned to a nested scope.
+    next: usize,
+}
+
+impl Default for ScopeIds {
+    fn default() -> Self {
+        Self {
+            chain: vec![0],
+            next: 1,
+        }
+    }
+}
+
+impl ScopeIds {
+    /// Enters one nested lexical scope.
+    fn enter(&mut self) {
+        let id = self.next;
+        self.next += 1;
+        self.chain.push(id);
+    }
+
+    /// Leaves the current lexical scope.
+    fn leave(&mut self) {
+        let _ = self.chain.pop();
+    }
+
+    /// Returns the scope chain visible at the current node.
+    fn chain(&self) -> &[usize] {
+        &self.chain
+    }
+}
+
+/// Collects every `use` tree in a parsed file with its lexical scope.
 #[derive(Default)]
 pub(super) struct ImportScan {
     /// Flattened use leaves in source order.
     pub(super) leaves: Vec<ImportLeaf>,
+    /// Scope tracker matching the path traversal's scope identifiers.
+    scopes: ScopeIds,
 }
 
 impl<'ast> Visit<'ast> for ImportScan {
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
-        collect_use_tree(&item.tree, &mut Vec::new(), &mut self.leaves);
+        collect_use_tree(
+            &item.tree,
+            &mut Vec::new(),
+            self.scopes.chain(),
+            &mut self.leaves,
+        );
+    }
+
+    fn visit_item_mod(&mut self, item: &'ast ItemMod) {
+        self.scopes.enter();
+        visit::visit_item_mod(self, item);
+        self.scopes.leave();
+    }
+
+    fn visit_block(&mut self, block: &'ast Block) {
+        self.scopes.enter();
+        visit::visit_block(self, block);
+        self.scopes.leave();
     }
 }
 
-/// Flattens one use tree into full paths and local aliases.
-fn collect_use_tree(tree: &UseTree, prefix: &mut Vec<String>, out: &mut Vec<ImportLeaf>) {
+/// Flattens one use tree into full paths, local aliases, and lexical scope.
+fn collect_use_tree(
+    tree: &UseTree,
+    prefix: &mut Vec<String>,
+    scope: &[usize],
+    out: &mut Vec<ImportLeaf>,
+) {
     match tree {
         UseTree::Path(path) => {
             prefix.push(path.ident.to_string());
-            collect_use_tree(&path.tree, prefix, out);
+            collect_use_tree(&path.tree, prefix, scope, out);
             prefix.pop();
         }
         UseTree::Name(name) => {
@@ -50,6 +112,7 @@ fn collect_use_tree(tree: &UseTree, prefix: &mut Vec<String>, out: &mut Vec<Impo
                 segments,
                 alias: Some(imported),
                 is_glob: false,
+                scope: scope.to_vec(),
             });
         }
         UseTree::Rename(rename) => {
@@ -59,26 +122,45 @@ fn collect_use_tree(tree: &UseTree, prefix: &mut Vec<String>, out: &mut Vec<Impo
                 segments,
                 alias: Some(rename.rename.to_string()),
                 is_glob: false,
+                scope: scope.to_vec(),
             });
         }
         UseTree::Glob(_) => out.push(ImportLeaf {
             segments: prefix.clone(),
             alias: None,
             is_glob: true,
+            scope: scope.to_vec(),
         }),
         UseTree::Group(group) => {
             for item in &group.items {
-                collect_use_tree(item, prefix, out);
+                collect_use_tree(item, prefix, scope, out);
             }
         }
     }
 }
 
+/// Import aliases grouped by lexical scope.
+#[derive(Default)]
+pub(super) struct AliasTable {
+    /// Aliases declared in each scope identifier.
+    by_scope: BTreeMap<usize, BTreeMap<String, Vec<String>>>,
+}
+
+impl AliasTable {
+    /// Resolves a path using aliases visible along `scope`.
+    pub(super) fn resolve(&self, scope: &[usize], segments: &[String]) -> Vec<String> {
+        let mut aliases = BTreeMap::new();
+        for id in scope {
+            if let Some(local) = self.by_scope.get(id) {
+                aliases.extend(local.clone());
+            }
+        }
+        resolve_path(segments, &aliases)
+    }
+}
+
 /// Resolves leading import aliases in a path, with a cycle guard.
-pub(super) fn resolve_path(
-    segments: &[String],
-    aliases: &BTreeMap<String, Vec<String>>,
-) -> Vec<String> {
+fn resolve_path(segments: &[String], aliases: &BTreeMap<String, Vec<String>>) -> Vec<String> {
     let mut current = segments.to_vec();
     for _ in 0..8 {
         let Some(first) = current.first() else { break };
@@ -101,24 +183,56 @@ pub(super) fn resolve_path(
     current
 }
 
-/// Walks every path in a parsed file with the file's import aliases.
+/// Walks every path in a parsed file with the import aliases in scope.
 pub(super) struct PathScan<'a> {
     /// File label used in diagnostics.
     pub(super) file: &'a str,
-    /// Resolved import aliases for this file.
-    pub(super) aliases: &'a BTreeMap<String, Vec<String>>,
+    /// Lexically grouped import aliases for this file.
+    pub(super) aliases: &'a AliasTable,
     /// Findings accumulated across files.
     pub(super) findings: &'a mut Vec<String>,
     /// Allow-listed schema leaves seen in this file.
     pub(super) schema_leaves: &'a mut BTreeSet<String>,
+    /// Scope tracker matching `ImportScan`'s identifiers.
+    scopes: ScopeIds,
+}
+
+impl<'a> PathScan<'a> {
+    /// Builds a path scan for one parsed file.
+    pub(super) fn new(
+        file: &'a str,
+        aliases: &'a AliasTable,
+        findings: &'a mut Vec<String>,
+        schema_leaves: &'a mut BTreeSet<String>,
+    ) -> Self {
+        Self {
+            file,
+            aliases,
+            findings,
+            schema_leaves,
+            scopes: ScopeIds::default(),
+        }
+    }
 }
 
 impl<'ast> Visit<'ast> for PathScan<'_> {
     fn visit_path(&mut self, path: &'ast Path) {
         let raw = path_segments(path);
-        let resolved = resolve_path(&raw, self.aliases);
+        let resolved = self.aliases.resolve(self.scopes.chain(), &raw);
         check_path(&resolved, self.file, self.findings, self.schema_leaves);
         visit::visit_path(self, path);
+    }
+
+    fn visit_item_mod(&mut self, item: &'ast ItemMod) {
+        self.scopes.enter();
+        visit::visit_item_mod(self, item);
+        self.scopes.leave();
+    }
+
+    fn visit_block(&mut self, block: &'ast Block) {
+        self.scopes.enter();
+        visit::visit_block(self, block);
+        self.scopes.leave();
     }
 }
 
@@ -132,8 +246,10 @@ pub(super) fn path_segments(path: &Path) -> Vec<String> {
 
 /// Collects every path in a type expression, including generic arguments.
 struct TypePathScan<'a> {
-    /// Resolved import aliases for the file.
-    aliases: &'a BTreeMap<String, Vec<String>>,
+    /// Lexically grouped import aliases for the file.
+    aliases: &'a AliasTable,
+    /// Lexical scope chain of the type expression.
+    scope: &'a [usize],
     /// Resolved paths found in the type.
     paths: Vec<Vec<String>>,
 }
@@ -141,27 +257,33 @@ struct TypePathScan<'a> {
 impl<'ast> Visit<'ast> for TypePathScan<'_> {
     fn visit_path(&mut self, path: &'ast Path) {
         let raw = path_segments(path);
-        self.paths.push(resolve_path(&raw, self.aliases));
+        self.paths.push(self.aliases.resolve(self.scope, &raw));
         visit::visit_path(self, path);
     }
 }
 
 /// Returns the referenced type paths in one field type.
-pub(super) fn type_paths(ty: &Type, aliases: &BTreeMap<String, Vec<String>>) -> Vec<Vec<String>> {
+pub(super) fn type_paths(ty: &Type, aliases: &AliasTable, scope: &[usize]) -> Vec<Vec<String>> {
     let mut scan = TypePathScan {
         aliases,
+        scope,
         paths: Vec::new(),
     };
     scan.visit_type(ty);
     scan.paths
 }
 
-/// Collects local aliases from flattened use leaves.
-pub(super) fn collect_aliases(leaves: &[ImportLeaf]) -> BTreeMap<String, Vec<String>> {
-    let mut aliases = BTreeMap::new();
+/// Collects lexical aliases from flattened use leaves.
+pub(super) fn collect_aliases(leaves: &[ImportLeaf]) -> AliasTable {
+    let mut aliases = AliasTable::default();
     for leaf in leaves {
         if let Some(alias) = &leaf.alias {
-            aliases.insert(alias.clone(), leaf.segments.clone());
+            let scope = leaf.scope.last().copied().unwrap_or(0);
+            aliases
+                .by_scope
+                .entry(scope)
+                .or_default()
+                .insert(alias.clone(), leaf.segments.clone());
         }
     }
     aliases

@@ -45,6 +45,7 @@ fn binding_map(name: &str) -> IndexMap<ParameterName, ArgumentValue> {
     )])
 }
 
+/// A symbolic operation carries a forall obligation identity.
 #[rstest]
 #[case::forall(0, PlanSection::Forall, "forall[0]")]
 #[case::forall_second(2, PlanSection::Forall, "forall[2]")]
@@ -71,6 +72,7 @@ fn a_symbolic_operation_carries_a_forall_identity(
     );
 }
 
+/// An assumption gets an assume-section identity and view.
 #[test]
 fn an_assumption_identity_is_in_the_assume_section() {
     let operation = Operation::assume(0, predicate("x > 0"), rationale("positive"));
@@ -79,9 +81,13 @@ fn an_assumption_identity_is_in_the_assume_section() {
         PlanSection::Assume,
         "an assumption is never an assertion",
     );
-    assert!(matches!(operation.view(), OperationView::Assume { .. }));
+    assert!(
+        matches!(operation.view(), OperationView::Assume { .. }),
+        "an assumption must expose OperationView::Assume",
+    );
 }
 
+/// An assertion gets a prove-section identity and view.
 #[test]
 fn an_assertion_identity_is_in_the_prove_section() {
     let operation = Operation::assertion(0, predicate("x > 0"), rationale("positive"));
@@ -90,9 +96,13 @@ fn an_assertion_identity_is_in_the_prove_section() {
         PlanSection::Prove,
         "an assertion is never an assumption",
     );
-    assert!(matches!(operation.view(), OperationView::Assert { .. }));
+    assert!(
+        matches!(operation.view(), OperationView::Assert { .. }),
+        "an assertion must expose OperationView::Assert",
+    );
 }
 
+/// A cover gets a witness-section identity and counts as a source witness.
 #[test]
 fn a_cover_identity_is_in_the_witness_section() {
     let operation = Operation::cover(0, predicate("x == 1"), rationale("reachable"));
@@ -107,6 +117,7 @@ fn a_cover_identity_is_in_the_witness_section() {
     );
 }
 
+/// A let invocation has a let identity and binds a result.
 #[test]
 fn a_let_invocation_requires_a_result() {
     let operation = Operation::let_call(
@@ -135,6 +146,7 @@ fn a_let_invocation_requires_a_result() {
     }
 }
 
+/// A do invocation keeps its do identity even when it binds a result.
 #[test]
 fn a_do_invocation_with_a_result_keeps_a_do_identity() {
     let operation = Operation::do_call(
@@ -165,6 +177,7 @@ fn a_do_invocation_with_a_result_keeps_a_do_identity() {
     }
 }
 
+/// A do invocation without a result remains a do operation.
 #[test]
 fn a_do_invocation_without_a_result_is_a_do() {
     let operation =
@@ -182,6 +195,7 @@ fn a_do_invocation_without_a_result_is_a_do() {
     );
 }
 
+/// Only a cover operation is a source witness.
 #[test]
 fn a_non_witness_operation_is_not_a_source_witness() {
     let operation = Operation::assume(0, predicate("x > 0"), rationale("positive"));
@@ -191,6 +205,7 @@ fn a_non_witness_operation_is_not_a_source_witness() {
     );
 }
 
+/// The adapter emits one binding definition for a symbolic operation.
 #[test]
 fn the_adapter_gives_a_symbolic_operation_one_definition() {
     let mut scan = OperationScan::default();
@@ -208,6 +223,7 @@ fn the_adapter_gives_a_symbolic_operation_one_definition() {
     assert_eq!(event.identity(), 0, "the first identity gets ordinal zero");
 }
 
+/// The adapter allocates binding and identity ordinals independently.
 #[test]
 fn the_adapter_separates_binding_and_identity_ordinals() {
     let mut scan = OperationScan::default();
@@ -227,6 +243,7 @@ fn the_adapter_separates_binding_and_identity_ordinals() {
     assert_eq!(prove.identity(), 4, "identities are interned separately");
 }
 
+/// Nested record and list uses report their full argument paths.
 #[test]
 fn nested_uses_are_reported_with_their_argument_paths() {
     let record = ArgumentValue::record(vec![
@@ -261,6 +278,7 @@ fn nested_uses_are_reported_with_their_argument_paths() {
     );
 }
 
+/// A list element use reports its zero-based element index.
 #[test]
 fn a_list_use_reports_its_element_index() {
     let list = ArgumentValue::value(PlanValue::List(vec![
@@ -283,6 +301,7 @@ fn a_list_use_reports_its_element_index() {
     );
 }
 
+/// The adapter reports an inconsistent signature at the offending operation.
 #[test]
 fn the_adapter_reports_an_inconsistent_signature_at_its_operation() {
     let first =
@@ -305,6 +324,7 @@ fn the_adapter_reports_an_inconsistent_signature_at_its_operation() {
     );
 }
 
+/// The adapter accepts repeated identical action signatures.
 #[test]
 fn the_adapter_accepts_repeated_identical_signatures() {
     let first =
@@ -323,6 +343,7 @@ fn the_adapter_accepts_repeated_identical_signatures() {
     );
 }
 
+/// The adapter records each operation's obligation identity.
 #[test]
 fn the_adapter_records_each_operation_identity() {
     let operations = test_fixtures::longhand_operations();
@@ -348,6 +369,7 @@ fn the_adapter_records_each_operation_identity() {
     );
 }
 
+/// The adapter reports the binding identity of an undefined use.
 #[test]
 fn the_adapter_reports_the_domain_binding_of_a_use() {
     let operations = test_fixtures::longhand_operations();

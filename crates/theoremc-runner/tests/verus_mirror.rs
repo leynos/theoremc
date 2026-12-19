@@ -153,6 +153,7 @@ mod mirror_support;
 
 use mirror_support::normalized;
 
+/// Every marked mirror body matches its production counterpart after normalization.
 #[test]
 fn every_mirrored_kernel_matches_its_production_body() {
     for (name, production_source, mirror_source) in KERNELS {
@@ -181,6 +182,7 @@ fn every_mirrored_kernel_matches_its_production_body() {
     }
 }
 
+/// A changed mirror token is detected by the normalizer.
 #[test]
 fn the_normalizer_detects_a_changed_token() {
     let base = "if self.head.len() < self.head_limit {";
@@ -202,6 +204,7 @@ fn the_normalizer_detects_a_changed_token() {
     );
 }
 
+/// Validated proof-only ghost lines are dropped from executable comparison.
 #[test]
 fn the_normalizer_drops_validated_ghost_lines() {
     assert_eq!(
@@ -226,6 +229,7 @@ fn the_normalizer_drops_validated_ghost_lines() {
     );
 }
 
+/// Executable text tagged ghost or hiding behind comments is rejected.
 #[test]
 fn the_normalizer_rejects_executable_ghost_lines() {
     assert!(
@@ -267,5 +271,13 @@ fn the_normalizer_rejects_executable_ghost_lines() {
     assert!(
         normalized("invariant return None; // ghost\n", true).is_err(),
         "an invariant line with executable text must be rejected"
+    );
+    assert!(
+        normalized(
+            "proof { /* { */ } // ghost\nreturn None; /* } // ghost */\n",
+            true
+        )
+        .is_err(),
+        "block-comment delimiters must not hide executable text on ghost lines"
     );
 }

@@ -44,7 +44,11 @@ impl fmt::Display for ArgumentSegment<'_> {
 ///     ParameterName::try_new("config").expect("valid"),
 ///     vec![ArgumentSegment::Element(0)],
 /// );
-/// assert_eq!(path.to_string(), "config[0]");
+/// assert_eq!(
+///     path.to_string(),
+///     "config[0]",
+///     "an argument path renders its parameter and steps",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ArgumentPath {

@@ -144,7 +144,7 @@ name_newtype!(
     /// use theoremc_core::harness_plan::BindingName;
     ///
     /// let once = BindingName::try_new("once").expect("a plain identifier is accepted");
-    /// assert_eq!(once.as_str(), "once");
+    /// assert_eq!(once.as_str(), "once", "a legal binding name keeps its text");
     ///
     /// assert!(BindingName::try_new("_").is_err(), "'_' names no value a predicate can use");
     /// assert!(
@@ -165,7 +165,11 @@ name_newtype!(
     /// ```
     /// use theoremc_core::harness_plan::ParameterName;
     ///
-    /// assert_eq!(ParameterName::try_new("value").expect("valid").as_str(), "value");
+    /// assert_eq!(
+    ///     ParameterName::try_new("value").expect("valid").as_str(),
+    ///     "value",
+    ///     "a legal parameter name keeps its text",
+    /// );
     /// assert!(ParameterName::try_new("fn").is_err(), "keywords are rejected");
     /// ```
     ParameterName,
@@ -181,7 +185,11 @@ name_newtype!(
     /// ```
     /// use theoremc_core::harness_plan::FieldName;
     ///
-    /// assert_eq!(FieldName::try_new("id").expect("valid").as_str(), "id");
+    /// assert_eq!(
+    ///     FieldName::try_new("id").expect("valid").as_str(),
+    ///     "id",
+    ///     "a legal field name keeps its text",
+    /// );
     /// assert!(FieldName::try_new("1bad").is_err(), "field names are identifiers");
     /// ```
     FieldName,
@@ -207,7 +215,11 @@ fn is_reserved_binding_name(name: &str) -> bool {
 /// use theoremc_core::harness_plan::{BindingId, BindingName};
 ///
 /// let source = BindingId::source("once").expect("a valid binding name");
-/// assert_eq!(source.name().map(|name| name.as_str()), Some("once"));
+/// assert_eq!(
+///     source.name().map(|name| name.as_str()),
+///     Some("once"),
+///     "a source binding exposes its author name",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BindingId {

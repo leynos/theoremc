@@ -25,10 +25,11 @@ const CONFIG: &str = include_str!("../.config/nextest.toml");
 const GROUP: &str = "nested-cargo-builds";
 
 /// The test binaries that start a fixture `cargo` build of their own.
-const FIXTURE_BINARIES: [&str; 6] = [
+const FIXTURE_BINARIES: [&str; 7] = [
     "build_discovery_bdd",
     "build_suite_bdd",
     "compile_fail",
+    "construction_contracts",
     "feature_gate",
     "fixture_cache_contract",
     "theorem_file_macro_bdd",

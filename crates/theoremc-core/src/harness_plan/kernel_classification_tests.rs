@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 
 use proptest::prelude::*;
-use proptest::test_runner::{RngSeed, TestRunner};
+use proptest::test_runner::{RngAlgorithm, RngSeed, TestRunner};
 
 use super::kernel_differential_tests::{
     CASES, GeneratedEvent, Oracle, SEED, generated_sequence, observed, oracle, to_events,
@@ -80,7 +80,10 @@ impl Classification {
         if verdict.index() == Some(2) {
             self.first_violation_at_two += 1;
         }
-        if has_competing_violations(sequence) {
+        if verdict
+            .index()
+            .is_some_and(|index| has_competing_violations(sequence, index))
+        {
             self.competing_violations += 1;
         }
     }
@@ -164,37 +167,43 @@ impl Classification {
     }
 }
 
-/// Reports whether any event in `sequence` breaks at least two local rules.
-fn has_competing_violations(sequence: &[GeneratedEvent]) -> bool {
-    sequence.iter().enumerate().any(|(index, event)| {
-        let defined: Vec<u32> = sequence
-            .iter()
-            .take(index)
-            .filter_map(|earlier| earlier.defined)
-            .collect();
-        let identities: Vec<u32> = sequence
-            .iter()
-            .take(index)
-            .map(|earlier| earlier.identity)
-            .collect();
-        let undefined = event.used.iter().any(|used| !defined.contains(used));
-        let duplicate_definition = event
-            .defined
-            .is_some_and(|defined_key| defined.contains(&defined_key));
-        let duplicate_identity = identities.contains(&event.identity);
-        [undefined, duplicate_definition, duplicate_identity]
-            .into_iter()
-            .filter(|broken| *broken)
-            .count()
-            >= 2
-    })
+/// Reports whether the first violating event at `index` breaks at least two
+/// local rules against its strict prefix.
+fn has_competing_violations(sequence: &[GeneratedEvent], index: usize) -> bool {
+    let Some(event) = sequence.get(index) else {
+        return false;
+    };
+    let defined: Vec<u32> = sequence
+        .iter()
+        .take(index)
+        .filter_map(|earlier| earlier.defined)
+        .collect();
+    let identities: Vec<u32> = sequence
+        .iter()
+        .take(index)
+        .map(|earlier| earlier.identity)
+        .collect();
+    let undefined = event.used.iter().any(|used| !defined.contains(used));
+    let duplicate_definition = event
+        .defined
+        .is_some_and(|defined_key| defined.contains(&defined_key));
+    let duplicate_identity = identities.contains(&event.identity);
+    [undefined, duplicate_definition, duplicate_identity]
+        .into_iter()
+        .filter(|broken| *broken)
+        .count()
+        >= 2
 }
 
+/// Runs the fixed-seed differential sample and checks every non-vacuity class.
 #[test]
 fn generated_differential_cases_agree_with_the_kernel_and_reach_every_class() {
     let config = ProptestConfig {
         cases: CASES,
         rng_seed: RngSeed::Fixed(SEED),
+        rng_algorithm: RngAlgorithm::ChaCha,
+        fork: false,
+        timeout: 0,
         failure_persistence: None,
         ..ProptestConfig::default()
     };

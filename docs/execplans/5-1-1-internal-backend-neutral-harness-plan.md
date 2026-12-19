@@ -500,6 +500,48 @@ The measured comparisons and estimates appear under Plan of work.
       `verus/scope_kernel.rs` and its flat-scan claims, resolving the live
       Developer Documentation pre-merge warning.
 
+- [x] (2026-12-18) Formal CodeRabbit review repairs for review `6409114963` at
+  head `51d3ab28`:
+  - Lexical scope tracking in `boundary_imports.rs` resolves aliases through
+    the enclosing module and block chain, and import checks reject
+    single-segment forbidden crate roots while ordinary type and expression
+    paths retain the local-name exemption. Seeded controls cover
+    `pub use ::syn as parser;` and nested alias shadowing, with a clean
+    nested-shadow positive control.
+  - `kernel_classification_tests` counts competing rules at the first invalid
+    event, pins `RngAlgorithm::ChaCha`, disables fork mode and timeout, and
+    keeps the fixed seed. The generated strategy adds a competing-invalid
+    branch so the fixed sample retains at least 200 competing-violation cases.
+    `duplicate_definition_precedes_duplicate_identity` now makes both scope
+    rules compete at `forall[0]`.
+  - The mirror validator rejects block-comment delimiters on ghost-tagged
+    lines, with the supplied two-line regression.
+  - Construction-boundary compile-time contracts moved to `trybuild` fixtures
+    (`crates/theoremc-core/tests/construction_contracts.rs` and
+    `crates/theoremc-core/tests/ui/`), with five compile-fail snapshots and two
+    compile-pass fixtures. The suite joins `nested-cargo-builds` in
+    `.config/nextest.toml`, and `tests/nextest_config_contract.rs` pins the
+    filter.
+  - Doctest and view assertions gained failed-expectation diagnostics; authored
+    test functions and undocumented Verus model and proof items gained Rustdoc
+    comments; `kernel.rs` scan documentation now attaches to
+    `first_scope_violation`.
+  - Documentation corrections wrap the contents bullet, mark the interface
+    sketch as `text`, distinguish tested from deferred backend boundaries in
+    design §8.6, and describe the trybuild construction contracts in the plan
+    and developers' guide.
+  - Full local gates pass on the formal-review repair candidate:
+    `make check-fmt`, explicit `mdtablefix --check` on the seven changed
+    Markdown files, `make lint` (interrogate 100%; rustdoc, Clippy, and
+    Whitaker clean), `make test` (1,972 nextest tests passed, 2 skipped; 220
+    doctests passed, 6 ignored; macros expand 12 passed; runner compile_fail 3
+    passed), `make verus` (106 verified, 0 errors, 0 warnings),
+    `make typecheck`, `make markdownlint` (97 files, 0 errors), `make nixie`,
+    `make spelling`, no proof-code escape hatches, all 68 changed code files
+    at most 400 lines (maximum 399, `values.rs`), and `git diff --check`. The
+    test gate's first two attempts were stopped by the harness two-hour cap
+    with no test failure (at 1,850 and 1,861 of 1,972); attempt 3 passed.
+
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
   covered by the candidate gates, with hosted checks tracked on PR #259.
@@ -775,38 +817,40 @@ and current verification dependencies appear in Context and orientation.
   approved scope and the assessment repairs. Comparison base is `86e811f3`
   (`git diff --find-renames --numstat` plus untracked files; mixed hunks
   inspected with `git diff --unified=0`). Every category is measured
-  independently, and each changed line counted once; snapshot lines (226) and
-  generated lockfile lines (1) are excluded from line totals but the snapshot
-  and lockfile are included in the changed-file count. The changed non-ExecPlan
-  file count is 74 against the 45-file tolerance; production Rust is 3,252 net
-  lines excluding Rustdoc example blocks (3,714 in the files, less 462 lines in
-  70 fence pairs and content) against 1,600; fixtures are 532 net lines
+  independently, and each changed line counted once; snapshot lines (226 in the
+  plan snapshot plus the five trybuild `.stderr` snapshots) and generated
+  lockfile lines (1) are excluded from line totals but the snapshot and
+  lockfile files are included in the changed-file count. The changed
+  non-ExecPlan file count is 90 against the 45-file tolerance; production Rust
+  is 3,167 net lines excluding Rustdoc example blocks (3,736 in the files, less
+  569 lines in fenced examples) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 3,536 net lines against
-  1,000; Verus specification, proofs, and mirror are 2,515 net lines (2,170 in
-  `verus/`, 40 in `verus_mirror.rs`, 305 in `mirror_support`) against 1,000;
-  and total code is 11,522 net Rust and Verus lines against 7,400. The
-  remaining categories are within tolerance: Rustdoc examples 470 lines
-  including 78 fence lines (392 content lines) against 650; exhaustive oracle
-  and coverage classification 854 lines (308 `kernel_oracle_tests`, 221
-  `kernel_classification_tests`, 325 `plan_oracle`) against 1,100; property and
-  generated tests 363 lines (149 `kernel_property_tests`, 214
+  unit, integration, snapshot, and boundary tests are 3,973 net lines against
+  1,000; Verus specification, proofs, and mirror are 2,589 net lines (2,223 in
+  `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
+  and total code is 12,098 net Rust and Verus lines against 7,400. The
+  remaining categories are within tolerance: Rustdoc examples 577 lines
+  including 68 fence lines (509 content lines) against 650; exhaustive oracle
+  and coverage classification 867 lines (325 `plan_oracle`, 312
+  `kernel_oracle_tests`, 230 `kernel_classification_tests`) against 1,100;
+  property and generated tests 393 lines (149 `kernel_property_tests`, 244
   `kernel_differential_tests`) against 1,050; M1-M7 negative controls have no
   dedicated files or net lines (they are disposable one-line source mutations
-  over existing tests recorded in Progress) against 650; configuration 24 lines
-  (the two workflows, `.gitignore`, and the `insta` manifest line) against 200;
-  and documentation 133 lines (`docs/theoremc-design.md`,
-  `docs/developers-guide.md`, `docs/roadmap.md`, `docs/contents.md`, and
-  `tools/verus/README.md`) against 700. Every code file remains within the
-  400-line limit; the largest are `invocation_tests.rs` (395 lines),
-  `values.rs` (385), `operation_tests.rs` (369), `proofs_support.rs` (366), and
-  `invocation.rs` (340). The overruns fund the exact `L-first` and `L-renaming`
-  proofs, the operation oracle, the syntax-aware boundary checker and controls,
-  the 1,024-case differential accounting, the ghost-line hardening, the
-  longhand snapshot, and the splits that keep each file under 400 lines.
-  Removing that evidence would leave the assessment findings unresolved.
-  Date/Author: 2026-12-18, implementation agent, under the user's standing
-  direction to complete all assessment repairs and merge PR #259.
+  over existing tests recorded in Progress) against 650; configuration 25 lines
+  (the two workflows, `.gitignore`, the nextest filter, and the `insta` and
+  `trybuild` manifest lines) against 200; and documentation 135 lines
+  (`docs/theoremc-design.md`, `docs/developers-guide.md`, `docs/roadmap.md`,
+  `docs/contents.md`, and `tools/verus/README.md`) against 700. Every code file
+  remains within the 400-line limit; the largest are `values.rs` (399 lines),
+  `operation_tests.rs` (391), `proofs_support.rs` (366), `identity.rs` (361),
+  and `invocation.rs` (352). The overruns fund the exact `L-first` and
+  `L-renaming` proofs, the operation oracle, the syntax-aware boundary checker
+  and controls, the 1,024-case differential accounting, the ghost-line
+  hardening, the longhand snapshot, the trybuild construction contracts, and
+  the splits that keep each file under 400 lines. Removing that evidence would
+  leave the assessment findings unresolved. Date/Author: 2026-12-18,
+  implementation agent, under the user's standing direction to complete all
+  assessment repairs and merge PR #259.
 
 ## Outcomes & retrospective
 
@@ -820,10 +864,14 @@ standalone `Let` result invariant, argument-permutation and record-target
 evidence, a syntax-aware import and type-graph boundary checker that fails on
 every finding, seeded negative controls, generated differential accounting with
 minimum class counts, debug-profile timing evidence, required-lane proof
-enforcement, and the representative snapshot. The remaining delivery steps are
-the renewed candidate-bound assessments, hosted required checks, readiness,
-formal CodeRabbit review, and merge; the size-tolerance decision is recorded as
-D25.
+enforcement, and the representative snapshot. Formal CodeRabbit review
+`6409114963` at head `51d3ab28` also found issues, and those repairs added
+lexical alias scoping and single-segment import rejection, first-invalid-event
+competing classification with a pinned RNG, trybuild construction-contract
+fixtures, and the missing doctest, test, and Verus documentation. The remaining
+delivery steps are the renewed candidate-bound assessments, hosted required
+checks, formal review reconciliation, and merge; the size-tolerance decision is
+recorded as D25.
 
 ## Context and orientation
 
@@ -1368,13 +1416,13 @@ keeping validation single-sourced. Land the refactor as its own commit. Then
 implement the harness identity, provenance, distinct name domains, literals,
 record arguments, Rust types, predicates, and validated rationale values with
 private fields and validating constructors. Audit all leaf construction paths.
-M3 applies the operation-level type guarantees to these leaves. Add Rustdoc
-`compile_fail` examples for type-construction guarantees, with no new
-`trybuild` dependency, and ordinary negative tests for runtime constructor
-validation.
+M3 applies the operation-level type guarantees to these leaves. Add `trybuild`
+compile-fail and compile-pass fixtures for the type-construction guarantees,
+keeping a Rustdoc usage example, and ordinary negative tests for runtime
+constructor validation.
 
 Acceptance: the neutral-module change preserves all existing schema tests and
-public schema paths; leaf and compile-fail tests establish the stated
+public schema paths; leaf and compile-time fixture tests establish the stated
 construction guarantees; the three repository gates pass. Commit the refactor
 and leaf model separately. This milestone does not depend on Verus beyond the
 recorded availability of the 4.4.1 infrastructure.
@@ -1609,7 +1657,7 @@ The signatures below describe the intended surface. Private representations are
 part of the validity boundary. Names may change within the stated tolerances,
 but the represented guarantees are acceptance criteria.
 
-```rust,no_run
+```text
 pub struct TheoremPath(/* private normalized relative path */);
 pub struct TheoremIdentity { /* private path: TheoremPath, name: TheoremName */ }
 pub struct PlanProvenance { /* private document_index: usize */ }
@@ -1763,20 +1811,17 @@ cannot contain strings resembling backend syntax or generated names.
 `Predicate::OpaqueRust` tags each validated expression explicitly. The
 operation constructor alone chooses its source section.
 
-The public-boundary doctests include compile-pass examples paired with
-compile-fail examples and expected Rust diagnostic codes. The failing examples
-attempt to name private operation variants or fields, supply a section argument
-to a typed operation constructor, mutate a plan through an accessor, and call
-`let_call` without its required result argument. Constructor arity failures use
-`E0061`, and private representation access uses `E0451` or `E0616`. Include
-type mismatch examples (`E0308`) passing a field name as a binding or an
-obligation identity as a let result. Runtime negative tests cover malformed
-identifiers and syntax, duplicate record fields and action parameters,
-non-finite floats, unsupported record type shapes, argument arity, repeated
-action signature disagreement, and undefined or duplicate bindings. Paired
-compile-pass examples demonstrate valid construction through the checked API.
-These doctests use the existing rustdoc test gate and add no `trybuild`
-dependency.
+The compile-time construction contracts use `trybuild` fixtures in
+`crates/theoremc-core/tests/construction_contracts.rs`. The compile-fail
+fixtures attempt to mutate a plan through an accessor, name a private operation
+variant, call `let_call` without its required result argument, and pass a field
+name as a binding or an obligation identity as a let result. Their stderr
+snapshots pin the intended diagnostic rather than any compilation failure.
+Paired compile-pass fixtures build a valid operation and a valid plan, while
+the module Rustdoc keeps a compile-pass usage example. Runtime negative tests
+cover malformed identifiers and syntax, duplicate record fields and action
+parameters, non-finite floats, unsupported record type shapes, argument arity,
+repeated action signature disagreement, and undefined or duplicate bindings.
 
 Errors remain structured and carry deterministic context. `PlanError` covers
 undefined and duplicate bindings, duplicate obligation identities, inconsistent
@@ -1788,7 +1833,8 @@ and derive `Clone`, `Eq`, and `thiserror::Error` where their payloads permit it.
 Reused items are `CanonicalActionName`, `TheoremName`, `KaniExpectation`,
 `schema::validate_identifier`, and `crate::rust_syntax`. No production
 dependency is added. Reuse the existing `proptest` development dependency and
-add `insta = "1.47.2"` for snapshots.
+add `insta = "1.47.2"` for snapshots and `trybuild = "1.0.116"` for
+compile-time construction contracts.
 
 ## Revision notes
 
@@ -1835,3 +1881,12 @@ add `insta = "1.47.2"` for snapshots.
   reconciliation repairs for the completeness and proof assessment follow-up;
   the proof-path detectors, contract test, developer guide, design addendum, and
   `MissingLetResult` note now match the candidate.
+
+- 2026-12-18: recorded formal CodeRabbit review repairs for review
+  `6409114963` at head `51d3ab28`: lexical boundary alias scoping and
+  single-segment forbidden-crate import rejection, first-invalid-event
+  competing classification with pinned ChaCha RNG and in-process running,
+  competing duplicate-rule precedence, block-comment rejection on ghost lines,
+  trybuild construction-contract fixtures replacing compile-fail doctests,
+  diagnostic messages for doctest and view assertions, authored Rustdoc on
+  remaining tests and Verus proof items, and corrected documentation wording.

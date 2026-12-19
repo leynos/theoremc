@@ -35,8 +35,11 @@ use crate::harness_plan::names::{BindingId, FieldName};
 /// use theoremc_core::harness_plan::FiniteF64;
 ///
 /// let pi = FiniteF64::try_new(3.5).expect("3.5 is finite");
-/// assert_eq!(pi.get(), 3.5);
-/// assert_eq!(pi, FiniteF64::try_new(3.5).expect("3.5 is finite"));
+/// assert_eq!(pi.get(), 3.5, "the finite value round-trips");
+/// assert_eq!(
+///     pi, FiniteF64::try_new(3.5).expect("3.5 is finite"),
+///     "equal finite values compare equal",
+/// );
 /// assert_eq!(-0.0_f64, 0.0_f64, "IEEE-754 equality collapses signed zero");
 /// assert_ne!(
 ///     FiniteF64::try_new(-0.0).expect("negative zero is finite"),
@@ -110,9 +113,14 @@ impl fmt::Display for FiniteF64 {
 /// let label = PlanLiteral::String("graph".to_owned());
 /// let count = PlanLiteral::Integer(42);
 /// let ratio = PlanLiteral::Float(FiniteF64::try_new(0.5).expect("finite"));
-/// assert_ne!(flag, label);
-/// assert_ne!(count, PlanLiteral::Integer(43));
-/// assert_eq!(ratio, PlanLiteral::Float(FiniteF64::try_new(0.5).expect("finite")));
+/// assert_ne!(flag, label, "different literal variants stay distinct");
+/// assert_ne!(
+///     count, PlanLiteral::Integer(43), "different integer literals stay distinct",
+/// );
+/// assert_eq!(
+///     ratio, PlanLiteral::Float(FiniteF64::try_new(0.5).expect("finite")),
+///     "equal finite floats compare equal",
+/// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PlanLiteral {
@@ -135,10 +143,11 @@ pub enum PlanLiteral {
 ///
 /// let reference = PlanValue::Binding(BindingId::source("graph").expect("valid name"));
 /// let list = PlanValue::List(vec![PlanLiteral::Integer(1).into(), reference.clone()]);
-/// assert_eq!(list, PlanValue::List(vec![
+/// let expected = PlanValue::List(vec![
 ///     PlanValue::Literal(PlanLiteral::Integer(1)),
 ///     reference,
-/// ]));
+/// ]);
+/// assert_eq!(list, expected, "a plan list preserves its element order");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PlanValue {
@@ -173,7 +182,7 @@ impl From<BindingId> for PlanValue {
 ///     FieldName::try_new("id").expect("a valid field name"),
 ///     PlanValue::from(PlanLiteral::Integer(1)),
 /// );
-/// assert_eq!(field.name().as_str(), "id");
+/// assert_eq!(field.name().as_str(), "id", "a record field exposes its name");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RecordField {
@@ -216,7 +225,10 @@ impl RecordField {
 /// };
 ///
 /// let scalar = ArgumentValue::value(PlanValue::from(PlanLiteral::Integer(7)));
-/// assert!(matches!(scalar.view(), ArgumentValueView::Value(_)));
+/// assert!(
+///     matches!(scalar.view(), ArgumentValueView::Value(_)),
+///     "a scalar argument views as a value",
+/// );
 ///
 /// let record = ArgumentValue::record(vec![RecordField::new(
 ///     FieldName::try_new("id").expect("valid"),
@@ -224,7 +236,9 @@ impl RecordField {
 /// )])
 /// .expect("distinct field names");
 /// match record.view() {
-///     ArgumentValueView::Record(fields) => assert_eq!(fields.len(), 1),
+///     ArgumentValueView::Record(fields) => {
+///         assert_eq!(fields.len(), 1, "a record argument exposes its fields");
+///     }
 ///     ArgumentValueView::Value(_) => panic!("a record argument must view as a record"),
 /// }
 ///

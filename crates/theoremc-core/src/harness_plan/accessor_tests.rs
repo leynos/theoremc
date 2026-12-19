@@ -11,6 +11,7 @@ use super::{
     TheoremPath,
 };
 
+/// A rationale lends its stored text as a string slice.
 #[test]
 fn a_rationale_is_reachable_as_a_str() {
     let rationale = Rationale::try_new("documented").expect("rationale");
@@ -21,11 +22,14 @@ fn a_rationale_is_reachable_as_a_str() {
     );
 }
 
+/// Canonical type and expression text supports equality and consistent hashing.
 #[test]
 fn canonical_text_is_reachable_for_equality_and_hashing() {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
 
+    /// Hashes `value` with a fresh `DefaultHasher` so equal values compare as
+    /// independent digests.
     fn hash_of<T: Hash>(value: &T) -> u64 {
         let mut hasher = DefaultHasher::new();
         value.hash(&mut hasher);
@@ -64,6 +68,7 @@ fn canonical_text_is_reachable_for_equality_and_hashing() {
     );
 }
 
+/// A predicate borrows the Rust expression it wraps.
 #[test]
 fn a_predicate_lends_its_expression() {
     let expression = RustExpression::try_new("x > 0").expect("a valid expression");
@@ -75,6 +80,7 @@ fn a_predicate_lends_its_expression() {
     );
 }
 
+/// A resolved action exposes its name, parameters, and return type.
 #[test]
 fn action_accessors_report_their_signature() {
     let action = test_fixtures::normalize_action();
@@ -95,6 +101,7 @@ fn action_accessors_report_their_signature() {
     );
 }
 
+/// Fixture error conversions preserve the source diagnostic message.
 #[test]
 fn every_fixture_error_converts_without_losing_its_message() {
     use super::test_fixtures::FixtureError;
@@ -118,6 +125,7 @@ fn every_fixture_error_converts_without_losing_its_message() {
     );
 }
 
+/// Fixture wrappers build record and binding arguments with their intended shapes.
 #[test]
 fn the_record_and_binding_fixture_wrappers_build_their_arguments() {
     let record = test_fixtures::record_argument();

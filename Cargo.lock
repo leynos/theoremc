@@ -2350,6 +2350,7 @@ dependencies = [
  "tempfile",
  "the-newtype",
  "thiserror 2.0.21",
+ "trybuild",
 ]
 
 [[package]]
