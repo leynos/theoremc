@@ -19,6 +19,8 @@ pub(super) struct ImportLeaf {
     pub(super) alias: Option<String>,
     /// Whether the leaf imported a glob.
     pub(super) is_glob: bool,
+    /// Whether the leaf started with a leading `::` absolute path marker.
+    pub(super) is_absolute: bool,
     /// Lexical scope chain from the file root to the `use` item.
     pub(super) scope: Vec<usize>,
 }
@@ -70,12 +72,13 @@ pub(super) struct ImportScan {
 
 impl<'ast> Visit<'ast> for ImportScan {
     fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
-        collect_use_tree(
-            &item.tree,
-            &mut Vec::new(),
-            self.scopes.chain(),
-            &mut self.leaves,
-        );
+        let mut collector = UseTreeCollector {
+            prefix: Vec::new(),
+            is_absolute: item.leading_colon.is_some(),
+            scope: self.scopes.chain(),
+            out: &mut self.leaves,
+        };
+        collector.collect(&item.tree);
     }
 
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
@@ -91,49 +94,61 @@ impl<'ast> Visit<'ast> for ImportScan {
     }
 }
 
-/// Flattens one use tree into full paths, local aliases, and lexical scope.
-fn collect_use_tree(
-    tree: &UseTree,
-    prefix: &mut Vec<String>,
-    scope: &[usize],
-    out: &mut Vec<ImportLeaf>,
-) {
-    match tree {
-        UseTree::Path(path) => {
-            prefix.push(path.ident.to_string());
-            collect_use_tree(&path.tree, prefix, scope, out);
-            prefix.pop();
-        }
-        UseTree::Name(name) => {
-            let mut segments = prefix.clone();
-            let imported = name.ident.to_string();
-            segments.push(imported.clone());
-            out.push(ImportLeaf {
-                segments,
-                alias: Some(imported),
-                is_glob: false,
-                scope: scope.to_vec(),
-            });
-        }
-        UseTree::Rename(rename) => {
-            let mut segments = prefix.clone();
-            segments.push(rename.ident.to_string());
-            out.push(ImportLeaf {
-                segments,
-                alias: Some(rename.rename.to_string()),
-                is_glob: false,
-                scope: scope.to_vec(),
-            });
-        }
-        UseTree::Glob(_) => out.push(ImportLeaf {
-            segments: prefix.clone(),
-            alias: None,
-            is_glob: true,
-            scope: scope.to_vec(),
-        }),
-        UseTree::Group(group) => {
-            for item in &group.items {
-                collect_use_tree(item, prefix, scope, out);
+/// Shared state for flattening one `use` tree into import leaves.
+struct UseTreeCollector<'a> {
+    /// Path segments collected below the leading item path.
+    prefix: Vec<String>,
+    /// Whether the item started with a leading `::` absolute path marker.
+    is_absolute: bool,
+    /// Lexical scope chain of the `use` item.
+    scope: &'a [usize],
+    /// Flattened leaves emitted into the destination.
+    out: &'a mut Vec<ImportLeaf>,
+}
+
+impl UseTreeCollector<'_> {
+    /// Flattens one use tree into full paths, local aliases, and lexical scope.
+    fn collect(&mut self, tree: &UseTree) {
+        match tree {
+            UseTree::Path(path) => {
+                self.prefix.push(path.ident.to_string());
+                self.collect(&path.tree);
+                self.prefix.pop();
+            }
+            UseTree::Name(name) => {
+                let mut segments = self.prefix.clone();
+                let imported = name.ident.to_string();
+                segments.push(imported.clone());
+                self.out.push(ImportLeaf {
+                    segments,
+                    alias: Some(imported),
+                    is_glob: false,
+                    is_absolute: self.is_absolute,
+                    scope: self.scope.to_vec(),
+                });
+            }
+            UseTree::Rename(rename) => {
+                let mut segments = self.prefix.clone();
+                segments.push(rename.ident.to_string());
+                self.out.push(ImportLeaf {
+                    segments,
+                    alias: Some(rename.rename.to_string()),
+                    is_glob: false,
+                    is_absolute: self.is_absolute,
+                    scope: self.scope.to_vec(),
+                });
+            }
+            UseTree::Glob(_) => self.out.push(ImportLeaf {
+                segments: self.prefix.clone(),
+                alias: None,
+                is_glob: true,
+                is_absolute: self.is_absolute,
+                scope: self.scope.to_vec(),
+            }),
+            UseTree::Group(group) => {
+                for item in &group.items {
+                    self.collect(item);
+                }
             }
         }
     }
@@ -147,8 +162,19 @@ pub(super) struct AliasTable {
 }
 
 impl AliasTable {
-    /// Resolves a path using aliases visible along `scope`.
-    pub(super) fn resolve(&self, scope: &[usize], segments: &[String]) -> Vec<String> {
+    /// Resolves a relative path using aliases visible along `scope`.
+    ///
+    /// Absolute paths keep their written segments: a leading `::` selects an
+    /// external crate root and cannot be shadowed by a local alias.
+    pub(super) fn resolve(
+        &self,
+        scope: &[usize],
+        segments: &[String],
+        is_absolute: bool,
+    ) -> Vec<String> {
+        if is_absolute {
+            return segments.to_vec();
+        }
         let mut aliases = BTreeMap::new();
         for id in scope {
             if let Some(local) = self.by_scope.get(id) {
@@ -218,7 +244,9 @@ impl<'a> PathScan<'a> {
 impl<'ast> Visit<'ast> for PathScan<'_> {
     fn visit_path(&mut self, path: &'ast Path) {
         let raw = path_segments(path);
-        let resolved = self.aliases.resolve(self.scopes.chain(), &raw);
+        let resolved =
+            self.aliases
+                .resolve(self.scopes.chain(), &raw, path.leading_colon.is_some());
         check_path(
             ResolvedPath::new(&resolved),
             self.file,
@@ -262,7 +290,10 @@ struct TypePathScan<'a> {
 impl<'ast> Visit<'ast> for TypePathScan<'_> {
     fn visit_path(&mut self, path: &'ast Path) {
         let raw = path_segments(path);
-        self.paths.push(self.aliases.resolve(self.scope, &raw));
+        self.paths.push(
+            self.aliases
+                .resolve(self.scope, &raw, path.leading_colon.is_some()),
+        );
         visit::visit_path(self, path);
     }
 }

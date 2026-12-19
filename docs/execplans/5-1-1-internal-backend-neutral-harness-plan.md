@@ -89,10 +89,11 @@ well-formedness contract that renderers may rely on.
 - Prove the flat scope kernel using 4.4.1's proof entry point and mirror
   checker. Extend their inventory and CI paths, retaining the existing install,
   pins, checksum, schedule and ordinary test-gate convention.
-- No new production dependency. The only authorized new development
-  dependency is `insta` 1.47.2 for `theoremc-core`, matching `theoremc-macros`.
-  `googletest`, `pretty_assertions`, `proptest`, and `rstest` are already
-  present.
+- No new production dependency. The authorized new development dependencies
+  for `theoremc-core` are `insta` 1.47.2 for snapshots, matching
+  `theoremc-macros`, and `trybuild` 1.0.116 for the compile-time construction
+  contracts required below. `googletest`, `pretty_assertions`, `proptest`, and
+  `rstest` are already present.
 - Repository rules from `AGENTS.md`: no Rust file over 400 lines; every module
   starts with `//!`; every `assert!` family call carries a message; no
   `.expect()` or `.unwrap()` outside tests; `expect_used` stays strict; lints
@@ -518,8 +519,8 @@ The measured comparisons and estimates appear under Plan of work.
     lines, with the supplied two-line regression.
   - Construction-boundary compile-time contracts moved to `trybuild` fixtures
     (`crates/theoremc-core/tests/construction_contracts.rs` and
-    `crates/theoremc-core/tests/ui/`), with five compile-fail snapshots and two
-    compile-pass fixtures. The suite joins `nested-cargo-builds` in
+    `crates/theoremc-core/tests/ui/`), with five compile-fail snapshots and
+    three compile-pass fixtures. The suite joins `nested-cargo-builds` in
     `.config/nextest.toml`, and `tests/nextest_config_contract.rs` pins the
     filter.
   - Doctest and view assertions gained failed-expectation diagnostics; authored
@@ -554,6 +555,25 @@ The measured comparisons and estimates appear under Plan of work.
     typecheck`, `make markdownlint` (97 files, 0 errors), `make nixie`, `make
     spelling`, no proof-code escape hatches, all 68 changed code files at
     most 400 lines (maximum 399, `values.rs`), and `git diff --check`.
+  - Renewed completeness assessment and reconciliation on head `7f9572d2`
+    identified residual issues, repaired on the next candidate:
+    - Boundary analysis preserves the leading `::` marker on imports, paths,
+      and type paths, so alias resolution never rewrites an absolute crate root
+      through a same-scope local alias. Seeded controls cover
+      `use ::syn::Type;` beside `use crate::rust_syntax as syn;`, an absolute
+      `::syn::Type` field path beside the same alias, and an allowed absolute
+      path control, all through `clean_boundary`.
+    - The compile-pass fixture `valid_let_call_construction.rs` exercises a
+      valid `Operation::let_call` matching the missing-binding compile-fail
+      case; `construction_contracts.rs` registers it beside the other two
+      compile-pass fixtures.
+    - Verus indexed specification functions now state their valid index
+      domains, including `definitions_of`, `identities_of`,
+      `local_kind_is_exact`, `reports_index`, `prefix_is_clean`,
+      `is_least_violation`, and `binding_keys_from`.
+    - The ExecPlan dependency constraint authorizes both `insta` and
+      `trybuild` as development dependencies for `theoremc-core`, matching the
+      compile-time construction-contract requirement.
 
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
@@ -834,14 +854,14 @@ and current verification dependencies appear in Context and orientation.
   plan snapshot plus the five trybuild `.stderr` snapshots) and generated
   lockfile lines (1) are excluded from line totals but the snapshot and
   lockfile files are included in the changed-file count. The changed
-  non-ExecPlan file count is 90 against the 45-file tolerance; production Rust
+  non-ExecPlan file count is 91 against the 45-file tolerance; production Rust
   is 3,167 net lines excluding Rustdoc example blocks (3,736 in the files, less
   569 lines in fenced examples) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 4,000 net lines against
-  1,000; Verus specification, proofs, and mirror are 2,589 net lines (2,223 in
+  unit, integration, snapshot, and boundary tests are 4,083 net lines against
+  1,000; Verus specification, proofs, and mirror are 2,596 net lines (2,230 in
   `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
-  and total code is 12,125 net Rust and Verus lines against 7,400. The
+  and total code is 12,215 net Rust and Verus lines against 7,400. The
   remaining categories are within tolerance: Rustdoc examples 577 lines
   including 68 fence lines (509 content lines) against 650; exhaustive oracle
   and coverage classification 867 lines (325 `plan_oracle`, 312
@@ -881,9 +901,13 @@ enforcement, and the representative snapshot. Formal CodeRabbit review
 `6409114963` at head `51d3ab28` also found issues, and those repairs added
 lexical alias scoping and single-segment import rejection, first-invalid-event
 competing classification with a pinned RNG, trybuild construction-contract
-fixtures, and the missing doctest, test, and Verus documentation. The remaining
-delivery steps are the renewed candidate-bound assessments, hosted required
-checks, formal review reconciliation, and merge; the size-tolerance decision is
+fixtures, and the missing doctest, test, and Verus documentation. The renewed
+assessment and reconciliation on head `7f9572d2` then added absolute-path
+preservation in the boundary checker, a valid `let_call` compile-pass fixture,
+explicit valid index domains on indexed Verus specification functions, and a
+consistent `insta`/`trybuild` dependency authorization. The remaining delivery
+steps are the renewed candidate-bound assessments, hosted required checks,
+formal review reconciliation, and merge; the size-tolerance decision is
 recorded as D25.
 
 ## Context and orientation
@@ -1830,11 +1854,12 @@ fixtures attempt to mutate a plan through an accessor, name a private operation
 variant, call `let_call` without its required result argument, and pass a field
 name as a binding or an obligation identity as a let result. Their stderr
 snapshots pin the intended diagnostic rather than any compilation failure.
-Paired compile-pass fixtures build a valid operation and a valid plan, while
-the module Rustdoc keeps a compile-pass usage example. Runtime negative tests
-cover malformed identifiers and syntax, duplicate record fields and action
-parameters, non-finite floats, unsupported record type shapes, argument arity,
-repeated action signature disagreement, and undefined or duplicate bindings.
+Paired compile-pass fixtures build a valid operation, a valid let invocation,
+and a valid plan, while the module Rustdoc keeps a compile-pass usage example.
+Runtime negative tests cover malformed identifiers and syntax, duplicate record
+fields and action parameters, non-finite floats, unsupported record type
+shapes, argument arity, repeated action signature disagreement, and undefined
+or duplicate bindings.
 
 Errors remain structured and carry deterministic context. `PlanError` covers
 undefined and duplicate bindings, duplicate obligation identities, inconsistent
@@ -1903,3 +1928,8 @@ compile-time construction contracts.
   trybuild construction-contract fixtures replacing compile-fail doctests,
   diagnostic messages for doctest and view assertions, authored Rustdoc on
   remaining tests and Verus proof items, and corrected documentation wording.
+- 2026-12-19: recorded the renewed completeness assessment and reconciliation
+  repairs for head `7f9572d2`: absolute-path preservation in the boundary
+  checker with seeded and clean controls, a valid `let_call` compile-pass
+  fixture, explicit valid index domains on indexed Verus specification
+  functions, and consistent `insta`/`trybuild` dependency authorization.

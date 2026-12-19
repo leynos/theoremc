@@ -42,7 +42,7 @@ const MODULE_SOURCES: [(&str, &str); 15] = [
 ];
 
 /// Seeded boundary contaminants: label, source, and expected finding fragment.
-const SEEDED_CASES: [(&str, &str, &str); 15] = [
+const SEEDED_CASES: [(&str, &str, &str); 17] = [
     (
         "quote import",
         "use quote::quote;\nstruct S;\n",
@@ -56,6 +56,16 @@ const SEEDED_CASES: [(&str, &str, &str); 15] = [
     (
         "single-segment syn import",
         "pub use ::syn as parser;\n",
+        "forbidden crate 'syn'",
+    ),
+    (
+        "absolute syn import shadowed by a local alias",
+        "use ::syn::Type;\nuse crate::rust_syntax as syn;\npub struct Stored { pub ast: Type }\n",
+        "forbidden crate 'syn'",
+    ),
+    (
+        "absolute syn type path beside a local alias",
+        "use crate::rust_syntax as syn;\npub struct Stored { pub ast: ::syn::Type }\n",
         "forbidden crate 'syn'",
     ),
     (
@@ -189,6 +199,11 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
         "pub mod safe { pub struct Thing; }\npub mod nested { use super::safe as syn; pub struct S { pub value: syn::Thing } }\n",
     )])
     .expect("a shadowing alias inside a nested module must not be treated as the syn crate");
+    clean_boundary(&[(
+        "absolute_safe.rs",
+        "use ::safe as alias;\npub struct S { pub value: alias::Thing }\n",
+    )])
+    .expect("an absolute path to an allowed crate must stay clean");
 }
 
 /// The plan representation is Send and Sync despite parser crate internals.
