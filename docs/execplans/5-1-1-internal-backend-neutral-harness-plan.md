@@ -587,6 +587,15 @@ The measured comparisons and estimates appear under Plan of work.
       no proof-code escape hatches, all 73 changed Rust/Verus code files at
       most 400 lines (maximum 399, `values.rs`; new fixture 37), and
       `git diff --check`.
+- [x] (2026-12-20) Assessment `5-1-1-completeness-2026-12-20-h` on
+  `10992e3e` confirmed the prior findings addressed with no remaining
+  implementation correctness defect, and found one ExecPlan traceability
+  defect: the Validation and acceptance section named a non-existent
+  `well_formed_tests.rs` and `undeclared_argument_is_rejected`. The section now
+  names `plan_tests.rs` and `an_undeclared_argument_is_rejected`. The
+  developers' guide also now lists the scope kernel with the capture and
+  binding kernels, clearing the CodeRabbit pre-merge Developer Documentation
+  warning.
 
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
@@ -1631,8 +1640,8 @@ queued, stale-head, or timed-out proof and test runs as passes.
 
 Behavioural acceptance is expressed as named unit tests rather than a BDD suite
 (decision D20). Each scenario below is a test in
-`crates/theoremc-core/src/harness_plan/well_formed_tests.rs` or
-`invocation_tests.rs`, built from the shared fixtures:
+`crates/theoremc-core/src/harness_plan/plan_tests.rs` or `invocation_tests.rs`,
+built from the shared fixtures:
 
 - `longhand_idempotence_plan_is_accepted`: construction succeeds; the
   operation identities are `forall[0]`, `assume[0]`, `let[0]`, `let[1]`,
@@ -1652,7 +1661,7 @@ Behavioural acceptance is expressed as named unit tests rather than a BDD suite
 - `arguments_follow_declared_order`: for `demo.combine` declaring `left` then
   `right`, an invocation supplying `right` before `left` resolves to
   `left, right`.
-- `undeclared_argument_is_rejected`: supplying `left`, `right`, and `extra`
+- `an_undeclared_argument_is_rejected`: supplying `left`, `right`, and `extra`
   fails with an `InvocationError` naming `extra` and `demo.combine`.
 
 Use this longhand idempotence fixture: theorem path
@@ -1948,3 +1957,6 @@ compile-time construction contracts.
   domains on indexed Verus specification functions, `UndefinedUse::position`
   field documentation, crate-level documentation on all eight trybuild
   fixtures, and consistent `insta`/`trybuild` dependency authorization.
+- 2026-12-20: corrected the Validation and acceptance test traceability after
+  completeness assessment `5-1-1-completeness-2026-12-20-h`, and updated the
+  developers' guide proof inventory to include the scope kernel.
