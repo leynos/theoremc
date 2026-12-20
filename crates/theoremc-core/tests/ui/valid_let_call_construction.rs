@@ -1,3 +1,4 @@
+//! Compile-pass fixture: a complete `Operation::let_call` with a bound result.
 use indexmap::IndexMap;
 use theoremc_core::canonical_action_name::CanonicalActionName;
 use theoremc_core::harness_plan::{

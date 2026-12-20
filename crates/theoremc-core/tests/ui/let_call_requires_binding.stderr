@@ -1,7 +1,7 @@
 error[E0061]: this function takes 4 arguments but 3 arguments were supplied
-  --> tests/ui/let_call_requires_binding.rs:18:22
+  --> tests/ui/let_call_requires_binding.rs:19:22
    |
-18 |     let _operation = Operation::let_call(0, action, &arguments);
+19 |     let _operation = Operation::let_call(0, action, &arguments);
    |                      ^^^^^^^^^^^^^^^^^^^----------------------- argument #4 of type `theoremc_core::harness_plan::BindingId` is missing
    |
 note: associated function defined here
@@ -13,5 +13,5 @@ note: associated function defined here
    |            ^^^^^^^^
 help: provide the argument
    |
-18 |     let _operation = Operation::let_call(0, action, &arguments, /* BindingId */);
+19 |     let _operation = Operation::let_call(0, action, &arguments, /* BindingId */);
    |                                                               +++++++++++++++++

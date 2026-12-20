@@ -566,14 +566,27 @@ The measured comparisons and estimates appear under Plan of work.
     - The compile-pass fixture `valid_let_call_construction.rs` exercises a
       valid `Operation::let_call` matching the missing-binding compile-fail
       case; `construction_contracts.rs` registers it beside the other two
-      compile-pass fixtures.
+      compile-pass fixtures. All eight trybuild fixtures now begin with
+      crate-level `//!` documentation.
     - Verus indexed specification functions now state their valid index
       domains, including `definitions_of`, `identities_of`,
       `local_kind_is_exact`, `reports_index`, `prefix_is_clean`,
-      `is_least_violation`, and `binding_keys_from`.
+      `is_least_violation`, and `binding_keys_from`, and the
+      `UndefinedUse::position` field carries its zero-based position
+      documentation.
     - The ExecPlan dependency constraint authorizes both `insta` and
       `trybuild` as development dependencies for `theoremc-core`, matching the
       compile-time construction-contract requirement.
+    - Local gates pass on this candidate: `make check-fmt`, explicit
+      `mdtablefix --check`, `make lint` (interrogate 100%; rustdoc, Clippy,
+      Whitaker clean), `make test` (1,972 nextest tests passed, 2 skipped; 220
+      doctests passed, 6 ignored; macros expand 12 passed; runner compile_fail
+      3 passed; construction_contracts passed all eight trybuild scenarios),
+      `make verus` (106 verified, 0 errors), `make typecheck`,
+      `make markdownlint` (97 files, 0 errors), `make nixie`, `make spelling`,
+      no proof-code escape hatches, all 73 changed Rust/Verus code files at
+      most 400 lines (maximum 399, `values.rs`; new fixture 37), and
+      `git diff --check`.
 
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
@@ -858,10 +871,10 @@ and current verification dependencies appear in Context and orientation.
   is 3,167 net lines excluding Rustdoc example blocks (3,736 in the files, less
   569 lines in fenced examples) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 4,083 net lines against
-  1,000; Verus specification, proofs, and mirror are 2,596 net lines (2,230 in
+  unit, integration, snapshot, and boundary tests are 4,091 net lines against
+  1,000; Verus specification, proofs, and mirror are 2,600 net lines (2,234 in
   `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
-  and total code is 12,215 net Rust and Verus lines against 7,400. The
+  and total code is 12,227 net Rust and Verus lines against 7,400. The
   remaining categories are within tolerance: Rustdoc examples 577 lines
   including 68 fence lines (509 content lines) against 650; exhaustive oracle
   and coverage classification 867 lines (325 `plan_oracle`, 312
@@ -1929,7 +1942,9 @@ compile-time construction contracts.
   diagnostic messages for doctest and view assertions, authored Rustdoc on
   remaining tests and Verus proof items, and corrected documentation wording.
 - 2026-12-19: recorded the renewed completeness assessment and reconciliation
-  repairs for head `7f9572d2`: absolute-path preservation in the boundary
-  checker with seeded and clean controls, a valid `let_call` compile-pass
-  fixture, explicit valid index domains on indexed Verus specification
-  functions, and consistent `insta`/`trybuild` dependency authorization.
+  repairs for head `7f9572d2` and its review follow-ups on `786d7544`:
+  absolute-path preservation in the boundary checker with seeded and clean
+  controls, a valid `let_call` compile-pass fixture, explicit valid index
+  domains on indexed Verus specification functions, `UndefinedUse::position`
+  field documentation, crate-level documentation on all eight trybuild
+  fixtures, and consistent `insta`/`trybuild` dependency authorization.
