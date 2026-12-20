@@ -1,7 +1,7 @@
 error[E0599]: no associated function or constant named `Symbolic` found for struct `theoremc_core::harness_plan::Operation` in the current scope
- --> tests/ui/operation_variant_is_private.rs:4:33
+ --> tests/ui/operation_variant_is_private.rs:5:33
   |
-4 |     let _operation = Operation::Symbolic;
+5 |     let _operation = Operation::Symbolic;
   |                                 ^^^^^^^^ associated function or constant not found in `theoremc_core::harness_plan::Operation`
   |
 help: there is an associated function `symbolic` with a similar name

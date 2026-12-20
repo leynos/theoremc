@@ -1,7 +1,7 @@
 error[E0308]: mismatched types
- --> tests/ui/obligation_id_is_not_binding_id.rs:4:30
+ --> tests/ui/obligation_id_is_not_binding_id.rs:5:30
   |
-4 |     let _result: BindingId = ObligationId::root(PlanSection::Let, 0);
+5 |     let _result: BindingId = ObligationId::root(PlanSection::Let, 0);
   |                  ---------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `BindingId`, found `ObligationId`
   |                  |
   |                  expected due to this

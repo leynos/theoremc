@@ -1,3 +1,4 @@
+//! Compile-pass fixture: constructing a symbolic operation and viewing its identity.
 use theoremc_core::harness_plan::{
     BindingId, ObligationId, Operation, PlanSection, RustType,
 };

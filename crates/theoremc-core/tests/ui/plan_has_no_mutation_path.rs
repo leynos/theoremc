@@ -1,3 +1,4 @@
+//! Compile-fail fixture: a `HarnessPlan` exposes no mutable operation collection.
 use theoremc_core::harness_plan::{
     BindingId, EvidencePlan, HarnessPlan, Operation, PlanProvenance, Rationale, RustType,
     TheoremIdentity, TheoremPath, VacuityPolicy,

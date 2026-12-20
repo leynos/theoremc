@@ -1,3 +1,4 @@
+//! Compile-pass fixture: assembling a valid vacuous plan with one symbolic operation.
 use theoremc_core::harness_plan::{
     BindingId, EvidencePlan, HarnessPlan, Operation, PlanProvenance, Rationale, RustType,
     TheoremIdentity, TheoremPath, VacuityPolicy,

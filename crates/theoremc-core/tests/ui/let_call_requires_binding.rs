@@ -1,3 +1,4 @@
+//! Compile-fail fixture: `Operation::let_call` requires its result binding argument.
 use indexmap::IndexMap;
 use theoremc_core::canonical_action_name::CanonicalActionName;
 use theoremc_core::harness_plan::{

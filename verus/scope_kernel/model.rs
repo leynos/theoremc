@@ -29,7 +29,11 @@ pub struct ScopeEvent {
 /// when the rule is an undefined use.
 pub enum ScopeViolationKind {
     /// A use at `position` has no definition in the strict prefix.
-    UndefinedUse { position: usize },
+    UndefinedUse {
+        /// Zero-based position of the first use without a definition in the
+        /// strict prefix.
+        position: usize,
+    },
     /// The event redefines a binding already defined in the strict prefix.
     DuplicateDefinition,
     /// The event reuses an identity already introduced in the strict prefix.

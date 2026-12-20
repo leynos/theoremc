@@ -1,3 +1,4 @@
+//! Compile-fail fixture: a field name cannot stand in for a binding identifier.
 use theoremc_core::harness_plan::{BindingId, FieldName};
 
 fn main() {
