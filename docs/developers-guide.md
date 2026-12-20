@@ -1467,10 +1467,10 @@ validated command and the public names of its protected inputs, and
 state. The runner-contract suite in `tests/runner_contract.rs` runs the same
 cases against both runners, and `tests/no_global_state.rs` is the fitness test
 for the no-process-global-state rule. Bookend capture keeps the first and last
-bytes of an over-long stream under the 16 MiB ceiling. The capture and binding
-kernels are the repository's only Verus proofs; §3.9 records the mirror rule and
-`make verus`. Clap, OrthoConfig, and `cargo_metadata` must never appear in
-this crate.
+bytes of an over-long stream under the 16 MiB ceiling. The capture, binding,
+and scope kernels are the repository's Verus proofs; §3.9 records the kernel
+list, the mirror rule, and `make verus`. Clap, OrthoConfig, and
+`cargo_metadata` must never appear in this crate.
 
 The application's `workspace` module turns the common project-command selectors
 into one ordered, bounded selection. It runs exactly one
