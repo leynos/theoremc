@@ -13,9 +13,15 @@ mode = "deny"
 name = "cargo-theorem"
 path = "src/main.rs"
 
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+no-default-features = true
+
 [dependencies]
 cargo-orthohelp = "0.12.0"
-cargo_metadata = "0.23.1"
+# 0.19 is the newest line on `cargo-platform` 0.1. Later lines take 0.3, whose
+# releases need a newer Rust than this crate declares.
+cargo_metadata = "0.19.2"
 camino = "1.2.2"
 cap-std = { version = "4.0.2", features = ["fs_utf8"] }
 clap.workspace = true
