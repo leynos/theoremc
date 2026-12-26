@@ -4,7 +4,7 @@
 //! action signatures while the parent validation module owns check ordering.
 
 use super::{ValidationResult, fail};
-use crate::schema::rust_type;
+use crate::rust_syntax::rust_type;
 use crate::schema::types::TheoremDoc;
 
 /// Validates all `Forall` type strings and rejects free named lifetimes.

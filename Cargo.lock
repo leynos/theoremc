@@ -2338,6 +2338,7 @@ dependencies = [
  "derive_more",
  "googletest",
  "indexmap",
+ "insta",
  "pretty_assertions",
  "proc-macro2",
  "proptest",
@@ -2349,6 +2350,7 @@ dependencies = [
  "tempfile",
  "the-newtype",
  "thiserror 2.0.21",
+ "trybuild",
 ]
 
 [[package]]

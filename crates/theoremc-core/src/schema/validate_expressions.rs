@@ -1,7 +1,7 @@
 //! Rust expression syntax validation for theorem sections.
 
 use super::{ValidationResult, fail};
-use crate::schema::expr;
+use crate::rust_syntax::expr;
 use crate::schema::types::TheoremDoc;
 use crate::schema::validation_reason::{IndexedValidationField, ValidationReasonKind};
 

@@ -187,9 +187,9 @@ the `Spanned` action names survive into the conversion diagnostics. The
 new raw shape that is a single-key mapping should reuse it, but nothing outside
 the raw adapters should depend on it.
 
-Rust-type lifetime unit tests live in `schema/rust_type_tests.rs`. Property
-tests remain in `schema/rust_type_property_tests.rs`, which
-`schema/rust_type.rs` registers through its `property_tests` module.
+Rust-type lifetime unit tests live in `rust_syntax/rust_type_tests.rs`.
+Property tests remain in `rust_syntax/rust_type_property_tests.rs`, which
+`rust_syntax/rust_type.rs` registers through its `property_tests` module.
 
 The schema layer must not import from `mangle`, and vice versa. Shared domain
 concepts that both layers need belong in neutral top-level modules. For
@@ -226,12 +226,29 @@ parsing raw input, source locations, and conversion from raw input. Private
 re-exported through `types.rs` and the `schema` facade. Private `validate_*.rs`
 modules hold validation concerns behind `validate_theorem_doc`, while that
 function owns validation order. `validation_reason.rs` models semantic failures;
-`loader.rs` and raw modules own diagnostics. `schema::rust_type` remains the
-shared Rust-type parser. This split is preventive modularization: put new
+`loader.rs` and raw modules own diagnostics. `rust_syntax::rust_type` remains
+the shared Rust-type parser; it is crate-private because both `schema` and
+`harness_plan` consume it. This split is preventive modularization: put new
 responsibilities in focused private modules instead of growing `arg_value.rs`,
 `loader.rs`, or `raw.rs`.
 
-### Accepted harness-planning boundary (pending implementation)
+### Harness-planning boundary
+
+The internal plan model is implemented in
+`crates/theoremc-core/src/harness_plan/` as an unstable, `#[doc(hidden)]`
+module that the `theoremc` facade does not re-export. Read it through
+`docs/theoremc-design.md` §8.6, which records the representation, the
+well-formedness contract, and the verified flat scope kernel. The module layout
+is: `identity`, `names`, `syntax`, `values`, `evidence`, and `invocation` for
+leaf values; `operation` for operations and the operation-to-scope-event
+adapter; `plan` for the validator; and `kernel` for the flat binding-scope scan
+that `verus/scope_kernel.rs` (model, executable mirror, and proof modules)
+mirrors and proves. The boundary tests in `harness_plan/boundary_tests.rs`
+parse the module's production sources with `syn`, inspect imports, aliases, and
+field types transitively, and fail on every finding, including forbidden glob
+or whole-module imports and parse failures.
+`harness_plan/boundary_identity_tests.rs` holds the marker-projection tests,
+and both call the same production predicate used for seeded negative controls.
 
 [ADR-0011](adrs/adr-0011-vertical-slice-first-roadmap-sequencing.md) makes a
 real version 1 Kani proof and counterexample the next release gate. Step 5.1
@@ -314,7 +331,7 @@ Referenced-type probes use the same layering.
 `theoremc_core::collision::referenced_types` walks each theorem document in
 deterministic first-seen order, visiting `Forall` first, then `Actions.params`,
 then `Actions.returns`, with canonical-token-stream deduplication.
-`schema::rust_type::{parse, canonical_token_stream, parse_with_free_named_lifetime}`
+`rust_syntax::rust_type::{parse, canonical_token_stream, parse_with_free_named_lifetime}`
 owns Rust type parsing and comparison so schema validation, action signature
 equivalence, and macro probe generation do not drift apart.
 `parse_with_free_named_lifetime` parses once and performs the schema-validation
@@ -1029,12 +1046,12 @@ suite.
   `existing_theorem_files_are_discovered_recursively`,
   `non_theorem_files_do_not_participate_in_discovery` and
   `a_valid_theorem_file_exposes_a_kani_proof_harness`).
-- Tests that start a child `cargo` or `rustc` (the fixture suites, the macros
-  crate's trybuild suite and the `rustc` compile-fail unit test) run in the
-  `nested-cargo-builds` nextest group (`.config/nextest.toml`), one at a time,
-  with an explicit `slow-timeout` and a `global-timeout` for the run. Add a new
-  test of that kind to the group's filter. The group is defence in depth beside
-  the lock, not a substitute for it: it does not cover a direct
+- Tests that start a child `cargo` or `rustc` (the fixture suites, the core and
+  macros crates' trybuild suites, and the `rustc` compile-fail unit test) run
+  in the `nested-cargo-builds` nextest group (`.config/nextest.toml`), one at a
+  time, with an explicit `slow-timeout` and a `global-timeout` for the run. Add
+  a new test of that kind to the group's filter. The group is defence in depth
+  beside the lock, not a substitute for it: it does not cover a direct
   `cargo test --test theorem_file_macro_bdd` run, which `make kani` uses.
 - To inspect the resolved group membership by hand, run
   `cargo nextest show-config test-groups`. It rebuilds the workspace metadata,
@@ -1450,10 +1467,10 @@ validated command and the public names of its protected inputs, and
 state. The runner-contract suite in `tests/runner_contract.rs` runs the same
 cases against both runners, and `tests/no_global_state.rs` is the fitness test
 for the no-process-global-state rule. Bookend capture keeps the first and last
-bytes of an over-long stream under the 16 MiB ceiling. The capture and binding
-kernels are the repository's only Verus proofs; §3.9 records the mirror rule and
-`make verus`. Clap, OrthoConfig, and `cargo_metadata` must never appear in
-this crate.
+bytes of an over-long stream under the 16 MiB ceiling. The capture, binding,
+and scope kernels are the repository's Verus proofs; §3.9 records the kernel
+list, the mirror rule, and `make verus`. Clap, OrthoConfig, and
+`cargo_metadata` must never appear in this crate.
 
 The application's `workspace` module turns the common project-command selectors
 into one ordered, bounded selection. It runs exactly one
@@ -1541,8 +1558,7 @@ lists the full steps.
 
 ### 3.9 Formal verification with Verus
 
-The command runner's two security- and accounting-critical kernels are proved
-with Verus:
+Three kernels are proved with Verus:
 
 - `verus/capture_accounting.rs` proves the bookend capture accounting that
   design §8.6 describes. Every overflow policy (`Fail`, `Truncate`, and
@@ -1552,23 +1568,37 @@ with Verus:
   design §§11.3 and 16 require: every declaration binds exactly once, every
   supplied key is covered on success, and a missing, extra, or duplicate
   reference is rejected before any process starts.
+- `verus/scope_kernel.rs` and its submodules prove the harness plan's flat
+  binding-scope kernel described in design §8.6: the scan over arbitrary finite
+  sequences accepts exactly the well-formed sequences and reports the exact
+  first violation, including its local kind and first undefined-use position.
+  The proof also preserves the scan result under independent injective binding
+  and identity renamings.
 
 Run `make verus` to verify the proof root `verus/runner_contract.rs`. It is
 deliberately outside `make all`, `make test`, and `make lint`, because it needs
 the pinned Verus download installed by `make install-verus`. The ordinary test
 gate instead runs `crates/theoremc-runner/tests/verus_mirror.rs`, which fails
 when a marked production body and its Verus mirror differ after comments are
-removed, whitespace is collapsed, and the mirror's `// ghost` lines are dropped.
+removed, whitespace is collapsed, and validated proof-only `// ghost` lines are
+dropped. The normalizer rejects executable statements tagged `// ghost`, any
+unmarked line inside a proof block or invariant clause, and executable text
+after a closed proof block, ghost assertion, ghost binding, or invariant line.
 
 The mirror rule: put a production kernel body between `// MIRROR-BEGIN <name>`
 and `// MIRROR-END <name>`, use the same markers around the Verus `exec fn`
 body, and tag every proof-only line in the mirror with `// ghost`. A proof may
 declare submodules (`verus/capture_accounting/tail.rs`,
-`verus/protected_binding/scan.rs`) to keep each file below 400 lines; the
-tripwire names the source file that holds each marked kernel. Verus files
-contain no `assume`, `admit`, or `#[verifier::external_body]`. The pins and
-their archive digest live in [`tools/verus/`](../tools/verus/README.md), and
-`.github/workflows/verus.yml` runs the proofs in CI.
+`verus/protected_binding/scan.rs`, and `verus/scope_kernel/`) to keep each file
+below 400 lines; the tripwire names the source file that holds each marked
+kernel. The checker covers marked executable bodies only, not signatures, data
+definitions, callers, or adapter semantics. Verus files contain no `assume`,
+`admit`, or `#[verifier::external_body]`. The pins and their archive digest
+live in [`tools/verus/`](../tools/verus/README.md), and
+`.github/workflows/verus.yml` runs the proofs in CI. Because the branch ruleset
+requires only `build-test`, that required lane also detects changes to covered
+proof paths and runs the pinned `make install-verus` and `make verus` targets,
+so a PR touching them cannot merge without a passing proof.
 
 Kani remains reserved for generated harnesses (`make kani`); the kernels'
 proofs need unbounded reasoning over chunk sequences and declaration lists,
