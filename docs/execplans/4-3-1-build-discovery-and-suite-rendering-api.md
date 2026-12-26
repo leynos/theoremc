@@ -1675,9 +1675,9 @@ automatically; the shared fixture target follows ADR-0012.
 On 2026-12-26 the EP-M0 probe passed on Cargo 1.102.0-nightly (39eba940b). The
 transcript is in `/tmp/probe-theoremc-4-3-1.out`. Raw stdout retained the space
 after `end`, but the fingerprint recorded `end` and touching that trimmed name
-triggered a rebuild. Touching `lead` and `a=b` triggered their exact watches. A
-missing path reran the script unchanged. Editing `root/end /child` invalidated
-the root watch. Both script exit modes produced
+triggered a rebuild. Touching `" lead"` and `"a=b"` triggered their exact
+watches. A missing path reran the script unchanged. Editing `root/end /child`
+invalidated the root watch. Both script exit modes produced
 `error: probe431@0.1.0: probe: message` and Cargo exit 101 on both attempts.
 Exit 0 added `build script logged errors`. Exit 1 added a custom build command
 failure and echoed raw stdout under verbose output. Assert the rendered
