@@ -19,8 +19,8 @@ no-default-features = true
 
 [dependencies]
 cargo-orthohelp = "0.12.0"
-# 0.19 is the newest line on `cargo-platform` 0.1. Later lines take 0.3, whose
-# releases need a newer Rust than this crate declares.
+# 0.19 is the newest line on `cargo-platform` 0.1. Version 0.22 and later take
+# 0.3, whose newest releases need a newer Rust than this crate declares.
 cargo_metadata = "0.19.2"
 camino = "1.2.2"
 cap-std = { version = "4.0.2", features = ["fs_utf8"] }
