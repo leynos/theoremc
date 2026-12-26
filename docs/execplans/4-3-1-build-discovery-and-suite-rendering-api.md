@@ -156,11 +156,12 @@ command; tasks 4.3.4 and 4.3.5 consume this API.
 - The package rename is atomic: every caller, manifest, fixture, live
   document, and nextest filter changes in the same milestone. No alias crate,
   re-export shim, or deprecated name is introduced. The repository has no
-  release tag and every crate is at version 0.1.0. The manifests now describe a
-  fresh-consumer check for "the published crate"; whether
-  `theoremc-build-support` has ever been published to a registry was not
-  verified during planning and must be checked before `EP-M1` (see
-  `Tolerances`).
+  release tag and every crate is at version 0.1.0. The manifests describe a
+  fresh-consumer check for "the published crate", but no workspace crate is
+  published: crates.io has no `theoremc`, `theoremc-build-support`,
+  `theoremc-build`, `theoremc-core`, or `theoremc-macros` (checked 2026-12-26),
+  and the user confirmed the project has no users. No compatibility commitment
+  exists.
 - Persisted contracts consumed by `src/lib.rs` and adopters' `include!` sites
   must not change except as listed in `Purpose / big picture`: the file name
   `theorem_suite.rs`, the theorem root `theorems`, the cfg name
@@ -271,9 +272,6 @@ budgets are unchanged.
 - Ambiguity: if probe `EP-M0` contradicts `AXIOM-cargo-directive-parse` or
   `AXIOM-cargo-rerun`, or a reviewer requires the CLI command itself in this
   task, stop and present options.
-- Publication: if `theoremc-build-support` or `theoremc` turns out to be
-  published to a registry, stop before the rename and present options, because
-  the "no alias, no shim" constraint assumes no external consumer.
 - Seams: if the work needs a second process-environment read site, or any
   change to ADR-0022 beyond the dated path amendment, stop and escalate.
 - Warm-up: if satisfying the no-cold-compilation rule needs more than adding
@@ -369,8 +367,9 @@ budgets are unchanged.
 - [ ] Base drift re-checked immediately before `EP-M0`
   (`git log --oneline 04db13a..origin/main`); any change to the files named in
   `Context and orientation` is reconciled here first.
-- [ ] Registry publication of `theoremc-build-support` and `theoremc` checked
-  (before `EP-M1`).
+- [x] (2026-12-26) Registry publication checked: no workspace crate is on
+  crates.io, and the user confirmed there are no users, so the atomic rename
+  needs no alias.
 - [ ] `EP-M0` directive-parsing probe recorded.
 - [ ] `EP-M1` ADR-0023, ADR-0022 amendment, atomic rename to `theoremc-build`,
   fixture templates and locks, removal of copied sources.
@@ -1672,7 +1671,7 @@ Reconnaissance evidence (before implementation, at `04db13a`):
 crates/theoremc-build-support/src: lib.rs 17, build_script.rs 372, build_script_tests.rs 176,
 build_script_context_tests.rs 158, build_script_test_support.rs 136, discovery.rs 267,
 discovery_tests.rs 346, suite.rs 148, suite_tests.rs 90 (total 1710); consumer/canary.rs 9
-git tag: recovery tags only    registry publication: not verified
+git tag: recovery tags only    registry publication: none (crates.io, 2026-12-26)
 fixture templates: tests/fixtures/build_support_fixture, tests/fixtures/theorem_file_macro_fixture
 next free ADR number: 0023
 ```
@@ -1885,8 +1884,9 @@ declare path dependencies on this checkout only.
   D7's wiring-cost argument is withdrawn because the repository now runs Verus,
   without changing the decision; the file budget rises from 58 to 76 and
   generated fixture locks are excluded from every count; new tolerances cover
-  registry publication, environment seams, and the warm-up step.
-  `Context and orientation`, `Conformance basis`, and the reconnaissance
-  evidence now describe `04db13a`. Effect on remaining work: milestone order
-  and the public API are unchanged; `EP-M1` and `EP-M3` gain template and
-  contract-test steps.
+  environment seams and the warm-up step. The same day, crates.io was checked
+  and the user confirmed the project has no users, so the provisional
+  registry-publication tolerance was removed. `Context and orientation`,
+  `Conformance basis`, and the reconnaissance evidence now describe `04db13a`.
+  Effect on remaining work: milestone order and the public API are unchanged;
+  `EP-M1` and `EP-M3` gain template and contract-test steps.
