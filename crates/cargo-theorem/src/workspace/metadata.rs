@@ -54,7 +54,7 @@ fn translate_member(
             reason: format!("workspace member '{id}' has no package record"),
         })?;
     Ok(WorkspaceMember::new(
-        PackageName::new(package.name.as_ref().to_owned()),
+        PackageName::new(package.name.clone()),
         package.version.clone(),
         PackageId::new(id.repr.clone()),
         package.manifest_path.clone(),

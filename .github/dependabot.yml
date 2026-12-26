@@ -25,6 +25,11 @@ updates:
   # Enable version updates for Cargo
   - package-ecosystem: "cargo"
     directory: "/"
+    ignore:
+      # cargo_metadata 0.22 and later take cargo-platform 0.3, whose newest
+      # releases need a newer Rust than cargo-theorem declares. See the developers' guide.
+      - dependency-name: "cargo_metadata"
+        versions: [">= 0.22.0"]
     groups:
       # The rstest-bdd crates release in lockstep and one bumped alone does not
       # build. Cargo counts a 0.x minor as a major, which the catch-all leaves
