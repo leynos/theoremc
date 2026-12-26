@@ -6,7 +6,8 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: DRAFT (design review applied; awaiting user approval)
+Status: DRAFT (design review applied; D2, D5, D7, and D8 accepted by the user;
+overall plan approval still awaited)
 
 Branch: `4-3-1-build-discovery-and-suite-rendering-api`
 
@@ -294,7 +295,12 @@ below carry about 15-20% contingency over the review-corrected estimate.
 - [x] (2026-12-12) Rebased onto `origin/main` at `f0f97b2` without conflicts;
   ADR number updated to 0019; base-revision refresh recorded as a
   pre-implementation step (see `Surprises & discoveries`).
-- [ ] Plan approved by the user.
+- [x] (2026-12-26) The user accepted the recommendations for D2 (the direct
+  path is the fallible library service; no CLI command), D5 (omit
+  unrepresentable rerun lines with a warning), D7 (no Verus or Kani), and D8
+  (reject symbolic links). These four decisions are settled and need no further
+  confirmation.
+- [ ] Plan approved by the user for implementation.
 - [ ] Context refresh against the rebased base completed (before `EP-M0`).
 - [ ] `EP-M0` directive-parsing probe recorded.
 - [ ] `EP-M1` ADR-0019, atomic rename to `theoremc-build`, fixture path
@@ -394,7 +400,7 @@ below carry about 15-20% contingency over the review-corrected estimate.
   and JSON envelope (4.1.4), and 4.3.5 already owns the byte-for-byte CLI
   criterion. The corpus lives in `theoremc-build` behind a `test-support`
   feature so later CLI tests reuse the same fixtures (D13). Date/Author:
-  2026-11-16, planning agent (flagged for explicit user confirmation).
+  2026-11-16, planning agent. Accepted by the user on 2026-12-26.
 - D3. Decision: the stable adopter boundary is
   `theoremc::build::emit_suite_from_env_or_exit()`, re-exported from the root
   facade; the repository's own `build.rs` calls
@@ -424,7 +430,8 @@ below carry about 15-20% contingency over the review-corrected estimate.
   the always-emitted root watch `theorems` already reruns the script for any
   change below it (`AXIOM-cargo-rerun`), so omitting the line loses no
   invalidation and breaks nobody. The warning keeps the omission visible.
-  Date/Author: 2026-11-16, planning agent after design review.
+  Date/Author: 2026-11-16, planning agent after design review. Accepted by the
+  user on 2026-12-26.
 - D6. Decision: build failures render as exactly one line,
   `cargo::error=<code>: <message>`, after which the helper flushes standard
   output and exits with status 1. `<code>` matches `^build\.[a-z_]+$`.
@@ -447,14 +454,15 @@ below carry about 15-20% contingency over the review-corrected estimate.
   Kani harness and can use `syn` as an oracle. Order and tree-shape properties
   use `proptest` with independent oracles; the Cargo integration uses real
   Cargo. Rationale: see `Formal verification decision`. Date/Author:
-  2026-11-16, planning agent after design review.
+  2026-11-16, planning agent after design review. Accepted by the user on
+  2026-12-26.
 - D8. Decision: any symbolic link at or below `theorems` is rejected with
   `build.symlink_unsupported`, naming the crate-relative link path. Rationale:
   the current behaviour is inconsistent and silently drops linked theorems
   below the root, which `AGENTS.md` forbids (silent absence). Following links
   safely needs a containment rule that is out of scope; rejection is explicit
   and can later be relaxed additively. Date/Author: 2026-11-16, planning agent
-  after design review (pending user approval).
+  after design review. Accepted by the user on 2026-12-26.
 - D9. Decision: crate-relative paths are built by joining segments with a
   literal `/` through one pure helper, never with `Utf8Path::join`. Rationale:
   makes the documented forward-slash contract true on every host and keeps
