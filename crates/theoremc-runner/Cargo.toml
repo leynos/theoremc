@@ -10,6 +10,12 @@ license = "ISC"
 # Exposes the scripted runner and fake backend to other crates' tests.
 test-support = []
 
+# What a fresh consumer of the published crate is checked with: see
+# "Consumer check" in docs/developers-guide.md.
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+no-default-features = true
+
 [dependencies]
 camino = "1.2.2"
 thiserror.workspace = true

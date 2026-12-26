@@ -18,6 +18,13 @@ rust-version = "1.89"
 [features]
 test-support = ["theoremc-core/test-support"]
 
+# What a fresh consumer of the published crate is checked with: see
+# "Consumer check" in docs/developers-guide.md.
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+no-default-features = true
+internal-features = [{ name = "test-support", reason = "helpers for this workspace's own tests" }]
+
 [dependencies]
 theoremc-core = { version = "0.1.0", path = "crates/theoremc-core" }
 theoremc-macros = { version = "0.1.0", path = "crates/theoremc-macros" }

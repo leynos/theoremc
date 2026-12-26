@@ -4,6 +4,13 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 
+# What a fresh consumer of the published crate is checked with: see
+# "Consumer check" in docs/developers-guide.md.
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+no-default-features = true
+dependencies = { camino = "1" }
+
 [dependencies]
 camino = "1.2.2"
 cap-std = { version = "4.0.2", features = ["fs_utf8"] }

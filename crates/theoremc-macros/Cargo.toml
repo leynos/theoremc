@@ -7,6 +7,12 @@ rust-version = "1.89"
 [lib]
 proc-macro = true
 
+# What a fresh consumer of the published crate is checked with: see
+# "Consumer check" in docs/developers-guide.md.
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+no-default-features = true
+
 [dependencies]
 camino = "1.2.2"
 proc-macro2 = "1.0.106"
