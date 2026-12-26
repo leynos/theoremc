@@ -7,7 +7,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 proceeds.
 
 Status: DRAFT (design review applied; D2, D5, D7, and D8 accepted by the user;
-overall plan approval still awaited)
+reconciled with `main` at `04db13a`; overall plan approval still awaited)
 
 Branch: `4-3-1-build-discovery-and-suite-rendering-api`
 
@@ -32,7 +32,8 @@ is the only real caller, and it hand-writes the Cargo directives itself:
 
 ```rust
 fn main() -> Result<(), theoremc_build_support::BuildScriptError> {
-    let build_output = theoremc_build_support::prepare_build_script()?;
+    let context = theoremc_build_support::BuildScriptContext::from_cargo_env()?;
+    let build_output = theoremc_build_support::prepare_build_script(&context)?;
     println!("cargo::rustc-check-cfg=cfg(theoremc_has_theorems)");
     if build_output.has_theorems() {
         println!("cargo::rustc-cfg=theoremc_has_theorems");
@@ -116,19 +117,35 @@ command; tasks 4.3.4 and 4.3.5 consume this API.
   `expect` outside tests; lints are silenced only with item-scoped
   `#[expect(lint, reason = "...")]`; en-GB Oxford spelling in prose and
   comments.
-- Production code must not read the process environment or open directories
-  with ambient authority except in one composition root,
-  `theoremc_build::emit_suite_from_env_or_exit`. It passes `std::env::var_os`
-  into an injected lookup closure under a single item-scoped
-  `#[expect(clippy::disallowed_methods, reason = "...")]` and opens the crate
-  root and `OUT_DIR` with `cap_std::ambient_authority()`. Library functions take
-  `&cap_std::fs_utf8::Dir` capabilities. Tests inject closures and
-  capabilities; no test mutates the process environment in-process. Child
-  `cargo` processes may receive environment through `Command::env`.
+- Production code follows ADR-0022 (environment seam boundaries) and the
+  `AGENTS.md` rule that adding a composition root is an ADR-level change. No
+  root is added: the one approved root for this crate,
+  `BuildScriptContext::from_cargo_env`, keeps its name and its single
+  item-scoped `#[expect(clippy::disallowed_methods, reason = "...")]`, and
+  remains the only reader of `CARGO_MANIFEST_DIR` and `OUT_DIR` (D16). Ambient
+  directory opening (`cap_std::ambient_authority()`) happens only in the
+  build-script boundary module that `emit_suite_from_env_or_exit` drives.
+  Library functions take `&cap_std::fs_utf8::Dir` capabilities. Tests inject a
+  stub reader, an explicit context, or capabilities; no test mutates the
+  process environment or the current directory in-process. Child `cargo`
+  processes may receive environment through `Command::env`.
 - Filesystem access stays capability-oriented through `cap_std::fs_utf8` and
   `camino`. Do not introduce `std::fs` or `std::path` in production code.
 - Do not share build-support source with `#[path]` or `include_str!` copies.
-  ADR-0019 restates this rule from ADR-0008.
+  ADR-0023 restates this rule from ADR-0008.
+- Every nested Cargo command a test starts goes through
+  `test_helpers::run_fixture_command` and `hermetic_cargo`, so it runs
+  `--frozen` against the dedicated fixture Cargo home, holds the cross-process
+  fixture lock, and is bounded by the fixture command deadline (ADR-0019,
+  ADR-0020, ADR-0021). Each fixture dependency graph has a committed template
+  under `tests/fixtures/` whose lock is regenerated with `make fixture-locks`
+  and listed in `FIXTURE_MANIFESTS` (D17). Tests download nothing and install
+  nothing.
+- No cold compilation inside a timed test (`AGENTS.md`). The fixture builds
+  this task adds must find their dependency units already compiled in the
+  shared fixture target, through the repository's warm-up step, before nextest
+  starts its timer. Do not raise a timeout or add a retry to get past a cold
+  build.
 - The workspace minimum supported Rust version stays 1.89 (ADR-0010). The
   `cargo::error=` directive is stable from Cargo 1.84.
 - `cargo-theorem` gains no new command, dependency, or behaviour in this task.
@@ -138,8 +155,12 @@ command; tasks 4.3.4 and 4.3.5 consume this API.
   and path, never their build-script call or dependency graph.
 - The package rename is atomic: every caller, manifest, fixture, live
   document, and nextest filter changes in the same milestone. No alias crate,
-  re-export shim, or deprecated name is introduced. The workspace has no
-  release tag and no published crate, so no compatibility commitment exists.
+  re-export shim, or deprecated name is introduced. The repository has no
+  release tag and every crate is at version 0.1.0. The manifests now describe a
+  fresh-consumer check for "the published crate"; whether
+  `theoremc-build-support` has ever been published to a registry was not
+  verified during planning and must be checked before `EP-M1` (see
+  `Tolerances`).
 - Persisted contracts consumed by `src/lib.rs` and adopters' `include!` sites
   must not change except as listed in `Purpose / big picture`: the file name
   `theorem_suite.rs`, the theorem root `theorems`, the cfg name
@@ -150,17 +171,25 @@ command; tasks 4.3.4 and 4.3.5 consume this API.
 - Diagnostic codes are introduced as provisional stable identifiers. Their
   long-term compatibility policy belongs to roadmap task 8.1.2; message text is
   never a contract.
-- Completed ExecPlans under `docs/execplans/` and accepted ADRs other than
-  ADR-0008's status line are historical and must not be edited. ADR-0008 is
-  marked `Superseded by ADR-0019` as the documentation style guide prescribes.
+- Completed ExecPlans under `docs/execplans/` and accepted ADRs are historical
+  and must not be rewritten. Two narrow edits are permitted: ADR-0008's status
+  line is marked `Superseded by ADR-0023` as the documentation style guide
+  prescribes, and ADR-0022 receives a dated entry under an `Amendments` heading
+  recording that its approved composition root now lives in
+  `crates/theoremc-build`, following the precedent of ADR-0008's 2026-12-16
+  amendment. Each publishable crate keeps a working
+  `[package.metadata.df12.consumer]` declaration and `consumer/canary.rs` that
+  uses only its public API.
 - Gates run sequentially: `make check-fmt`, `make lint`, `make test`, then the
   Markdown gates for documentation changes. Full gate runs are delegated to the
   `scrutineer` agent where practical.
 
 ## Tolerances (exception triggers)
 
-All counts compare the working tree with the merge base of `main` (`4c05966` at
-drafting time) and exclude every file under `docs/execplans/`. Each category is
+All counts compare the working tree with the merge base of `main` (`04db13a` at
+the latest reconciliation) and exclude every file under `docs/execplans/` and
+the generated fixture-template locks (`tests/fixtures/*/Cargo.lock`, about 400
+to 850 lines each, written only by `make fixture-locks`). Each category is
 enforced independently; spare capacity in one category does not offset another.
 Counts measure net lines (additions minus deletions), because the rename and
 the replacement of `build_script.rs` delete substantial existing code. A pure
@@ -171,43 +200,53 @@ Classification rules:
 
 - Code: `*.rs` files, `build.rs`, `.feature` files, `insta` snapshot files
   (`*.snap`), and `proptest-regressions/` files.
-- Configuration: `Cargo.toml` files, `Cargo.lock`, `.config/nextest.toml`,
-  `Makefile`, and `.github/**`.
+- Configuration: `Cargo.toml` files, the root `Cargo.lock`,
+  `.config/nextest.toml`, `Makefile`, and `.github/**`. Fixture-template locks
+  are generated and reported separately, not counted.
 - Documentation: `*.md` outside `docs/execplans/`, plus `typos.local.toml`.
 
 Counting commands:
 
 ```bash
 base=$(git merge-base HEAD origin/main)
+locks=':!tests/fixtures/*/Cargo.lock'
 git diff --numstat "$base" -- '*.rs' '*.feature' '*.snap' '**/proptest-regressions/**' \
   | awk '{n += $1 - $2} END {print "code", n}'
-git diff --numstat "$base" -- '*Cargo.toml' Cargo.lock .config Makefile .github \
+git diff --numstat "$base" -- '*Cargo.toml' Cargo.lock .config Makefile .github "$locks" \
   | awk '{n += $1 - $2} END {print "config", n}'
 git diff --numstat "$base" -- '*.md' typos.local.toml ':!docs/execplans/**' \
   | awk '{n += $1 - $2} END {print "docs", n}'
-git diff --name-only -M "$base" -- ':!docs/execplans/**' | wc -l
+git diff --name-only -M "$base" -- ':!docs/execplans/**' "$locks" | wc -l
 ```
 
-Budget survey. The existing crate is 1,305 lines including tests
-(`build_script.rs` 195, `build_script_tests.rs` 244, `discovery.rs` 267,
-`discovery_tests.rs` 346, `suite.rs` 148, `suite_tests.rs` 90, `lib.rs` 15).
-The plan replaces `build_script.rs` and its tests; adds production modules for
-errors and codes, directive rendering, atomic writing, the Cargo boundary, and
-the test-support corpus; splits `discovery_tests.rs` (already 346 lines) before
-adding the representability and symlink tables; adds exhaustive character
-checks, property tests, three consolidated snapshot files, a parity behavioural
-suite, and a JSON-message Cargo helper; and deletes the five `include_str!`
-source copies and the manifest rewriter in `tests/common/fixture_crate.rs`. The
-planning estimate is about +1,350 net code lines across roughly 50 files, and
-about 450 net documentation lines. Comparable history: the task 3.1.1 plan
-budgeted 10 files or 600 net lines and the task 3.1.2 plan 12 files or 700 net
-lines; the task 4.1.2 plan used scope-based tolerances only. None of the three
-records a budget increase or its final size, so the history neither confirms
-nor refutes those estimates. This task is broader than either, so the budgets
-below carry about 15-20% contingency over the review-corrected estimate.
+Budget survey at `04db13a`. The existing crate is 1,710 lines including tests
+(`build_script.rs` 372, `build_script_tests.rs` 176,
+`build_script_context_tests.rs` 158, `build_script_test_support.rs` 136,
+`discovery.rs` 267, `discovery_tests.rs` 346, `suite.rs` 148, `suite_tests.rs`
+90, `lib.rs` 17) plus a 9-line `consumer/canary.rs`. The plan replaces
+`build_script.rs` and most of its tests, keeping the context seam and its tests
+(D16); adds production modules for errors and codes, directive rendering,
+atomic writing, the Cargo boundary, and the test-support corpus; splits
+`discovery_tests.rs` (already 346 lines) before adding the representability and
+symlink tables; adds exhaustive character checks, property tests, three
+consolidated snapshot files, a parity behavioural suite, and a JSON-message
+Cargo helper; deletes the five `include_str!` source copies and the manifest
+rewriter in `tests/common/fixture_crate.rs`; renames the build fixture template
+and adds an adopter template (D17); and updates the contract tests that pin the
+nextest filter and the template list. The planning estimate is about +1,350 net
+code lines across roughly 66 files, and about 470 net documentation lines.
+Comparable history: the task 3.1.1 plan budgeted 10 files or 600 net lines and
+the task 3.1.2 plan 12 files or 700 net lines; the task 4.1.2 plan used
+scope-based tolerances only. None of the three records a budget increase or its
+final size, so the history neither confirms nor refutes those estimates. This
+task is broader than either, so the budgets below carry about 15-20%
+contingency over the estimate. The file budget rose from 58 to 76 at the
+2026-12-26 reconciliation because `main` added fixture templates, contract
+tests, the consumer canary, and an ADR that the rename must now touch; the line
+budgets are unchanged.
 
-- Files: if more than 58 non-ExecPlan files change (detected renames count
-  once), stop and escalate.
+- Files: if more than 76 non-ExecPlan files change (detected renames count
+  once; generated fixture-template locks excluded), stop and escalate.
 - Code: if code changes exceed 1,600 net lines, stop and escalate.
 - Configuration: if configuration changes exceed 100 net lines, stop and
   escalate. `Cargo.lock` package-name churn from the rename is expected and
@@ -232,29 +271,50 @@ below carry about 15-20% contingency over the review-corrected estimate.
 - Ambiguity: if probe `EP-M0` contradicts `AXIOM-cargo-directive-parse` or
   `AXIOM-cargo-rerun`, or a reviewer requires the CLI command itself in this
   task, stop and present options.
+- Publication: if `theoremc-build-support` or `theoremc` turns out to be
+  published to a registry, stop before the rename and present options, because
+  the "no alias, no shim" constraint assumes no external consumer.
+- Seams: if the work needs a second process-environment read site, or any
+  change to ADR-0022 beyond the dated path amendment, stop and escalate.
+- Warm-up: if satisfying the no-cold-compilation rule needs more than adding
+  the new suite's fixture graphs to an existing warm-up step (for example a new
+  Makefile recipe that changes how every fixture suite is warmed), stop and
+  present options.
 
 ## Risks
 
 - Risk: Each real-Cargo fixture build adds serial time to the
-  `nested-cargo-builds` nextest group, which is already near its 600-second
-  per-test allowance on cold runs. Severity: medium. Likelihood: medium.
-  Mitigation: only four new real-Cargo builds (two parity cases, one failure
-  case, one adopter case); the full corpus runs in-process. The adopter fixture
-  reuses the macro fixtures' dependency declarations so their compiled units
-  are shared in the warm target (ADR-0012). Most host-side cost of the facade
-  already exists because `theoremc-macros` depends on `theoremc-core`. D4 also
-  removes today's per-fixture recompilation of the copied support crate. Record
-  measured durations in `Artefacts and notes`; escalate before raising any
-  nextest timeout.
+  `nested-cargo-builds` nextest group. Each fixture command is bounded by the
+  540-second fixture command deadline and each test by the 1,140-second fixture
+  budget, inside a 7,200-second nextest allowance and a 270-minute run limit;
+  `main` raised these repeatedly because shared compile-queue contention
+  dominates. Severity: medium. Likelihood: medium. Mitigation: only four new
+  real-Cargo builds (two parity cases, one failure case, one adopter case); the
+  full corpus runs in-process. The adopter fixture's dependency units are the
+  macro fixtures' units, shared in the warm target (ADR-0012), and the warm-up
+  constraint keeps cold compilation out of the timer. Most host-side cost of
+  the facade already exists because `theoremc-macros` depends on
+  `theoremc-core`. Record measured durations in `Artefacts and notes`; escalate
+  before raising any timeout.
 - Risk: The new test binary runs outside the serialized nextest group and
   competes for Cargo's package-cache lock and compile slots. Severity: high.
   Likelihood: certain unless addressed. Mitigation: `EP-M3` adds
-  `binary(=build_boundary_bdd)` to the group filter in `.config/nextest.toml`.
-- Risk: Switching fixture crates from copied sources to an absolute path
-  dependency on `crates/theoremc-build` changes how `[lints] workspace = true`
-  is resolved for the dependency. Severity: low. Likelihood: low. Mitigation:
-  the `theorem_file_macro_bdd` fixtures already path-depend on the workspace
-  crate successfully, and Cargo caps lints for non-local dependencies.
+  `binary(=build_boundary_bdd)` to the group filter in `.config/nextest.toml`
+  and to `FIXTURE_BINARIES` in `tests/nextest_config_contract.rs`, which
+  asserts the complete filter text.
+- Risk: A committed fixture-template lock drifts from the workspace lock or
+  from its template manifest after the rename or the new root dependency, so
+  `--frozen` fixture builds or `tests/fixture_lock_contract.rs` fail. Severity:
+  medium. Likelihood: high unless addressed. Mitigation: run
+  `make fixture-locks` in `EP-M1` and `EP-M3` and whenever the root
+  `Cargo.lock` changes, commit the regenerated locks in the same commit, and
+  treat a `--frozen` failure as a missing template or `FIXTURE_MANIFESTS`
+  entry, never as a reason to drop `--frozen`.
+- Risk: Removing the vestigial copied build-support sources from fixture
+  crates changes what a fixture directory contains. Severity: low. Likelihood:
+  low. Mitigation: fixtures already resolve the crate through an absolute path
+  dependency (`manifest_paths::build_support_dependency`), so the copies are
+  unused; the existing behavioural suites are the regression net.
 - Risk: Cargo's handling of directive values differs from
   `AXIOM-cargo-directive-parse` on the pinned toolchain. Severity: medium.
   Likelihood: low. Mitigation: probe `EP-M0` before any implementation, with an
@@ -293,18 +353,27 @@ below carry about 15-20% contingency over the review-corrected estimate.
   strategy) applied; verdict "proceed with conditions"; all conditions folded
   into this revision.
 - [x] (2026-12-12) Rebased onto `origin/main` at `f0f97b2` without conflicts;
-  ADR number updated to 0019; base-revision refresh recorded as a
+  ADR number updated from 0014 to 0019; base-revision refresh recorded as a
   pre-implementation step (see `Surprises & discoveries`).
 - [x] (2026-12-26) The user accepted the recommendations for D2 (the direct
   path is the fallible library service; no CLI command), D5 (omit
   unrepresentable rerun lines with a warning), D7 (no Verus or Kani), and D8
   (reject symbolic links). These four decisions are settled and need no further
   confirmation.
+- [x] (2026-12-26) Rebased onto `origin/main` at `04db13a` without conflicts.
+  ADR renumbered to 0023. Context refresh against that base completed: the
+  environment seam (D16), fixture templates and frozen builds (D17), the
+  nextest and lock contract tests, the consumer canary, the corrected Verus
+  observation, and the revised budgets are folded into this revision.
 - [ ] Plan approved by the user for implementation.
-- [ ] Context refresh against the rebased base completed (before `EP-M0`).
+- [ ] Base drift re-checked immediately before `EP-M0`
+  (`git log --oneline 04db13a..origin/main`); any change to the files named in
+  `Context and orientation` is reconciled here first.
+- [ ] Registry publication of `theoremc-build-support` and `theoremc` checked
+  (before `EP-M1`).
 - [ ] `EP-M0` directive-parsing probe recorded.
-- [ ] `EP-M1` ADR-0019, atomic rename to `theoremc-build`, fixture path
-  dependencies, nextest group.
+- [ ] `EP-M1` ADR-0023, ADR-0022 amendment, atomic rename to `theoremc-build`,
+  fixture templates and locks, removal of copied sources.
 - [ ] `EP-M2` capability-based direct API, test-support corpus, directive
   rendering, and the build-script boundary.
 - [ ] `EP-M3` `theoremc::build` facade, parity and behavioural tests.
@@ -316,7 +385,7 @@ below carry about 15-20% contingency over the review-corrected estimate.
   4.3.1 contradict accepted ADR-0008 and `docs/developers-guide.md` §1.3.
   Evidence: ADR-0008 "Decision" says the support crate "does not make the
   package part of the public `theoremc` library API"; roadmap 4.3.1 asks for
-  `theoremc::build::emit_suite_from_env_or_exit()`. Impact: ADR-0019 must
+  `theoremc::build::emit_suite_from_env_or_exit()`. Impact: ADR-0023 must
   supersede ADR-0008 before the rename lands (D1).
 - Observation: root behavioural fixtures copy the build-support sources with
   `include_str!` into each temporary crate, contrary to the crate-level
@@ -325,10 +394,17 @@ below carry about 15-20% contingency over the review-corrected estimate.
   `fixture_build_support_cargo_toml`. Impact: any module added to the crate
   silently breaks fixtures; `EP-M1` replaces the copies with a path dependency
   (D4).
-- Observation: Verus is not wired into this repository (no `verus!` source,
-  no Makefile target, no workflow); Kani runs only against generated harnesses
-  in fixture crates. Evidence: reconnaissance of `Makefile`, `tools/`, and
-  `.github/workflows/`. Impact: informs D7.
+- Observation: at drafting (`4c05966`) Verus was not wired into this
+  repository. That stopped being true when the task 4.4.1 change (#311) landed
+  before the 2026-12-12 rebase, and the earlier reconciliation missed it:
+  `make install-verus`, `make verus`, `.github/workflows/verus.yml`, the
+  `verus/` proof root, and developers' guide §3.9 now verify two
+  `theoremc-runner` kernels, with a mirror tripwire test. Kani still runs only
+  against generated harnesses. Evidence: `Makefile` targets, developers' guide
+  §3.9, and `git log -- .github/workflows/verus.yml`. Impact: the "no toolchain
+  wiring exists" argument is withdrawn from D7 and from
+  `Formal verification decision`; D7's conclusion stands on its remaining
+  grounds, recorded there.
 - Observation: Cargo trims the whole directive line, trims trailing whitespace
   from the value, and treats `cargo::error=` as a failure even when the script
   exits 0. Evidence: DeepWiki answer over `rust-lang/cargo`
@@ -354,31 +430,72 @@ below carry about 15-20% contingency over the review-corrected estimate.
 
 - Observation: between drafting (`4c05966`) and the rebase onto `f0f97b2`
   (2026-12-12), `main` gained 43 commits. ADR numbers 0014-0018 were allocated
-  to other decisions, so this plan's ADR is now ADR-0019. `main` also changed
-  code this plan describes: `tests/common/fixture_crate.rs` now locates
-  generated suites through a new `tests/common/fixture_inspection.rs`;
+  to other decisions, so this plan's ADR became ADR-0019 at that point. `main`
+  also changed code this plan describes: `tests/common/fixture_crate.rs` now
+  locates generated suites through a new `tests/common/fixture_inspection.rs`;
   `tests/common/build_support_fixture.rs` gained `SUITE_FIXTURE_LIB_RS`;
   `tests/common/suite_layout.rs` was reworked; the `nested-cargo-builds`
   nextest filter lists more binaries and its allowance changed; the toolchain is
   `nightly-2026-12-02`; `ortho_config` is 0.12.0; and roadmap tasks 4.2.1 and
   4.4.1 have ExecPlans. Evidence:
   `git diff --stat 4c05966 f0f97b2 -- tests/common .config docs`. Impact: no
-  decision changes, but `Context and orientation`, the budget survey, and the
-  line references still describe `4c05966`. Before `EP-M0`, the implementer
-  must re-read the listed files at the current base, check whether task 4.2.1
-  introduced discovery or package-selection code this plan should reuse, and
-  update those sections and the dependency versions in
-  `Interfaces and dependencies`.
+  decision changed then; the context refresh it deferred was carried out at the
+  2026-12-26 reconciliation described next.
+- Observation: between `f0f97b2` and `04db13a` (2026-12-26), `main` gained 12
+  commits touching 119 files, most of them in the area this plan changes.
+  Evidence: `git diff --stat f0f97b2 04db13a`. The findings and their impact:
+  - ADR numbers 0019-0022 were allocated (fetch once then build fixtures
+    frozen; serialize and bound fixture Cargo commands; reserve fixture package
+    suffixes atomically; environment seam boundaries). This plan's ADR is now
+    ADR-0023.
+  - ADR-0022 and issue #101 moved the build-script environment read into
+    `BuildScriptContext::from_cargo_env`; `prepare_build_script` now takes
+    `&BuildScriptContext`; ADR-0022 lists that function as an approved
+    composition root; ADR-0008 carries a dated amendment recording it;
+    `clippy.toml` disallows six process-environment functions and
+    `set_current_dir`; and `AGENTS.md` makes adding a root an ADR-level change.
+    Impact: D16, the rewritten environment constraint, and the ADR-0022
+    amendment in `EP-M1`.
+  - Fixture crates already path-depend on the checkout's build-support crate
+    (`tests/common/manifest_paths.rs`), but
+    `FixtureCrate::write_scaffold` still writes the five copied sources into
+    an unused `build-support/` directory. Impact: D4 shrinks to deleting the
+    vestigial copies and renaming the dependency.
+  - Fixture builds run `--frozen` from a dedicated Cargo home, seeded from
+    committed templates (`tests/fixtures/build_support_fixture`,
+    `tests/fixtures/theorem_file_macro_fixture`) whose locks
+    `make fixture-locks` regenerates and `tests/fixture_lock_contract.rs`
+    checks; `make fetch` is a prerequisite of `make test`; every fixture
+    command goes through `test_helpers::run_fixture_command`; `FixtureCrate`
+    takes an injected `mockable::Env`. Both template `build.rs` files still
+    call `prepare_build_script()` without a context, which no longer compiles;
+    nothing builds a template, so no gate notices. Impact: D17.
+  - `.config/nextest.toml` now gives the serialized group a 7,200-second
+    allowance and the run 270 minutes, and `tests/nextest_config_contract.rs`
+    asserts the complete filter text. Impact: `EP-M3` edits both.
+  - Each publishable crate declares `[package.metadata.df12.consumer]` and a
+    `consumer/canary.rs`; the build-support canary calls
+    `discover_theorem_inputs`. Impact: the canary moves with the rename and is
+    rewritten against `prepare_suite` in `EP-M2`.
+  - `AGENTS.md` now prohibits cold compilation inside a timed test and any
+    download or installation by a test. Impact: new constraints and the
+    warm-up step in `EP-M3`.
+  - The workspace has six members (`crates/theoremc-runner` was missed by the
+    earlier reconciliation), and `test-helpers` now depends on `mockable` and
+    `rustix`.
+  - Not changed: `discovery.rs`, `suite.rs`, their tests, the roadmap text of
+    4.3.1, CLI design §§5 and 10, and design §7.1.1. No discovery or
+    package-selection code from task 4.2.1 exists to reuse.
 
 ## Decision log
 
 - D1. Decision: rename `crates/theoremc-build-support` to
   `crates/theoremc-build` (package `theoremc-build`, library `theoremc_build`)
-  and make it the reusable build-integration library. Record this in ADR-0019,
+  and make it the reusable build-integration library. Record this in ADR-0023,
   "Reusable `theoremc-build` library and stable build-script boundary", which
   supersedes ADR-0008, restates ADR-0008's crate-boundary and no-`#[path]`
   rule, and explains its relation to ADR-0011 decision 7 (this task is off the
-  vertical-slice path and does not make broad extraction a policy). ADR-0019 is
+  vertical-slice path and does not make broad extraction a policy). ADR-0023 is
   written with status `Proposed` and becomes `Accepted` in `EP-M1` once `EP-M0`
   has confirmed D5 and D6. Rationale: CLI design §5 Table 1 assigns reusable
   discovery, suite rendering, and build-script entry points to
@@ -386,10 +503,10 @@ below carry about 15-20% contingency over the review-corrected estimate.
   `theoremc-build-support` beside a second crate would split one
   responsibility. A module inside the root facade was rejected because the root
   `build.rs` cannot build-depend on its own package. Amendment of ADR-0008 was
-  rejected in review: ADR-0019 reverses its status summary, adapter location,
+  rejected in review: ADR-0023 reverses its status summary, adapter location,
   API, and "no downstream contract" clause, which the style guide treats as
-  supersession. Date/Author: 2026-11-16, planning agent after design review
-  (pending user approval).
+  supersession. Date/Author: 2026-11-16, planning agent after design review.
+  Not separately confirmed; it is covered by overall plan approval.
 - D2. Decision: "the direct CLI path" in the success criterion means the
   fallible library service (`prepare_suite`, `PreparedSuite::write_to`,
   `PreparedSuite::cargo_directives`) that `cargo theorem build-script run`
@@ -417,7 +534,12 @@ below carry about 15-20% contingency over the review-corrected estimate.
   absolute path dependency instead of receiving copied sources. Rationale:
   removes the brittle file list, honours the no-copy rule, mirrors the existing
   `theorem_file_macro_bdd` fixtures, and lets the shared warm target compile
-  the crate once. Date/Author: 2026-11-16, planning agent.
+  the crate once. Date/Author: 2026-11-16, planning agent. Updated 2026-12-26:
+  `main` has since landed the path dependency
+  (`manifest_paths::build_support_dependency`); what remains for this task is
+  deleting the now-unused copied sources and their manifest rewriter, and
+  renaming the dependency. Fixtures keep copying the root `build.rs`, because
+  running the repository's own build script is the point of those suites.
 - D5. Decision: a rerun path is representable when it contains no line feed or
   carriage return and does not end with a `char::is_whitespace` character. An
   unrepresentable theorem file or watched directory stays in the suite and in
@@ -455,7 +577,11 @@ below carry about 15-20% contingency over the review-corrected estimate.
   use `proptest` with independent oracles; the Cargo integration uses real
   Cargo. Rationale: see `Formal verification decision`. Date/Author:
   2026-11-16, planning agent after design review. Accepted by the user on
-  2026-12-26.
+  2026-12-26. Updated 2026-12-26 after acceptance: the supporting argument that
+  Verus would need new toolchain and CI wiring is withdrawn, because the
+  repository now runs Verus for two `theoremc-runner` kernels. The decision
+  does not depend on it; the finite-domain and external-semantics grounds in
+  `Formal verification decision` are unchanged.
 - D8. Decision: any symbolic link at or below `theorems` is rejected with
   `build.symlink_unsupported`, naming the crate-relative link path. Rationale:
   the current behaviour is inconsistent and silently drops linked theorems
@@ -488,7 +614,7 @@ below carry about 15-20% contingency over the review-corrected estimate.
 - D12. Decision: the order contract is segment-wise: paths are compared one
   `/`-separated segment at a time, each segment by its UTF-8 bytes. This is the
   existing `Utf8PathBuf` ordering for the forward-slash relative paths produced
-  by discovery, and is now stated explicitly in design §7.1.1 and ADR-0019.
+  by discovery, and is now stated explicitly in design §7.1.1 and ADR-0023.
   Rationale: preserves today's persisted suite order while removing the
   ambiguity of "lexicographic". Date/Author: 2026-11-16, planning agent after
   design review.
@@ -517,6 +643,38 @@ below carry about 15-20% contingency over the review-corrected estimate.
   variants they cannot trigger, while every boundary failure still has a stable
   code. Error sizes stay well below the `result_large_err` threshold, so no
   boxing is needed. Date/Author: 2026-11-16, planning agent after design review.
+- D16. Decision: the environment seam keeps the shape ADR-0022 approved. The
+  existing `BuildScriptContext` (manifest directory and output directory as
+  explicit values) stays, becomes crate-private, and
+  `BuildScriptContext::from_cargo_env` remains the single annotated
+  process-environment read, with `from_lookup` as its stub-reader seam for
+  tests. `emit_suite_from_env_or_exit` calls it and hands the result to the
+  private runner, which opens the two directories with ambient authority and
+  calls the capability-based API. `std::env::var` is kept, so a missing
+  variable and a non-Unicode variable are distinguished by `VarError`. ADR-0022
+  receives a dated amendment naming the crate's new path; no root is added or
+  removed. Rationale: ADR-0022's taxonomy prefers an explicit value over a
+  closure when one caller needs the input, `AGENTS.md` makes a new root an
+  ADR-level change, and keeping the approved root avoids one. This replaces the
+  earlier sketch, which passed `std::env::var_os` into a lookup closure inside
+  `emit_suite_from_env_or_exit`. Date/Author: 2026-12-26, planning agent after
+  reconciliation with `04db13a`.
+- D17. Decision: fixture templates follow the crate. The template
+  `tests/fixtures/build_support_fixture` is renamed
+  `tests/fixtures/build_fixture`; both existing templates change their
+  dependency name and path and receive a `build.rs` that compiles against the
+  current API; the adopter scenario gets its own template,
+  `tests/fixtures/adopter_fixture`, whose only theoremc dependencies are
+  `theoremc` as a dependency and as a build dependency. Each template has a
+  `FIXTURE_MANIFESTS` entry, a `FixtureLockTemplate` variant, and an entry in
+  `tests/fixture_lock_contract.rs`; locks are regenerated with
+  `make fixture-locks`, never edited by hand. Rationale: fixture builds are
+  `--frozen` (ADR-0019), so a fixture whose manifest declares a different
+  dependency list from its seed lock cannot build. Reusing the macro template
+  for the adopter would require an unused `theoremc-build` build dependency in
+  the adopter manifest, which would undermine the scenario's claim that one
+  dependency is enough (D3). Date/Author: 2026-12-26, planning agent after
+  reconciliation with `04db13a`.
 
 ## Outcomes & retrospective
 
@@ -525,15 +683,17 @@ measured sizes against `Tolerances` and fixture build durations.
 
 ## Context and orientation
 
-Inspected base revision: `4c05966` on `main` ("Chore(deps): bump rust-toolchain
-(#255)"). Line references below refer to that revision; relocate symbols with
+Inspected base revision: `04db13a` on `main` ("Describe how five theoremc
+crates are checked for new users (#339)"). The plan was drafted against
+`4c05966` and reconciled at `f0f97b2` and `04db13a`; relocate symbols with
 `rg -n '<symbol>' crates src tests build.rs`.
 
-The workspace (`Cargo.toml`) has five members: `crates/test-helpers`,
-`crates/theoremc-build-support`, `crates/cargo-theorem`,
-`crates/theoremc-core`, and `crates/theoremc-macros`. The root package
-`theoremc` (`src/lib.rs`, 41 lines) is the consumer-facing facade. It re-exports
-`theoremc_core::{collision, mangle, schema}` and
+The workspace (`Cargo.toml`) has six members: `crates/test-helpers`,
+`crates/theoremc-build-support`, `crates/cargo-theorem`, `crates/theoremc-core`,
+`crates/theoremc-macros`, and `crates/theoremc-runner` (bounded command
+execution and the backend-provider contract; unrelated to this task). The root
+package `theoremc` (`src/lib.rs`, 41 lines) is the consumer-facing facade. It
+re-exports `theoremc_core::{collision, mangle, schema}` and
 `theoremc_macros::theorem_file`, and its private hidden module
 `__theoremc_generated_suite` does:
 
@@ -561,57 +721,107 @@ modules:
   ASCII controls as `\xNN`, passing every other character through raw. Public
   `write_theorem_suite(out_dir: &Dir, discovery)` reads the old file as a
   string, fails on any read error except `NotFound`, and writes in place.
-- `src/build_script.rs`: `prepare_build_script()` is the only environment
-  reader (`std::env::var` under an item-scoped
-  `#[expect(clippy::disallowed_methods)]`, passed into a private closure seam).
-  It reads `CARGO_MANIFEST_DIR` and `OUT_DIR`, discovers, opens `OUT_DIR`,
-  writes, and returns `BuildScriptOutput { has_theorems, rerun_paths }` or
+- `src/build_script.rs` (372 lines): `BuildScriptContext` carries the manifest
+  and output directories as explicit values. `BuildScriptContext::new` builds
+  one from paths; `BuildScriptContext::from_cargo_env` is the crate's single
+  process-environment reader (`std::env::var` under an item-scoped
+  `#[expect(clippy::disallowed_methods)]`) and an approved composition root in
+  ADR-0022; the private `from_lookup` takes a stub reader for tests.
+  `prepare_build_script(&context)` reads no environment: it discovers, opens
+  `OUT_DIR` with ambient authority, writes, and returns
+  `BuildScriptOutput { has_theorems, rerun_paths }` or
   `BuildScriptError::{Environment, OpenOutputDirectory, Discovery, Suite}`.
-- Unit tests live in `*_tests.rs` siblings using `rstest` and `tempfile`.
+- Unit tests live in `*_tests.rs` siblings using `rstest` and `tempfile`
+  (`build_script_tests.rs`, `build_script_context_tests.rs`, and the shared
+  `build_script_test_support.rs`).
+- `consumer/canary.rs` and `[package.metadata.df12.consumer]` in the manifest
+  define the fresh-consumer check (developers' guide "Consumer check"): the
+  canary is built against the packaged crate with only `camino` as an extra
+  dependency and calls `discover_theorem_inputs`.
+
+The root `build.rs` builds the context with `from_cargo_env`, calls
+`prepare_build_script(&context)`, and prints the directives itself.
 
 Behavioural tests are in the root package: `tests/build_discovery_bdd.rs` with
 `tests/features/build_discovery.feature` (three scenarios) and
 `tests/build_suite_bdd.rs` with `tests/features/build_suite.feature` (three
-scenarios plus a shared-target isolation test). They build temporary fixture
-crates with real `cargo build` through `test_helpers::FixtureCrate`
-(`tests/common/fixture_crate.rs`), which copies the root `build.rs` and the
-build-support sources into the fixture and rewrites its manifest to drop the
-`[lints]` table. `tests/common/suite_layout.rs` locates a fixture's `OUT_DIR`
-by matching package directories in the shared target, which can match a stale
-directory. `crates/test-helpers/src/lib.rs` re-exports `tests/common/mod.rs`
-through a `#[path]` module and depends on `theoremc-core`, not on `theoremc`.
-All fixture crates share one warm target directory (ADR-0012) and run serially
-in the nextest group `nested-cargo-builds` (`.config/nextest.toml`), whose
-filter names test binaries explicitly; each test has a 600-second allowance and
-the run a 30-minute global timeout.
-`tests/theorem_file_macro_bdd/fixture_crate.rs` builds macro fixtures that
-path-depend on the root package and on `crates/theoremc-build-support`;
-`make kani` runs two of those scenarios under Kani in
-`.github/workflows/proofs.yml`, whose path filter includes `build.rs`.
+scenarios), plus `tests/fixture_cache_contract.rs` for shared-target isolation.
+They build temporary fixture crates with real Cargo through
+`test_helpers::FixtureCrate` (`tests/common/fixture_crate.rs`). The fixture
+infrastructure under `tests/common/` (about 6,650 lines) was rebuilt on `main`
+and now works as follows:
 
-`crates/cargo-theorem` implements only `cargo theorem context --json`.
+- A fixture manifest path-depends on the checkout's build-support crate
+  (`manifest_paths::build_support_dependency`, used by
+  `build_support_fixture_manifest`), so the crate has one identity in the
+  shared warm target (ADR-0012). `FixtureCrate::write_scaffold` nevertheless
+  still writes five copied sources (`BUILD_SUPPORT_CARGO_TOML`,
+  `BUILD_SUPPORT_LIB_SOURCE`, `BUILD_SUPPORT_BUILD_SCRIPT_SOURCE`,
+  `BUILD_DISCOVERY_SOURCE`, `BUILD_SUITE_SOURCE`) into an unused
+  `build-support/` directory, through `fixture_build_support_cargo_toml`. It
+  also copies the root `build.rs` (`BUILD_SCRIPT_SOURCE`), which is used.
+- Builds run `cargo build -vv --color never --frozen`
+  (`tests/common/fixture_build.rs`, `hermetic_cargo.rs`) against a dedicated
+  Cargo home that `make fetch` fills (ADR-0019). `make fetch` is a prerequisite
+  of `make test`. Each fixture seeds its `Cargo.lock` from a committed template
+  selected by
+  `FixtureLockTemplate::{DependencyFree, BuildSupport, TheoremFileMacro}`
+  (`tests/common/fixture_isolation.rs`); the templates live in
+  `tests/fixtures/build_support_fixture` and
+  `tests/fixtures/theorem_file_macro_fixture`, are listed in the Makefile's
+  `FIXTURE_MANIFESTS`, are regenerated by `make fixture-locks`, and are held to
+  the root lock by `tests/fixture_lock_contract.rs`.
+- Every fixture command goes through `test_helpers::run_fixture_command`,
+  which holds a cross-process lock and applies a 540-second deadline inside a
+  1,140-second per-test budget (ADR-0020). Package-name suffixes are reserved
+  atomically (ADR-0021). `FixtureCrate::new` takes an injected `mockable::Env`.
+- Generated suites are located by `tests/common/fixture_inspection.rs`
+  (`find_suite_in_build_root`, `candidate_suite_paths`) and
+  `tests/common/suite_layout.rs`, which search the shared target's build
+  directories for the fixture's package.
+- `crates/test-helpers/src/lib.rs` re-exports `tests/common/mod.rs` through a
+  `#[path]` module and depends on `theoremc-core`, `mockable`, and (on Unix)
+  `rustix`, not on `theoremc`.
+- The nextest group `nested-cargo-builds` (`.config/nextest.toml`) runs these
+  binaries one at a time. Its filter names each binary explicitly, each test
+  has a 7,200-second allowance, and the run a 270-minute limit.
+  `tests/nextest_config_contract.rs` asserts the complete filter text
+  (`FIXTURE_BINARIES` plus `REMAINING_FILTER_TERMS`) and the ordering of the
+  time bounds.
+
+`tests/theorem_file_macro_bdd/fixture_crate.rs` builds macro fixtures through
+the same `FixtureCrate`, with a manifest that path-depends on the root package
+and on `crates/theoremc-build-support`; `make kani` runs two of those scenarios
+under Kani in `.github/workflows/proofs.yml`, whose path filter includes
+`crates/**` and `build.rs`.
+
+`crates/cargo-theorem` has no dependency on the build-support crate.
 `build-script` and `generate` appear only in its configuration-key allowlist
-(`crates/cargo-theorem/src/config/mod.rs`). It has no dependency on the
-build-support crate.
+(`crates/cargo-theorem/src/config/mod.rs`).
 
-Tooling: nightly `nightly-2026-11-16` (`rust-toolchain.toml`), MSRV 1.89
+Tooling: nightly `nightly-2026-12-02` (`rust-toolchain.toml`), MSRV 1.89
 checked by `make msrv`. Test frameworks already configured in the workspace:
 `rstest` 0.28, `rstest-bdd` 0.6 (Scenario Outline supported), `proptest` 1.11,
 `googletest` 0.14, `pretty_assertions` 1.4, `insta` 1.47 (macros crate only),
-`syn` 3 (root dev-dependency), `filetime` 0.2 (root dev-dependency). Gates:
-`make check-fmt`, `make lint` (rustdoc, Clippy, Whitaker), `make test` (nextest
-plus doctests), `make markdownlint`, `make nixie`, `make spelling`,
-`make check-adr-rfc-names`. `mockable`, `mockall`, and `assert_cmd` are not
-used anywhere; the environment seam convention here is a narrow closure, which
-`AGENTS.md` accepts.
+`syn` 3 (root dev-dependency), `filetime` 0.2 (root dev-dependency), and
+`mockable` 3 (`test-helpers`). Gates: `make check-fmt`, `make lint`
+(interrogate, yamllint, actionlint, rustdoc, Clippy, Whitaker), `make test`
+(fetch, warm-up compile, nextest, doctests), `make markdownlint`, `make nixie`,
+`make spelling`, `make check-adr-rfc-names`. `make verus` and `make kani` are
+separate and not part of this task's acceptance. The environment seam
+convention is ADR-0022's taxonomy: an explicit value first, then a narrow
+closure, then `mockable::Env`.
 
 Documentation that names the build-support crate or its API and must change:
-ADR-0008 (status line only), `docs/developers-guide.md` §§1.1-1.3, §2 layer
-table, §2.3 "Build system API", and §3.6 "Extending the build system";
-`docs/theoremc-design.md` overview diagram, the build sequence diagram, and
-§§7.1-7.1.1; `docs/repository-layout.md`; `docs/contents.md`;
-`docs/users-guide.md` "Build discovery"; `docs/cargo-theorem-cli-design.md`
-§10.1; and `docs/roadmap.md` (the 4.3.1 checkbox and the 5.1 note naming
+ADR-0008 (status line only); ADR-0022 (dated amendment only);
+`docs/developers-guide.md` §§1.1-1.3, §2 layer table, §2.3 "Build system API",
+the fixture bullets of §3.3 "Test conventions" that name the build-support
+crate and its template, and §3.6 "Extending the build system";
+`docs/theoremc-design.md` ADR summary list, overview diagram, the build
+sequence diagram, §§7.1-7.1.1, and the repository tree near the end;
+`docs/repository-layout.md`; `docs/contents.md`; `docs/users-guide.md` "Build
+discovery"; `docs/cargo-theorem-cli-design.md` §10.1; and `docs/roadmap.md`
+(the 4.3.1 checkbox and its ADR reference, and the 5.1 note naming
 `theoremc-build-support`). ADR-0010 also names the old crate but is historical
 and stays unchanged. `docs/CHANGELOG.md` is the imported OrthoConfig changelog,
 not a project changelog, so it is not updated.
@@ -640,7 +850,7 @@ for the `.theorem` extension and the trivial fixture theorem.
 
 ## Conformance basis
 
-Upstream artefacts at revision `4c05966`:
+Upstream artefacts at revision `04db13a`:
 
 - `docs/roadmap.md` task 4.3.1 and its success criterion; sequencing rule 2.
 - `docs/cargo-theorem-cli-design.md` §5 (Table 1 package responsibilities and
@@ -650,8 +860,14 @@ Upstream artefacts at revision `4c05966`:
   CLI mapping).
 - `docs/theoremc-design.md` §7.1 and §7.1.1 (discovery and invalidation
   contract).
-- ADR-0008 (superseded here), ADR-0010 (MSRV), ADR-0011 decision 7 (stay off
-  the vertical-slice path), ADR-0012 (shared warm target).
+- ADR-0008 with its 2026-12-16 amendment (superseded here), ADR-0010 (MSRV),
+  ADR-0011 decision 7 (stay off the vertical-slice path), ADR-0012 (shared warm
+  target), ADR-0019 (fetch once, then build fixtures frozen), ADR-0020
+  (serialize and bound fixture Cargo commands), ADR-0021 (atomic fixture suffix
+  reservation), and ADR-0022 (environment seam boundaries and approved
+  composition roots).
+- `AGENTS.md` testing rules: no cold compilation in tests, no online Cargo
+  installation in tests, never mutate the parent process environment.
 - No Terms of Reference document exists for this repository.
 
 Requirements:
@@ -680,8 +896,8 @@ Gaps:
   `main`, with no stable code.
 - `GAP-directive-injection`: unrepresentable paths corrupt the directive
   stream.
-- `GAP-copied-fixtures`: fixtures copy sources instead of depending on the
-  crate.
+- `GAP-copied-fixtures`: fixtures still receive copied build-support sources,
+  although they no longer use them.
 - `GAP-silent-absence`: symbolic links below the root are skipped silently.
 - `GAP-host-separators`: Windows hosts produce `\` separators.
 - `GAP-non-atomic-write`: an interrupted write can wedge later builds.
@@ -689,19 +905,22 @@ Gaps:
 Trace links:
 
 ```plaintext
-Roadmap 4.3.1 -> REQ-reusable-crate -> GAP-internal-only -> D1, ADR-0019
+Roadmap 4.3.1 -> REQ-reusable-crate -> GAP-internal-only -> D1, ADR-0023
   -> EP-M1 -> cargo tree -p theoremc-build shows no application crates
 CLI §10.1 -> REQ-stable-boundary -> GAP-adapter-in-root, GAP-no-error-contract
   -> D3, D6, D15 -> EP-M2, EP-M3 -> emit_tests, build_boundary_bdd scenarios 2-3
 CLI §§5, 10.2 -> REQ-fallible-direct -> D2, D15 -> EP-M2
   -> prepare and write unit tests on capability handles
-Roadmap 4.3.1 success -> REQ-shared-fixtures -> GAP-copied-fixtures -> D4, D13
+Roadmap 4.3.1 success -> REQ-shared-fixtures -> GAP-copied-fixtures -> D4, D13, D17
   -> EP-M1, EP-M2, EP-M3 -> corpus_parity tests, build_boundary_bdd scenario 1
 DES §7.1.1 -> REQ-preserve-contract -> D9, D10, D11, D12
   -> INV-order, INV-literal, INV-write -> EP-M2 -> existing BDD suites green
 Cargo protocol -> GAP-directive-injection -> D5, INV-directive-line
   -> EP-M0, EP-M2 -> injection regression test, directive checks
 AGENTS.md silent absence -> GAP-silent-absence -> D8 -> EP-M2 -> symlink table
+ADR-0022 -> INV-env-seam -> D16 -> EP-M1 (amendment), EP-M2 -> lint and search
+ADR-0019, ADR-0020 -> frozen, bounded fixture builds -> D17 -> EP-M1, EP-M3
+  -> make fixture-locks, fixture_lock_contract, nextest_config_contract
 ```
 
 ## Verification plan
@@ -798,10 +1017,12 @@ panics.
   file equal `directives(prepare(tree))`.
 - `INV-codes` (D6, D15): every error variant maps to exactly one code; codes
   are pairwise distinct and match `^build\.[a-z_]+$`.
-- `INV-env-seam` (constraints): only `emit_suite_from_env_or_exit` reads the
-  process environment or uses ambient filesystem authority.
+- `INV-env-seam` (constraints, D16, ADR-0022): only
+  `BuildScriptContext::from_cargo_env` reads the process environment, and only
+  the boundary module driven by `emit_suite_from_env_or_exit` uses ambient
+  filesystem authority.
 - `L-boundary-composes-direct`: `boundary` is the composition
-  `lookup -> open -> prepare_suite -> write_to -> cargo_directives`, so
+  `context -> open -> prepare_suite -> write_to -> cargo_directives`, so
   `INV-parity` reduces to `INV-order` plus the fact that Cargo runs the
   boundary with the fixture's own paths. It is checked by an in-process test of
   the private runner against handwritten expected line vectors (not against a
@@ -912,11 +1133,12 @@ panics.
   a failing rename through a read-only temporary sibling and asserts the
   previous suite is intact.
 - Obligation: `INV-late-failure`, `INV-codes`, and the exit contract.
-  Method: in-process tests of the private runner with an injected lookup,
-  capability directories, and in-memory or failing writers; a wildcard-free
-  `match` over `BuildDiagnosticCode` in the test helper so a new variant fails
-  to compile until it is tested; one consolidated `insta` snapshot of every
-  code with a synthetic error's rendered line. Artefact:
+  Method: in-process tests of the private runner with an explicit
+  `BuildScriptContext` or a context error produced by `from_lookup` with a stub
+  reader, temporary directories, and in-memory or failing writers; a
+  wildcard-free `match` over `BuildDiagnosticCode` in the test helper so a new
+  variant fails to compile until it is tested; one consolidated `insta`
+  snapshot of every code with a synthetic error's rendered line. Artefact:
   `crates/theoremc-build/src/emit_tests.rs`,
   `crates/theoremc-build/src/error_tests.rs`. Evidence: missing and non-UTF-8
   variables, an unopenable `OUT_DIR`, and a directory in place of
@@ -945,10 +1167,12 @@ panics.
   must fail the outline.
 - Obligation: `INV-env-seam`.
   Method: lint and search. Evidence: `make lint` passes with exactly one
-  `#[expect]` for `clippy::disallowed_methods` in `crates/theoremc-build`;
-  `rg -n 'env::var|ambient_authority' crates/theoremc-build/src` lists only
-  `emit.rs` outside `*_tests.rs` files (`test_support::materialize` writes into
-  a `Dir` supplied by the caller and never opens ambient paths).
+  `#[expect]` for `clippy::disallowed_methods` in `crates/theoremc-build`, on
+  `BuildScriptContext::from_cargo_env`; outside `*_tests.rs` files,
+  `rg -n 'env::var' crates/theoremc-build/src` lists only `context.rs` and
+  `rg -n 'ambient_authority' crates/theoremc-build/src` lists only `emit.rs`
+  (`test_support::materialize` writes into a `Dir` supplied by the caller and
+  never opens ambient paths).
 
 Assertion libraries: `pretty_assertions::assert_eq!` for whole suite contents
 and directive vectors; `googletest` (`assert_that!`, `matches_pattern!`,
@@ -970,20 +1194,25 @@ unverified axioms. The ordering kernel delegates to standard library
 comparison, whose correctness is an axiom, and the property test with an
 independent segment oracle checks that the composition preserves it. Kani could
 explore short strings, but it cannot run `syn`, and exhaustive character
-enumeration dominates it here. Introducing Verus would also require new
-toolchain and CI wiring with no other consumer. Residual gap: multi-character
-interactions in `esc` are covered by contiguous blocks and the property test
-rather than exhaustively; since `esc` is a per-character map with no state,
-this is not a material gap. No proof milestone exists, so no Verus command is
-part of acceptance.
+enumeration dominates it here. The repository does run Verus, for two
+`theoremc-runner` kernels whose guarantees need unbounded reasoning over chunk
+sequences and declaration lists (developers' guide §3.9); neither condition
+holds here, and a proof would add a mirrored kernel and a tripwire test to
+maintain for no stronger guarantee. Residual gap: multi-character interactions
+in `esc` are covered by contiguous blocks and the property test rather than
+exhaustively; since `esc` is a per-character map with no state, this is not a
+material gap. No proof milestone exists, so no Verus command is part of
+acceptance.
 
 ### Suggested BDD features
 
 Adopted, path `tests/features/build_boundary.feature`, runner
 `cargo nextest run -p theoremc --test build_boundary_bdd`. Given steps
 materialize corpus cases into a fixture, When steps run Cargo with
-`--message-format=json` and keep the result in a step fixture, and Then steps
-read the files Cargo reported; no step does the whole scenario.
+`--message-format=json` through `test_helpers::run_fixture_command` (frozen,
+locked, and bounded like every other fixture build) and keep the result in a
+step fixture, and Then steps read the files Cargo reported; no step does the
+whole scenario.
 
 ```gherkin
 Feature: Stable build-script boundary and direct suite generation
@@ -1043,41 +1272,56 @@ transcript. No-go: record the behaviour in `Surprises & discoveries`, revise D5
 or D6, and escalate. Delete the scratch crate afterwards. The probe runs only
 after approval.
 
-### `EP-M1` ADR-0019, atomic rename, and fixture dependencies
+### `EP-M1` ADR-0023, atomic rename, and fixture templates
 
 Assigned: `REQ-reusable-crate`, `GAP-internal-only`, `GAP-copied-fixtures`, D1,
-D4.
+D4, D16 (amendment), D17 (existing templates).
 
 1. Write
-   `docs/adrs/adr-0019-reusable-theoremc-build-library-and-stable-build-script-boundary.md`
+   `docs/adrs/adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md`
    following the style guide template, recording D1-D3, D5, D6, D8, D12-D15,
    the rejected alternatives, the cap-std 4 public-surface trade-off, the
    relation to ADR-0011 decision 7, the reuse policy, and the note that
    emitting any `rerun-if-changed` line disables Cargo's default of rerunning
    the build script on any package file change (which the 4.3.4
-   `build-script check` must consider). Status `Accepted` (the probe has passed
-   by this point). Mark ADR-0008 `Superseded by ADR-0019`. Index ADR-0019 in
-   `docs/contents.md`. Run `make check-adr-rfc-names`.
+   `build-script check` must consider). Also record D16 and D17. Status
+   `Accepted` (the probe has passed by this point). Mark ADR-0008
+   `Superseded by ADR-0023`. Add a dated entry under an `Amendments` heading in
+   ADR-0022 stating that the approved root `BuildScriptContext::from_cargo_env`
+   now lives in `crates/theoremc-build` and that the decision is unchanged.
+   Index ADR-0023 in `docs/contents.md`. Run `make check-adr-rfc-names`. Check
+   the next free ADR number again first; `main` has taken this plan's number
+   twice.
 2. Before the rename, run `rg -n 'include_str!\("../../crates' tests` and
    record the matches (expected: the five source copies).
 3. `git mv crates/theoremc-build-support crates/theoremc-build`; set
    `name = "theoremc-build"`; update the workspace member list, the root
-   `[build-dependencies]` entry, `build.rs`
-   (`theoremc_build::prepare_build_script()`; behaviour unchanged at this
-   plateau), and every `theoremc_build_support` path in doctests and crate
-   documentation. Run `cargo update -w`.
-4. Replace the copied-source scaffold in `tests/common/fixture_crate.rs`:
+   `[build-dependencies]` entry, `build.rs` (same calls through
+   `theoremc_build`; behaviour unchanged at this plateau),
+   `consumer/canary.rs`, and every `theoremc_build_support` path in doctests
+   and crate documentation. Run `cargo update -w`.
+4. Remove the copied-source scaffold in `tests/common/fixture_crate.rs`:
    delete the `BUILD_SUPPORT_*` constants, `BUILD_DISCOVERY_SOURCE`,
-   `BUILD_SUITE_SOURCE`, `fixture_build_support_cargo_toml`, and its tests; make
-   `tests/common/build_support_fixture.rs` (renamed `build_fixture.rs`) emit
-   `theoremc-build = { path = "<absolute workspace>/crates/theoremc-build" }`
-   with the TOML escaping used by
-   `tests/theorem_file_macro_bdd/fixture_crate.rs`; rename
-   `build_support_fixture_manifest` to `build_fixture_manifest`; update the
-   macro fixture manifest's dependency name and path only; update
-   `crates/test-helpers` re-exports. Rerun the step 2 search (expected: no
-   matches).
-5. Update `.config/nextest.toml` comments that name the old crate.
+   `BUILD_SUITE_SOURCE`, the `build-support/` entries of `write_scaffold`,
+   `fixture_build_support_cargo_toml`, and its tests; keep
+   `BUILD_SCRIPT_SOURCE`. Rename `tests/common/build_support_fixture.rs` to
+   `build_fixture.rs`, `build_support_fixture_manifest` to
+   `build_fixture_manifest`, `build_support_fixture` to `build_fixture`,
+   `manifest_paths::build_support_dependency*` to `build_dependency*` (emitting
+   `theoremc-build = { path = ... }` for `crates/theoremc-build`), and
+   `FixtureLockTemplate::BuildSupport` to `FixtureLockTemplate::Build`; update
+   the macro fixture manifest's dependency name and path only; update
+   `crates/test-helpers` re-exports and every caller. Rerun the step 2 search
+   (expected: no matches).
+5. Templates (D17):
+   `git mv tests/fixtures/build_support_fixture tests/fixtures/build_fixture`;
+   in both templates rename the dependency and replace the stale `build.rs`
+   with the current root `build.rs` calls; update `FIXTURE_MANIFESTS` in the
+   Makefile, the `include_str!` paths in `tests/common/fixture_isolation.rs`,
+   and `TEMPLATES` and the path-package example in
+   `tests/fixture_lock_contract.rs`. Run `make fixture-locks` and commit the
+   regenerated locks with the rename.
+6. Update `.config/nextest.toml` comments that name the old crate.
 
 Red/green: this milestone preserves behaviour, so there is no new failing test.
 The regression net is the existing `build_discovery_bdd`, `build_suite_bdd`,
@@ -1120,16 +1364,34 @@ Green, module by module, keeping each file under 400 lines:
 - `write.rs`: `write_to` and `WriteOutcome` with D10.
 - `directives.rs`: `CargoDirectives`, success rendering with warnings, and
   failure rendering with `sanitize`.
-- `emit.rs`: the private `run_build_script(lookup, writer) -> RunStatus` and
-  `emit_suite_from_env_or_exit()`: render the whole block into one `String`,
-  `write_all` and `flush` once on locked standard output (no `BufWriter`); on a
-  writer error, write a one-line message to standard error and exit 1; never
-  panic; return normally on success.
+- `context.rs`: the existing `BuildScriptContext`, `from_cargo_env`, and
+  `from_lookup`, moved unchanged from `build_script.rs` and made crate-private
+  with their tests (`context_tests.rs`); the single annotated environment read
+  stays here (D16).
+- `emit.rs`: the private `run_build_script(context, writer) -> RunStatus`,
+  whose `context` is the `Result` of building a `BuildScriptContext`, and
+  `emit_suite_from_env_or_exit()`, which passes
+  `BuildScriptContext::from_cargo_env()` and locked standard output. The runner
+  renders a context error as a failure; otherwise it opens the crate root and
+  `OUT_DIR` with ambient authority and calls `prepare_suite`, `write_to`, and
+  `cargo_directives`. It renders the whole block into one `String`, then calls
+  `write_all` and `flush` once on the writer (no `BufWriter`). On a writer
+  error the entry point writes a one-line message to standard error and exits
+  with status 1. It never panics and returns normally on success.
 - `test_support.rs` (feature `test-support`): `BuildCase`, `CORPUS`, and
   `materialize(&Dir)`.
-- Delete `build_script.rs` and `build_script_tests.rs`, migrating their
-  still-relevant cases into `emit_tests.rs`. Replace the root `build.rs` body
-  with `theoremc_build::emit_suite_from_env_or_exit();`.
+- Delete `build_script.rs`, `build_script_tests.rs`, and
+  `build_script_test_support.rs`, migrating their still-relevant cases into
+  `emit_tests.rs` and keeping the context cases in `context_tests.rs`. Replace
+  the root `build.rs` body with
+  `theoremc_build::emit_suite_from_env_or_exit();` and give both fixture
+  templates the same `build.rs`.
+- Rewrite `consumer/canary.rs` against the new public surface: open
+  `env!("CARGO_MANIFEST_DIR")` as a `cap_std::fs_utf8::Dir`, call
+  `prepare_suite`, and assert the result is `Ok`. Change the manifest's consumer
+  `dependencies` from `camino` to `cap-std` with the `fs_utf8` feature. The
+  canary never calls `emit_suite_from_env_or_exit`, which exits the process on
+  failure.
 
 Refactor: keep functions small, rerun the focused tests, run each seeded fault
 once and revert it, then run all gates. The existing behavioural suites must
@@ -1139,23 +1401,41 @@ stay green without edits to their feature files.
 
 Assigned: `REQ-stable-boundary` (adopter half), `REQ-shared-fixtures`, D2, D3.
 
-1. Add `tests/common` support for `cargo build --message-format=json`: parse
-   the `build-script-executed` message for the fixture package, return its
-   `out_dir`, and require exactly one sibling `output` file. Use `serde_json`
-   (already a root dev-dependency).
-2. Red: add `tests/features/build_boundary.feature` and
+1. Add `tests/common` support for a frozen
+   `cargo build --message-format=json` run beside the existing
+   `cargo_build_log` in `tests/common/fixture_build.rs`, through
+   `run_fixture_command`: parse the `build-script-executed` message for the
+   fixture package, return its `out_dir`, and require exactly one sibling
+   `output` file. Use `serde_json` (already a root dev-dependency). Before
+   writing it, check whether `fixture_inspection::find_suite_in_build_root`
+   already gives an unambiguous `OUT_DIR` for one build; reuse it if so and
+   record the choice, because parity needs the build script's `output` file as
+   well as the suite.
+2. Add the adopter template `tests/fixtures/adopter_fixture` (manifest with
+   `theoremc` as dependency and build dependency, an empty `src/lib.rs`, and
+   the two-line facade `build.rs`), its `FIXTURE_MANIFESTS` entry, a
+   `FixtureLockTemplate::Adopter` variant, and its `TEMPLATES` entry in
+   `tests/fixture_lock_contract.rs` (D17).
+3. Red: add `tests/features/build_boundary.feature` and
    `tests/build_boundary_bdd.rs`, re-export the corpus from
-   `crates/test-helpers`, and add `binary(=build_boundary_bdd)` to the
-   `nested-cargo-builds` filter in `.config/nextest.toml`. The adopter scenario
-   fails because rustc reports `E0433` for `theoremc::build`; assert that code
-   in the red transcript.
-3. Green: add to `src/lib.rs` a documented `pub mod build` that only
+   `crates/test-helpers`, add `binary(=build_boundary_bdd)` to the
+   `nested-cargo-builds` filter in `.config/nextest.toml`, and add
+   `"build_boundary_bdd"` to `FIXTURE_BINARIES` in
+   `tests/nextest_config_contract.rs` in the matching position. The adopter
+   scenario fails because rustc reports `E0433` for `theoremc::build`; assert
+   that code in the red transcript.
+4. Green: add to `src/lib.rs` a documented `pub mod build` that only
    re-exports the items listed in `Interfaces and dependencies`, and add
-   `theoremc-build` to the root `[dependencies]`. The adopter fixture uses the
-   macro fixtures' dependency declarations (`fixture_cargo_toml`) plus its own
-   two-line `build.rs`, so compiled units are shared. The
-   `theorem_file_macro_bdd` fixtures are not otherwise changed.
-4. Run the parity seeded fault once and revert it. Run all gates. Push and
+   `theoremc-build` to the root `[dependencies]`. Run `cargo update -w`, then
+   `make fixture-locks`, because the macro and adopter templates now resolve
+   `theoremc-build` through `theoremc`. The `theorem_file_macro_bdd` fixtures
+   are not otherwise changed.
+5. Warm-up: establish how the existing fixture suites meet the
+   no-cold-compilation rule for the shared fixture target, and give the four
+   new builds the same treatment so that the build, macro, and adopter graphs
+   are compiled before nextest starts. Record what was found and done. If no
+   suitable step exists, apply the `Warm-up` tolerance.
+6. Run the parity seeded fault once and revert it. Run all gates. Push and
    confirm that `proofs.yml` and `ci.yml` pass on the pull request, recording
    the `proofs.yml` duration.
 
@@ -1170,26 +1450,29 @@ that emitting rerun directives disables Cargo's default rerun-on-any-change,
 the diagnostic codes and their provisional status, the unwatched-path warning,
 the symbolic-link and non-UTF-8 rules, segment-wise ordering, and the non-UTF-8
 `OUT_DIR` limitation); `docs/developers-guide.md` §§1.1-1.3, §2 layer table,
-§2.3 "Build system API", and §3.6 "Extending the build system" (crate
-ownership; the reuse policy; the environment and capability seams; the corpus
-and how to add a case; why only two corpus cases run through Cargo);
+§2.3 "Build system API", the §3.3 fixture bullets (template names, the adopter
+template, and how to regenerate locks), and §3.6 "Extending the build system"
+(crate ownership; the reuse policy; the environment and capability seams; the
+corpus and how to add a case; why only two corpus cases run through Cargo);
 `docs/theoremc-design.md` overview and sequence diagrams and §7.1 (pin
 segment-wise order in §7.1.1; add
-`### 7.1.2 Implementation decisions (Task 4.3.1)` referencing ADR-0019, D5, D8,
+`### 7.1.2 Implementation decisions (Task 4.3.1)` referencing ADR-0023, D5, D8,
 D10, D11, and D12); `docs/cargo-theorem-cli-design.md` §10.1 (name the fallible
-API and link ADR-0019); `docs/repository-layout.md`; `docs/contents.md`; and
-`docs/roadmap.md` (mark 4.3.1 done; update the 5.1 note naming the old crate).
-Search for stale references:
+API and link ADR-0023); `docs/repository-layout.md`; `docs/contents.md`; and
+`docs/roadmap.md` (mark 4.3.1 done; point its reference at ADR-0023; update the
+5.1 note naming the old crate). Search for stale references:
 
 ```bash
 rg -n 'theoremc-build-support|theoremc_build_support|prepare_build_script|BuildScriptOutput' \
   --glob '!docs/execplans/**' --glob '!docs/adrs/**' .
-rg -n 'theoremc-build-support' docs/adrs --glob '!adr-0008-*' --glob '!adr-0010-*' --glob '!adr-0019-*'
+rg -n 'theoremc-build-support' docs/adrs \
+  --glob '!adr-0008-*' --glob '!adr-0010-*' --glob '!adr-0022-*' --glob '!adr-0023-*'
+rg -n 'build_support' tests crates Makefile .config
 ```
 
-Expected: no matches from either command. Run `make markdownlint`, `make nixie`
-(diagrams change), `make spelling`, and `mdtablefix --check` on each edited
-file.
+Expected: no matches from any command. In ADR-0022 the only new text is the
+dated amendment. Run `make markdownlint`, `make nixie` (diagrams change),
+`make spelling`, and `mdtablefix --check` on each edited file.
 
 ## Milestones and plateaus
 
@@ -1201,17 +1484,20 @@ file.
   - Recovery: rerun the probe; it is side-effect free.
   - Remaining gaps: all implementation.
   - Compatibility decision: none.
-- Identifier and outcome: `EP-M1`, ADR-0019 accepted, crate renamed, fixtures
-  depend on the real crate; behaviour unchanged.
+- Identifier and outcome: `EP-M1`, ADR-0023 accepted, ADR-0022 amended, crate
+  and build fixture template renamed, copied sources removed; behaviour
+  unchanged.
   - Requirements and gaps: `REQ-reusable-crate` (name and ownership),
     `GAP-internal-only`, `GAP-copied-fixtures`.
   - Acceptance evidence: all gates green; existing behavioural suites pass;
     `cargo tree -p theoremc-build --edges normal` lists only `camino`,
     `cap-std`, `thiserror` and their transitive dependencies; the
-    `include_str!` search is empty.
+    `include_str!` search is empty; `tests/fixture_lock_contract.rs` passes
+    against the regenerated locks; `make fixture-locks` leaves the tree clean.
   - Conformance check:
     - REQ-reusable-crate satisfied for naming; API reshaping remains.
-    - ADR-0019 accepted; ADR-0008 marked superseded.
+    - ADR-0023 accepted; ADR-0008 marked superseded; ADR-0022 lists the same
+      root at its new path.
     - No upstream assumption falsified.
     - No new public interface; the rename is the authorized change.
     - No trust-boundary or persisted-format change.
@@ -1228,7 +1514,8 @@ file.
     `GAP-silent-absence`, `GAP-host-separators`, `GAP-non-atomic-write`.
   - Acceptance evidence: new unit, enumeration, property, and snapshot tests
     pass; red failures and seeded-fault rejections recorded; existing
-    behavioural suites pass unchanged.
+    behavioural suites pass unchanged; the rewritten consumer canary compiles
+    and runs against the public API.
   - Conformance check:
     - Requirements above satisfied.
     - CLI design §§5 and 10.1 split (capability-based service versus Cargo
@@ -1246,7 +1533,9 @@ file.
   - Requirements and gaps: `REQ-stable-boundary` (adopter),
     `REQ-shared-fixtures`.
   - Acceptance evidence: `build_boundary_bdd` scenarios pass inside the
-    serialized group; `theorem_file_macro_bdd` passes unchanged in behaviour;
+    serialized group with `--frozen` builds; `tests/nextest_config_contract.rs`
+    and `tests/fixture_lock_contract.rs` pass; the warm-up finding is recorded;
+    `theorem_file_macro_bdd` passes unchanged in behaviour;
     `ci.yml` and `proofs.yml` pass on the pull request.
   - Conformance check:
     - Requirements satisfied.
@@ -1262,7 +1551,7 @@ file.
   - Requirements and gaps: all, documentation only.
   - Acceptance evidence: stale-reference searches return nothing; Markdown
     gates pass; roadmap 4.3.1 checked.
-  - Conformance check: upstream design documents reconciled with ADR-0019.
+  - Conformance check: upstream design documents reconciled with ADR-0023.
   - Recovery: documentation-only revert.
   - Remaining gaps: CLI commands in 4.3.4 and 4.3.5.
   - Compatibility decision: none.
@@ -1280,7 +1569,18 @@ set -o pipefail
 make test 2>&1 | tee /tmp/test-theoremc-4-3-1-build-discovery-and-suite-rendering-api.out
 ```
 
-Expected: all tests pass; record the count.
+Expected: all tests pass; record the count. `make test` runs `make fetch` first
+and exports the fixture Cargo home; prefer it to a bare `cargo nextest run` for
+any suite that builds fixtures (developers' guide §3.3). After any change to a
+template manifest, the build crate's dependencies, or the root `Cargo.lock`,
+run:
+
+```bash
+make fixture-locks
+git status --short tests/fixtures
+```
+
+Expected: only the template locks change, and a second run changes nothing.
 
 Focused commands during `EP-M2`:
 
@@ -1366,12 +1666,15 @@ automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
 
-Reconnaissance evidence (before implementation):
+Reconnaissance evidence (before implementation, at `04db13a`):
 
 ```plaintext
-crates/theoremc-build-support/src: lib.rs 15, build_script.rs 195, build_script_tests.rs 244,
-discovery.rs 267, discovery_tests.rs 346, suite.rs 148, suite_tests.rs 90 (total 1305)
-git tag: (none)    publish flags: (none)    verus!: (no matches)
+crates/theoremc-build-support/src: lib.rs 17, build_script.rs 372, build_script_tests.rs 176,
+build_script_context_tests.rs 158, build_script_test_support.rs 136, discovery.rs 267,
+discovery_tests.rs 346, suite.rs 148, suite_tests.rs 90 (total 1710); consumer/canary.rs 9
+git tag: recovery tags only    registry publication: not verified
+fixture templates: tests/fixtures/build_support_fixture, tests/fixtures/theorem_file_macro_fixture
+next free ADR number: 0023
 ```
 
 Cargo directive parsing (DeepWiki over `rust-lang/cargo`, to be confirmed by
@@ -1404,10 +1707,10 @@ size counts are added here as milestones complete.
 Crate `theoremc-build` (`crates/theoremc-build`), library `theoremc_build`. Its
 normal dependencies are only `camino`, `cap-std` (`fs_utf8`), and `thiserror`.
 Layering: pure kernels (`escape.rs`, `path.rs`, rendering in `suite.rs`,
-`directives.rs`, `error.rs`) perform no I/O; driven ports are the injected
-environment lookup closure, the `cap_std::fs_utf8::Dir` capabilities for the
-crate root and output directory, and an `io::Write` sink; driving entry points
-are `prepare_suite` with `PreparedSuite::write_to` and
+`directives.rs`, `error.rs`) perform no I/O; driven ports are the explicit
+`BuildScriptContext` value (D16), the `cap_std::fs_utf8::Dir` capabilities for
+the crate root and output directory, and an `io::Write` sink; driving entry
+points are `prepare_suite` with `PreparedSuite::write_to` and
 `PreparedSuite::cargo_directives` (direct execution) and
 `emit_suite_from_env_or_exit` (Cargo adapter and composition root). Public
 surface at the end of `EP-M2` (doc comments abbreviated):
@@ -1485,13 +1788,14 @@ pub mod test_support {
 }
 ```
 
-Crate-private items: traversal, `BuildScriptError`, `RunStatus`,
-`run_build_script`, `esc`, `sanitize`, `representable`, and the join helper.
-Removed public items: `prepare_build_script`, `BuildScriptOutput`,
+Crate-private items: traversal, `BuildScriptContext` (with `from_cargo_env` and
+`from_lookup`), `BuildScriptError`, `RunStatus`, `run_build_script`, `esc`,
+`sanitize`, `representable`, and the join helper. Removed public items:
+`prepare_build_script`, `BuildScriptContext`, `BuildScriptOutput`,
 `BuildScriptError`, `BuildDiscovery`, `BuildDiscoveryError`,
 `discover_theorem_inputs`, `write_theorem_suite`, `BuildSuiteError`. Their only
-callers are the root `build.rs`, fixtures, and documentation, all updated in
-the same milestones.
+callers are the root `build.rs`, the fixture templates, the consumer canary,
+and documentation, all updated in the same milestones.
 
 Root facade `theoremc` (`src/lib.rs`): a documented `pub mod build` that
 re-exports `emit_suite_from_env_or_exit`, `prepare_suite`, `PreparedSuite`,
@@ -1499,7 +1803,7 @@ re-exports `emit_suite_from_env_or_exit`, `prepare_suite`, `PreparedSuite`,
 `BuildDiagnosticCode`, `SUITE_FILE_NAME`, `THEOREM_ROOT`, and
 `HAS_THEOREMS_CFG`. It contains no logic and does not re-export `test_support`.
 
-Reuse policy (recorded in ADR-0019 and `docs/developers-guide.md`): only
+Reuse policy (recorded in ADR-0023 and `docs/developers-guide.md`): only
 `theoremc-build` discovers theorem files, renders the suite, or renders Cargo
 directives. `cargo-theorem` and adopters call `prepare_suite`, `write_to`,
 `cargo_directives`, or the boundary; they must not re-implement traversal,
@@ -1521,6 +1825,11 @@ theoremc-build = { version = "0.1.0", path = "crates/theoremc-build" }
 theoremc-build = { version = "0.1.0", path = "crates/theoremc-build" }
 
 # crates/theoremc-build/Cargo.toml
+[package.metadata.df12.consumer]
+canary = "consumer/canary.rs"
+no-default-features = true
+dependencies = { cap-std = { version = "4", features = ["fs_utf8"] } }
+
 [features]
 test-support = []
 
@@ -1537,7 +1846,12 @@ syn = { version = "3.0.3", default-features = false, features = ["parsing", "ful
 theoremc-build = { path = "../theoremc-build", features = ["test-support"] }
 ```
 
-No other dependency is added or changed.
+No other dependency is added or changed. The `test-support` feature enables no
+optional dependency, so it follows the `theoremc-core` precedent and needs no
+`internal-features` entry in the consumer declaration; confirm that against the
+`fresh-consumer` action's README when the feature lands. The three fixture
+templates (`build_fixture`, `theorem_file_macro_fixture`, `adopter_fixture`)
+declare path dependencies on this checkout only.
 
 ## Revision note
 
@@ -1556,7 +1870,23 @@ No other dependency is added or changed.
   raised to 58 files and 600 lines after a file-by-file count. Effect on
   remaining work: milestone order unchanged; `EP-M2` scope grows by D8-D11;
   `EP-M3` real-Cargo work shrinks.
-- 2026-12-12: rebased onto `origin/main` (`f0f97b2`). The ADR is renumbered
-  from 0014 to 0019 because 0014-0018 are now taken. A context refresh against
-  the new base is added as a step before `EP-M0`; decisions, obligations, and
+- 2026-12-12: rebased onto `origin/main` (`f0f97b2`). The ADR was renumbered
+  from 0014 to 0019 because 0014-0018 were taken. A context refresh against the
+  new base is added as a step before `EP-M0`; decisions, obligations, and
   milestone order are unchanged.
+- 2026-12-26: the user accepted D2, D5, D7, and D8. Rebased onto `origin/main`
+  (`04db13a`) and reconciled with it. Changed: the ADR is renumbered to 0023;
+  the environment seam keeps ADR-0022's approved root (new D16) instead of a
+  `var_os` closure; fixture templates, frozen builds, lock regeneration, and
+  the nextest and lock contract tests are planned explicitly (new D17, an
+  adopter template, `EP-M1` step 5, `EP-M3` steps 2-5); D4 shrinks to removing
+  the unused copied sources; the consumer canary is moved and rewritten; the
+  no-cold-compilation, no-download, and ADR-amendment constraints are added;
+  D7's wiring-cost argument is withdrawn because the repository now runs Verus,
+  without changing the decision; the file budget rises from 58 to 76 and
+  generated fixture locks are excluded from every count; new tolerances cover
+  registry publication, environment seams, and the warm-up step.
+  `Context and orientation`, `Conformance basis`, and the reconnaissance
+  evidence now describe `04db13a`. Effect on remaining work: milestone order
+  and the public API are unchanged; `EP-M1` and `EP-M3` gain template and
+  contract-test steps.
