@@ -6,8 +6,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: DRAFT (design review applied; D2, D5, D7, and D8 accepted by the user;
-reconciled with `main` at `04db13a`; overall plan approval still awaited)
+Status: APPROVED (user authorized implementation of the reconciled plan)
 
 Branch: `4-3-1-build-discovery-and-suite-rendering-api`
 
@@ -363,14 +362,14 @@ budgets are unchanged.
   environment seam (D16), fixture templates and frozen builds (D17), the
   nextest and lock contract tests, the consumer canary, the corrected Verus
   observation, and the revised budgets are folded into this revision.
-- [ ] Plan approved by the user for implementation.
-- [ ] Base drift re-checked immediately before `EP-M0`
+- [x] Plan approved by the user for implementation.
+- [x] Base drift re-checked immediately before `EP-M0`
   (`git log --oneline 04db13a..origin/main`); any change to the files named in
   `Context and orientation` is reconciled here first.
 - [x] (2026-12-26) Registry publication checked: no workspace crate is on
   crates.io, and the user confirmed there are no users, so the atomic rename
   needs no alias.
-- [ ] `EP-M0` directive-parsing probe recorded.
+- [x] `EP-M0` directive-parsing probe recorded.
 - [ ] `EP-M1` ADR-0023, ADR-0022 amendment, atomic rename to `theoremc-build`,
   fixture templates and locks, removal of copied sources.
 - [ ] `EP-M2` capability-based direct API, test-support corpus, directive
@@ -379,6 +378,14 @@ budgets are unchanged.
 - [ ] `EP-M4` documentation closure and roadmap update.
 
 ## Surprises & discoveries
+
+- The pre-rename `make test` baseline failed after 1,653 nextest passes.
+  The recursive discovery scenario spent 540 seconds compiling cold fixture
+  units, leaving 120 tests unrun. See `/tmp/test-theoremc-4-3-1-baseline.out`.
+  The Makefile warms trybuild but never builds the frozen templates in the
+  shared fixture target. The warm-up tolerance triggered before EP-M1. Approval
+  requested for a pre-nextest build of the existing graphs and later inclusion
+  of the adopter graph. Keep deadlines unchanged.
 
 - Observation: the target crate name, public path, and visibility in roadmap
   4.3.1 contradict accepted ADR-0008 and `docs/developers-guide.md` §1.3.
@@ -1665,6 +1672,27 @@ automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
 
+On 2026-12-26 the EP-M0 probe passed on Cargo 1.102.0-nightly (39eba940b). The
+transcript is in `/tmp/probe-theoremc-4-3-1.out`. Raw stdout retained the space
+after `end`, but the fingerprint recorded `end` and touching that trimmed name
+triggered a rebuild. Touching `lead` and `a=b` triggered their exact watches. A
+missing path reran the script unchanged. Editing `root/end /child` invalidated
+the root watch. Both script exit modes produced
+`error: probe431@0.1.0: probe: message` and Cargo exit 101 on both attempts.
+Exit 0 added `build script logged errors`. Exit 1 added a custom build command
+failure and echoed raw stdout under verbose output. Assert the rendered
+diagnostic separately from that echo. D5 and D6 stand. The scratch crate and
+its separate target were deleted.
+
+The JSON `build-script-executed` message contained `cfgs: []` and an absolute
+`out_dir` ending in `out`. This nightly stores raw output at `run/stdout` under
+its parent. EP-M3 must locate exactly one capture for that invocation across
+this layout and the older sibling `output` layout.
+
+Before EP-M1 the source-copy search found five matches in
+`tests/common/fixture_crate.rs` at lines 24, 28, 32, 36, and 40. ADR-0023
+remains available.
+
 Reconnaissance evidence (before implementation, at `04db13a`):
 
 ```plaintext
@@ -1676,8 +1704,7 @@ fixture templates: tests/fixtures/build_support_fixture, tests/fixtures/theorem_
 next free ADR number: 0023
 ```
 
-Cargo directive parsing (DeepWiki over `rust-lang/cargo`, to be confirmed by
-`EP-M0`):
+Cargo directive parsing (DeepWiki over `rust-lang/cargo`, confirmed by `EP-M0`):
 
 ```rust
 let mut iter = data.splitn(2, "=");
