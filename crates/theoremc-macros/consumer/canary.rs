@@ -4,4 +4,5 @@
 // not have, so this names the macro without expanding it.
 use theoremc_macros::theorem_file as _;
 
+/// Run by the consumer check: compiling and linking the calls is the point.
 fn main() {}
