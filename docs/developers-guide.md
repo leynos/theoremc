@@ -825,6 +825,23 @@ suite.
   `CARGO_BUILD_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` are removed from a
   fixture's environment so a caller cannot move the artefacts or share a lock.
   A fixture that needs a private target must say so here and in its helper.
+- The fixtures' dependency graphs are compiled before any timed fixture test
+  starts. The `nested_fixture_preparation` test in `build_suite_bdd` (the
+  build-support graph) and in `theorem_file_macro_bdd` (the macro graph, plain
+  and with warnings denied) builds them under `FIXTURE_PREPARATION_DEADLINE`.
+  `.config/nextest.toml` gives both priority in the `nested-cargo-builds`
+  group, which admits one test at a time, so `make test` and the coverage lane
+  warm the target under their own flags. A fixture with a new dependency graph
+  needs a preparation of its own. The `cargo kani` build directory is not
+  warmed. This holds only for a nextest run that selects the preparations too.
+  A filtered run, or plain `cargo test`, may compile cold inside the test. Run
+  both preparations first, under the same `RUSTFLAGS` as the run that follows:
+
+  ```sh
+  cargo test --workspace --all-features --test build_suite_bdd \
+    --test theorem_file_macro_bdd -- --exact nested_fixture_preparation
+  ```
+
 - Fixtures that must compile the generated suite pass `SUITE_FIXTURE_LIB_RS`
   (re-exported by `test-helpers`) as their library source. It includes
   `OUT_DIR/theorem_suite.rs`, which compiles the suite and resolves every

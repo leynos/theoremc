@@ -10,7 +10,8 @@ use camino::Utf8Path;
 use theoremc_core::path_format::{normalize_path_separators, toml_basic_string_value};
 
 use super::cargo_runner::{
-    CargoInvocation, CargoSubcommand, cargo_run_denying_warnings, cargo_run_output,
+    CargoInvocation, CargoSubcommand, cargo_prepare_denying_warnings, cargo_run_denying_warnings,
+    cargo_run_output,
 };
 use test_helpers::{
     Env, FixtureCrate as CommonFixtureCrate, FixtureLockTemplate, PROCESS_ENVIRONMENT,
@@ -62,6 +63,14 @@ impl FixtureCrate {
 
     pub(crate) fn write(&self, path: &Utf8Path, contents: &str) -> Result<(), String> {
         self.inner.write(path, contents)
+    }
+
+    /// Compiles the fixture's plain and strict-warning builds outside any
+    /// timed test, leaving their dependency graphs warm.
+    pub(crate) fn prepare(&self, environment: &impl Env) -> Result<(), String> {
+        self.inner.prepare_build()?;
+        let invocation = self.invocation(CargoSubcommand::Build);
+        cargo_prepare_denying_warnings(&invocation, environment)
     }
 
     /// Builds the fixture with `-D warnings` in the child Cargo process.

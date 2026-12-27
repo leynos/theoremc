@@ -40,6 +40,12 @@ pub const FIXTURE_TIMEOUT_ENV: &str = "THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS";
 /// past the group's 7200 s allowance.
 pub const DEFAULT_FIXTURE_COMMAND_TIMEOUT: Duration = Duration::from_secs(540);
 
+/// How long a preparation build may take.
+///
+/// `make test` compiles the fixtures' dependency graphs before any timed test
+/// starts, so this bound only stops a stalled build from holding the run.
+pub const FIXTURE_PREPARATION_DEADLINE: Duration = Duration::from_secs(3_600);
+
 /// The total time one test may spend on fixture commands.
 ///
 /// Each command's own deadline bounds that command; this bounds their sum, so a

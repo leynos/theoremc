@@ -220,3 +220,13 @@ fn a_theorem_file_without_kani_evidence_fails_macro_expansion() {}
     name = "A multi-document theorem file with partial Kani evidence fails macro expansion"
 )]
 fn a_multi_document_theorem_file_with_partial_kani_evidence_fails_macro_expansion() {}
+
+/// Warms the fixture builds before the timed scenarios run.
+///
+/// `.config/nextest.toml` gives it priority in the fixture test group, so it
+/// finishes before any scenario starts.
+#[test]
+fn nested_fixture_preparation() -> Result<(), String> {
+    let fixture = fixture_crate::FixtureCrate::new(fixture_crate::FIXTURE_LIB_RS)?;
+    fixture.prepare(&test_helpers::PROCESS_ENVIRONMENT)
+}

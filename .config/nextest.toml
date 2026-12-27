@@ -42,6 +42,17 @@ global-timeout = "270m"
 max-threads = 1
 
 [[profile.default.overrides]]
+# The fixture preparations compile the dependency graphs the fixture suites
+# share, so that no timed test pays for them, in `make test` and the coverage
+# lane alike and under each lane's own flags. Their binaries are in the group
+# below, which admits one test at a time, and the priority puts them ahead of
+# every test there. Only the settings here differ: the group comes from the
+# next override. The longer period lets each build's own deadline report first.
+filter = 'test(=nested_fixture_preparation)'
+priority = 100
+slow-timeout = { period = "60s", terminate-after = 150 }
+
+[[profile.default.overrides]]
 # Every test that does compiler work inside its body: the fixture-crate suites,
 # the macros crate's trybuild suite, the rustc compile-fail unit test, the
 # two-package workspace the lint stages are proved against, and the lint-policy

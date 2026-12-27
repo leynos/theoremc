@@ -28,9 +28,10 @@ pub use build_support_fixture::{
     SUITE_FIXTURE_LIB_RS, build_support_fixture, build_support_fixture_manifest,
 };
 pub use fixture_command::{
-    DEFAULT_FIXTURE_COMMAND_TIMEOUT, FIXTURE_TIMEOUT_ENV, FixtureBudget, FixtureCommandError,
-    FixtureOutcome, TEST_FIXTURE_BUDGET, fixture_command_timeout, run_fixture_command,
-    run_fixture_command_in, run_fixture_command_within,
+    DEFAULT_FIXTURE_COMMAND_TIMEOUT, FIXTURE_PREPARATION_DEADLINE, FIXTURE_TIMEOUT_ENV,
+    FixtureBudget, FixtureCommandError, FixtureOutcome, TEST_FIXTURE_BUDGET,
+    fixture_command_timeout, run_fixture_command, run_fixture_command_in,
+    run_fixture_command_within,
 };
 pub use fixture_crate::{
     BUILD_DISCOVERY_SOURCE, BUILD_SCRIPT_SOURCE, BUILD_SUITE_SOURCE, FixtureCrate, TRIVIAL_THEOREM,

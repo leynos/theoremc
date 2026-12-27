@@ -325,3 +325,19 @@ fn an_unfetched_fixture_fails_fast_with_the_offline_diagnostic() -> Result<(), S
     }
     Ok(())
 }
+
+/// Warms the build-support fixture graph before the timed tests run.
+///
+/// The `build_discovery_bdd`, `build_suite_bdd` and `fixture_cache_contract`
+/// suites all build that graph into the shared fixture target.
+/// `.config/nextest.toml` gives it priority in the fixture test group, so it
+/// finishes before any of them starts.
+#[test]
+fn nested_fixture_preparation() -> Result<(), String> {
+    build_support_fixture(
+        "build_suite_preparation",
+        SUITE_FIXTURE_LIB_RS,
+        &PROCESS_ENVIRONMENT,
+    )?
+    .prepare_build()
+}
