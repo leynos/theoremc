@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use camino::Utf8Path;
 use test_helpers::{
-    CommandFailure, Env, FixtureBudget, FixtureOutcome, hermetic_cargo, run_fixture_command,
-    run_fixture_command_within, run_within_deadline,
+    CommandFailure, Env, FIXTURE_PREPARATION_DEADLINE, FixtureBudget, FixtureOutcome,
+    hermetic_cargo, run_fixture_command, run_fixture_command_within, run_within_deadline,
 };
 
 /// How long one `cargo kani` build may take before the test fails.
@@ -110,6 +110,33 @@ pub(crate) fn cargo_run_denying_warnings(
     invocation: &CargoInvocation<'_>,
     environment: &impl Env,
 ) -> Result<(), String> {
+    let command = denying_warnings_command(invocation, environment)?;
+    run_bounded(command, invocation.subcommand).map(|_| ())
+}
+
+/// Compiles the strict-warning build outside any timed test.
+///
+/// Its composed flags differ from a plain build's, so Cargo compiles the
+/// dependency graph separately for it and a plain preparation does not cover it.
+///
+/// # Errors
+///
+/// Returns the Cargo output when the build fails, overruns or cannot start.
+pub(crate) fn cargo_prepare_denying_warnings(
+    invocation: &CargoInvocation<'_>,
+    environment: &impl Env,
+) -> Result<(), String> {
+    let command = denying_warnings_command(invocation, environment)?;
+    let outcome = run_fixture_command_within(command, FIXTURE_PREPARATION_DEADLINE)
+        .map_err(|error| error.to_string())?;
+    outcome_to_result(outcome, invocation.subcommand).map(|_| ())
+}
+
+/// Composes the strict-warning command shared by the test and its preparation.
+fn denying_warnings_command(
+    invocation: &CargoInvocation<'_>,
+    environment: &impl Env,
+) -> Result<Command, String> {
     let inherited = inherited_rustflags(environment)?;
     reject_unfilterable_flags(&inherited)?;
     let composed = compose_rustflags(STANDARD_RUSTFLAGS, &inherited);
@@ -122,7 +149,7 @@ pub(crate) fn cargo_run_denying_warnings(
     command
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", encoded);
-    run_bounded(command, invocation.subcommand).map(|_| ())
+    Ok(command)
 }
 
 /// Builds the child command shared by every fixture invocation.

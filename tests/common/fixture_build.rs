@@ -11,7 +11,10 @@ use std::time::Instant;
 use camino::Utf8Path;
 
 use super::BuildLog;
-use super::fixture_command::{FixtureBudget, FixtureOutcome, run_fixture_command};
+use super::fixture_command::{
+    FIXTURE_PREPARATION_DEADLINE, FixtureBudget, FixtureOutcome, run_fixture_command,
+    run_fixture_command_within,
+};
 use super::fixture_crate::FixtureCrate;
 use super::hermetic_cargo::hermetic_cargo_build;
 
@@ -24,6 +27,25 @@ impl FixtureCrate {
     /// executed.
     pub fn cargo_build(&self) -> Result<(), String> {
         self.cargo_build_log().map(|_| ())
+    }
+
+    /// Compiles the fixture outside any timed test.
+    ///
+    /// Every fixture shares one target directory, so this leaves the dependency
+    /// graph warm for the tests that follow. It runs under
+    /// `FIXTURE_PREPARATION_DEADLINE` rather than a test's budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns the combined Cargo output when the command fails, overruns or
+    /// cannot be executed.
+    pub fn prepare_build(&self) -> Result<(), String> {
+        let mut command =
+            hermetic_cargo_build(self.manifest_dir(), self.target_dir(), self.cargo_home());
+        command.args(["build", "-vv", "--color", "never", "--frozen"]);
+        let outcome = run_fixture_command_within(command, FIXTURE_PREPARATION_DEADLINE)
+            .map_err(|error| error.to_string())?;
+        build_log_outcome(outcome).map(|_| ())
     }
 
     /// Runs `cargo build -vv --color never --frozen` and returns the log.
