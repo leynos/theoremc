@@ -29,7 +29,7 @@ struct FieldGraph {
 impl FieldGraph {
     /// Records the resolved type paths of one field against its owner type.
     fn record(&mut self, owner: &str, ty: &Type, aliases: &AliasTable) {
-        let paths = type_paths(ty, aliases, &[0]);
+        let paths = type_paths(ty, aliases);
         let entry = self.edges.entry(owner.to_owned()).or_default();
         let field_entry = self.paths.entry(owner.to_owned()).or_default();
         for path in paths {
@@ -40,6 +40,11 @@ impl FieldGraph {
         }
     }
 
+    /// Registers an owner type even when it declares no fields.
+    fn register(&mut self, owner: &str) {
+        self.edges.entry(owner.to_owned()).or_default();
+    }
+
     /// Records every field type in `fields` against its owner type.
     fn record_fields<'a>(
         &mut self,
@@ -47,6 +52,7 @@ impl FieldGraph {
         fields: impl Iterator<Item = &'a syn::Field>,
         aliases: &AliasTable,
     ) {
+        self.register(owner);
         for field in fields {
             self.record(owner, &field.ty, aliases);
         }

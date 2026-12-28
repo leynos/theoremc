@@ -6,6 +6,7 @@ use theoremc_core::harness_plan::{
     ResolvedAction, RustType,
 };
 
+/// Builds a valid `Operation::let_call` and checks the let section.
 fn main() {
     let action = ResolvedAction::try_new(
         CanonicalActionName::new("demo.call").expect("canonical"),

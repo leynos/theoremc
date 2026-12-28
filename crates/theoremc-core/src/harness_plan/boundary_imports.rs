@@ -10,6 +10,21 @@ use syn::{Block, ItemMod, Path, Type, UseTree};
 
 use super::boundary_rules::{ResolvedPath, check_path};
 
+/// One lexical scope frame: a scope identifier and whether it is a module.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ScopeFrame {
+    /// Identifier used to key aliases declared in this scope.
+    id: usize,
+    /// Whether the frame is a module body, which hides outer module aliases.
+    is_module: bool,
+}
+
+/// The file-root module scope used for top-level field types.
+const ROOT_SCOPE: [ScopeFrame; 1] = [ScopeFrame {
+    id: 0,
+    is_module: true,
+}];
+
 /// One flattened `use` leaf: its full path, local alias, and glob flag.
 #[derive(Debug, Clone)]
 pub(super) struct ImportLeaf {
@@ -19,16 +34,17 @@ pub(super) struct ImportLeaf {
     pub(super) alias: Option<String>,
     /// Whether the leaf imported a glob.
     pub(super) is_glob: bool,
-    /// Whether the leaf started with a leading `::` absolute path marker.
+    /// Whether the leaf names an absolute crate root: a leading `::` marker or
+    /// an `extern crate` item.
     pub(super) is_absolute: bool,
     /// Lexical scope chain from the file root to the `use` item.
-    pub(super) scope: Vec<usize>,
+    pub(super) scope: Vec<ScopeFrame>,
 }
 
 /// Lexical scope identifiers shared by the import and path traversals.
 struct ScopeIds {
     /// Scope chain from root (`0`) to the current traversal node.
-    chain: Vec<usize>,
+    chain: Vec<ScopeFrame>,
     /// Next identifier assigned to a nested scope.
     next: usize,
 }
@@ -36,18 +52,21 @@ struct ScopeIds {
 impl Default for ScopeIds {
     fn default() -> Self {
         Self {
-            chain: vec![0],
+            chain: vec![ScopeFrame {
+                id: 0,
+                is_module: true,
+            }],
             next: 1,
         }
     }
 }
 
 impl ScopeIds {
-    /// Enters one nested lexical scope.
-    fn enter(&mut self) {
+    /// Enters one nested lexical scope, recording whether it is a module body.
+    fn enter(&mut self, is_module: bool) {
         let id = self.next;
         self.next += 1;
-        self.chain.push(id);
+        self.chain.push(ScopeFrame { id, is_module });
     }
 
     /// Leaves the current lexical scope.
@@ -56,7 +75,7 @@ impl ScopeIds {
     }
 
     /// Returns the scope chain visible at the current node.
-    fn chain(&self) -> &[usize] {
+    fn chain(&self) -> &[ScopeFrame] {
         &self.chain
     }
 }
@@ -81,14 +100,29 @@ impl<'ast> Visit<'ast> for ImportScan {
         collector.collect(&item.tree);
     }
 
+    fn visit_item_extern_crate(&mut self, item: &'ast syn::ItemExternCrate) {
+        let imported = item.ident.to_string();
+        let alias = item
+            .rename
+            .as_ref()
+            .map_or_else(|| imported.clone(), |(_, rename)| rename.to_string());
+        self.leaves.push(ImportLeaf {
+            segments: vec![imported],
+            alias: Some(alias),
+            is_glob: false,
+            is_absolute: true,
+            scope: self.scopes.chain().to_vec(),
+        });
+    }
+
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
-        self.scopes.enter();
+        self.scopes.enter(true);
         visit::visit_item_mod(self, item);
         self.scopes.leave();
     }
 
     fn visit_block(&mut self, block: &'ast Block) {
-        self.scopes.enter();
+        self.scopes.enter(false);
         visit::visit_block(self, block);
         self.scopes.leave();
     }
@@ -101,7 +135,7 @@ struct UseTreeCollector<'a> {
     /// Whether the item started with a leading `::` absolute path marker.
     is_absolute: bool,
     /// Lexical scope chain of the `use` item.
-    scope: &'a [usize],
+    scope: &'a [ScopeFrame],
     /// Flattened leaves emitted into the destination.
     out: &'a mut Vec<ImportLeaf>,
 }
@@ -164,11 +198,13 @@ pub(super) struct AliasTable {
 impl AliasTable {
     /// Resolves a relative path using aliases visible along `scope`.
     ///
-    /// Absolute paths keep their written segments: a leading `::` selects an
-    /// external crate root and cannot be shadowed by a local alias.
+    /// A module frame hides aliases from enclosing modules, while blocks
+    /// inherit aliases from their enclosing module and outer blocks. Absolute
+    /// paths keep their written segments: a leading `::` selects an external
+    /// crate root and cannot be shadowed by a local alias.
     pub(super) fn resolve(
         &self,
-        scope: &[usize],
+        scope: &[ScopeFrame],
         segments: &[String],
         is_absolute: bool,
     ) -> Vec<String> {
@@ -176,12 +212,26 @@ impl AliasTable {
             return segments.to_vec();
         }
         let mut aliases = BTreeMap::new();
-        for id in scope {
-            if let Some(local) = self.by_scope.get(id) {
-                aliases.extend(local.clone());
+        for frame in scope.iter().rev() {
+            self.extend_scope_aliases(frame.id, &mut aliases);
+            if frame.is_module {
+                break;
             }
         }
         resolve_path(segments, &aliases)
+    }
+
+    /// Merges the aliases declared at `scope_id` into `aliases`, keeping
+    /// entries from inner scopes that already shadow them.
+    fn extend_scope_aliases(&self, scope_id: usize, aliases: &mut BTreeMap<String, Vec<String>>) {
+        let Some(local) = self.by_scope.get(&scope_id) else {
+            return;
+        };
+        for (name, target) in local {
+            aliases
+                .entry(name.clone())
+                .or_insert_with(|| target.clone());
+        }
     }
 }
 
@@ -257,13 +307,13 @@ impl<'ast> Visit<'ast> for PathScan<'_> {
     }
 
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
-        self.scopes.enter();
+        self.scopes.enter(true);
         visit::visit_item_mod(self, item);
         self.scopes.leave();
     }
 
     fn visit_block(&mut self, block: &'ast Block) {
-        self.scopes.enter();
+        self.scopes.enter(false);
         visit::visit_block(self, block);
         self.scopes.leave();
     }
@@ -282,7 +332,7 @@ struct TypePathScan<'a> {
     /// Lexically grouped import aliases for the file.
     aliases: &'a AliasTable,
     /// Lexical scope chain of the type expression.
-    scope: &'a [usize],
+    scope: &'a [ScopeFrame],
     /// Resolved paths found in the type.
     paths: Vec<Vec<String>>,
 }
@@ -299,10 +349,10 @@ impl<'ast> Visit<'ast> for TypePathScan<'_> {
 }
 
 /// Returns the referenced type paths in one field type.
-pub(super) fn type_paths(ty: &Type, aliases: &AliasTable, scope: &[usize]) -> Vec<Vec<String>> {
+pub(super) fn type_paths(ty: &Type, aliases: &AliasTable) -> Vec<Vec<String>> {
     let mut scan = TypePathScan {
         aliases,
-        scope,
+        scope: &ROOT_SCOPE,
         paths: Vec::new(),
     };
     scan.visit_type(ty);
@@ -314,7 +364,7 @@ pub(super) fn collect_aliases(leaves: &[ImportLeaf]) -> AliasTable {
     let mut aliases = AliasTable::default();
     for leaf in leaves {
         if let Some(alias) = &leaf.alias {
-            let scope = leaf.scope.last().copied().unwrap_or(0);
+            let scope = leaf.scope.last().map_or(0, |frame| frame.id);
             aliases
                 .by_scope
                 .entry(scope)

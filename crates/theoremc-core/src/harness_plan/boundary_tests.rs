@@ -42,7 +42,7 @@ const MODULE_SOURCES: [(&str, &str); 15] = [
 ];
 
 /// Seeded boundary contaminants: label, source, and expected finding fragment.
-const SEEDED_CASES: [(&str, &str, &str); 17] = [
+const SEEDED_CASES: [(&str, &str, &str); 20] = [
     (
         "quote import",
         "use quote::quote;\nstruct S;\n",
@@ -56,6 +56,21 @@ const SEEDED_CASES: [(&str, &str, &str); 17] = [
     (
         "single-segment syn import",
         "pub use ::syn as parser;\n",
+        "forbidden crate 'syn'",
+    ),
+    (
+        "aliased extern crate syn",
+        "extern crate syn as parser;\npub struct Stored { pub ast: parser::Type }\n",
+        "forbidden crate 'syn'",
+    ),
+    (
+        "nested module hides an outer alias",
+        "use core as syn;\npub mod nested { pub struct Stored { pub ast: syn::Type } }\n",
+        "forbidden crate 'syn'",
+    ),
+    (
+        "unaliased extern crate syn",
+        "extern crate syn;\n",
         "forbidden crate 'syn'",
     ),
     (
@@ -185,6 +200,15 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
         transitive.reachable_types("Outer").contains("Inner"),
         "the transitive field graph must follow Outer to Inner"
     );
+    let fieldless = BoundaryReport::from_sources(&[(
+        "seeded.rs",
+        "pub struct Outer { pub inner: Inner, pub other: Choice }\npub struct Inner;\npub enum Choice {}\n",
+    )]);
+    let reachable = fieldless.reachable_types("Outer");
+    assert!(
+        reachable.contains("Inner") && reachable.contains("Choice"),
+        "fieldless structs and enums must belong to the reachable local-type closure: {reachable:?}"
+    );
     let clean = clean_boundary(&[(
         "clean.rs",
         "use crate::schema::TheoremName;\npub struct S { pub name: TheoremName }\n",
@@ -204,6 +228,16 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
         "use ::safe as alias;\npub struct S { pub value: alias::Thing }\n",
     )])
     .expect("an absolute path to an allowed crate must stay clean");
+    clean_boundary(&[(
+        "extern_core.rs",
+        "extern crate core as parser;\npub struct S { pub value: parser::Thing }\n",
+    )])
+    .expect("an aliased extern crate of an allowed crate must stay clean");
+    clean_boundary(&[(
+        "block_alias.rs",
+        "use crate::schema::TheoremName as Name;\nfn use_alias() {\n    let _: Name;\n}\n",
+    )])
+    .expect("a function block must inherit its enclosing module's allowed alias");
 }
 
 /// The plan representation is Send and Sync despite parser crate internals.

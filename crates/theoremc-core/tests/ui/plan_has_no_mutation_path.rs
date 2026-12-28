@@ -5,6 +5,7 @@ use theoremc_core::harness_plan::{
 };
 use theoremc_core::schema::TheoremName;
 
+/// Fails because a plan exposes no mutable operation collection.
 fn main() {
     let evidence = EvidencePlan::new(
         VacuityPolicy::allow_vacuous(Rationale::try_new("vacuous").expect("rationale")),

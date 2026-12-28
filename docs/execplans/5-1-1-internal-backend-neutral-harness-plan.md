@@ -596,6 +596,36 @@ The measured comparisons and estimates appear under Plan of work.
   developers' guide also now lists the scope kernel with the capture and
   binding kernels, clearing the CodeRabbit pre-merge Developer Documentation
   warning.
+- [x] (2026-12-28) Formal CodeRabbit review repairs for review `6430638238`
+  at head `b8a92935`:
+  - `ImportScan` records `extern crate` declarations, including aliases, as
+    absolute import leaves so `extern crate syn;` and
+    `extern crate syn as parser;` fail the forbidden-crate check, while
+    `extern crate core as parser;` remains clean.
+  - Lexical scope frames distinguish module bodies from blocks: module entry
+    hides enclosing-module aliases while blocks inherit them, and the seeded
+    nested-module case rejects `use core as syn;` followed by a nested
+    `syn::Type` field. A clean function-block alias control passes.
+  - `FieldGraph::record_fields` registers the owning type before visiting
+    fields, so fieldless structs and enums join the reachable local-type
+    closure (`reachable_types("Outer")` covers fieldless `Inner` and `Choice`).
+  - All eight trybuild UI fixtures document `main` with purpose-focused `///`
+    comments; the five compile-fail `.stderr` snapshots shift line references
+    by one line and preserve `E0308`, `E0061`, and `E0599` diagnostics.
+  - Validation on the repaired candidate: all twelve local gates pass —
+    `make check-fmt`, explicit `mdtablefix --check`, `make lint`,
+    `make test`, `make verus` (106 verified, 0 errors), `make typecheck`,
+    `make markdownlint` (97 files, 0 errors), `make nixie`, `make spelling`,
+    the proof escape-hatch scan, the 400-line limit (73 changed files, maximum
+    399), and `git diff --check`. Targeted `boundary_tests` pass;
+    `TRYBUILD=overwrite` refreshed the five snapshots and
+    `construction_contracts` passed all eight scenarios; local `cs review`
+    scores 10.0 on all four boundary files. Two `cargo-theorem::entry_points`
+    tests fail only under the host's newer rust-cleanup cargo shim, which
+    writes lease diagnostics to stderr for a manifest-less temporary
+    directory; both pass with the shim bypassed or with `TMPDIR` inside the
+    worktree, the remaining 1,970 nextest tests pass, and hosted CI uses
+    plain runners.
 
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
@@ -880,10 +910,10 @@ and current verification dependencies appear in Context and orientation.
   is 3,167 net lines excluding Rustdoc example blocks (3,736 in the files, less
   569 lines in fenced examples) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 4,091 net lines against
+  unit, integration, snapshot, and boundary tests are 4,189 net lines against
   1,000; Verus specification, proofs, and mirror are 2,600 net lines (2,234 in
   `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
-  and total code is 12,227 net Rust and Verus lines against 7,400. The
+  and total code is 12,325 net Rust and Verus lines against 7,400. The
   remaining categories are within tolerance: Rustdoc examples 577 lines
   including 68 fence lines (509 content lines) against 650; exhaustive oracle
   and coverage classification 867 lines (325 `plan_oracle`, 312
@@ -897,15 +927,15 @@ and current verification dependencies appear in Context and orientation.
   (`docs/theoremc-design.md`, `docs/developers-guide.md`, `docs/roadmap.md`,
   `docs/contents.md`, and `tools/verus/README.md`) against 700. Every code file
   remains within the 400-line limit; the largest are `values.rs` (399 lines),
-  `operation_tests.rs` (391), `proofs_support.rs` (366), `identity.rs` (361),
-  and `invocation.rs` (352). The overruns fund the exact `L-first` and
-  `L-renaming` proofs, the operation oracle, the syntax-aware boundary checker
-  and controls, the 1,024-case differential accounting, the ghost-line
-  hardening, the longhand snapshot, the trybuild construction contracts, and
-  the splits that keep each file under 400 lines. Removing that evidence would
-  leave the assessment findings unresolved. Date/Author: 2026-12-18,
-  implementation agent, under the user's standing direction to complete all
-  assessment repairs and merge PR #259.
+  `operation_tests.rs` (391), `rust_type.rs` (377), `boundary_imports.rs` (376),
+  `proofs_support.rs` (366), and `identity.rs` (361). The overruns fund the
+  exact `L-first` and `L-renaming` proofs, the operation oracle, the
+  syntax-aware boundary checker and controls, the 1,024-case differential
+  accounting, the ghost-line hardening, the longhand snapshot, the trybuild
+  construction contracts, and the splits that keep each file under 400 lines.
+  Removing that evidence would leave the assessment findings unresolved.
+  Date/Author: 2026-12-18, implementation agent, under the user's standing
+  direction to complete all assessment repairs and merge PR #259.
 
 ## Outcomes & retrospective
 
@@ -1960,3 +1990,8 @@ compile-time construction contracts.
 - 2026-12-20: corrected the Validation and acceptance test traceability after
   completeness assessment `5-1-1-completeness-2026-12-20-h`, and updated the
   developers' guide proof inventory to include the scope kernel.
+- 2026-12-28: recorded formal CodeRabbit review repairs for review `6430638238`
+  at head `b8a92935`: `extern crate` alias recording, module-boundary alias
+  scoping with block inheritance, fieldless local-type closure registration,
+  and documentation for all eight trybuild fixture entry points with refreshed
+  snapshots. D25 was updated for the 98 additional named-test lines.

@@ -5,6 +5,7 @@ use theoremc_core::harness_plan::{
 };
 use theoremc_core::schema::TheoremName;
 
+/// Builds a valid vacuity-allowing plan through the public constructor.
 fn main() {
     let evidence = EvidencePlan::new(
         VacuityPolicy::allow_vacuous(

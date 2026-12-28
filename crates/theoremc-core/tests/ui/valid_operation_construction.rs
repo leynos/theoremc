@@ -3,6 +3,7 @@ use theoremc_core::harness_plan::{
     BindingId, ObligationId, Operation, PlanSection, RustType,
 };
 
+/// Builds a symbolic operation and checks its derived obligation identity.
 fn main() {
     let operation = Operation::symbolic(
         0,

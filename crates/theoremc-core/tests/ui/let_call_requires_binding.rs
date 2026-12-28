@@ -5,6 +5,7 @@ use theoremc_core::harness_plan::{
     ActionParameter, ArgumentValue, Operation, ParameterName, ResolvedAction, RustType,
 };
 
+/// Fails because `Operation::let_call` needs its result binding argument.
 fn main() {
     let action = ResolvedAction::try_new(
         CanonicalActionName::new("demo.call").expect("canonical"),
