@@ -11,9 +11,10 @@
 //! - the parser checks every `use` tree, including groups, renames, globs, and
 //!   qualified paths, and every path reference in types and expressions;
 //! - field types are checked through aliases and local type definitions, the
-//!   local type graph is followed transitively (including types declared in
-//!   nested modules), and every field must be a declared local type, an
-//!   allow-listed leaf, or a crate-internal module in the shared allow-list;
+//!   local type graph is followed transitively by resolved identity (including
+//!   types declared in nested modules), and every field must be a declared
+//!   local type, an allow-listed leaf, or a crate-internal module in the shared
+//!   allow-list; crate-internal glob imports outside that allow-list fail;
 //! - seeded contamination controls call the same clean-boundary predicate as
 //!   the production test, so a green run is not a checker that matches nothing;
 //! - author-written Rust text inside a predicate is not in the identity
@@ -44,7 +45,7 @@ const MODULE_SOURCES: [(&str, &str); 15] = [
 ];
 
 /// Seeded boundary contaminants: label, source, and expected finding fragment.
-const SEEDED_CASES: [(&str, &str, &str); 23] = [
+const SEEDED_CASES: [(&str, &str, &str); 28] = [
     (
         "quote import",
         "use quote::quote;\nstruct S;\n",
@@ -156,6 +157,31 @@ const SEEDED_CASES: [(&str, &str, &str); 23] = [
         "pub struct S { pub value: MissingType }\n",
         "field type 'MissingType' is outside the model and allowed leaves",
     ),
+    (
+        "forbidden internal-module glob import",
+        "use crate::mangle::*;\nfn scan() {}\n",
+        "forbidden crate module 'mangle' in glob import",
+    ),
+    (
+        "forbidden whole-crate glob import",
+        "use crate::*;\nfn scan() {}\n",
+        "forbidden whole-crate glob import",
+    ),
+    (
+        "same-leaf field in an unrelated module",
+        "mod local { pub struct MangledAction; }\npub struct S { pub action: MangledAction }\n",
+        "field type 'MangledAction' is outside the model and allowed leaves",
+    ),
+    (
+        "nested undeclared field type",
+        "pub mod nested { pub struct S { pub value: MissingType } }\n",
+        "field type 'MissingType' is outside the model and allowed leaves",
+    ),
+    (
+        "glob-imported same-leaf field",
+        "use crate::mangle::*;\nmod local { pub struct MangledAction; }\npub struct S { pub action: MangledAction }\n",
+        "forbidden crate module 'mangle' in glob import",
+    ),
 ];
 
 /// Runs the production boundary predicate over `sources`.
@@ -214,25 +240,28 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
         "pub struct Outer { pub inner: Inner }\npub struct Inner { pub doc: crate::schema::TheoremDoc }\n",
     )]);
     assert!(
-        transitive.reachable_types("Outer").contains("Inner"),
+        transitive
+            .reachable_types("harness_plan::seeded::Outer")
+            .contains("harness_plan::seeded::Inner"),
         "the transitive field graph must follow Outer to Inner"
     );
     let fieldless = BoundaryReport::from_sources(&[(
         "seeded.rs",
         "pub struct Outer { pub inner: Inner, pub other: Choice }\npub struct Inner;\npub enum Choice {}\n",
     )]);
-    let reachable = fieldless.reachable_types("Outer");
+    let reachable = fieldless.reachable_types("harness_plan::seeded::Outer");
     assert!(
-        reachable.contains("Inner") && reachable.contains("Choice"),
+        reachable.contains("harness_plan::seeded::Inner")
+            && reachable.contains("harness_plan::seeded::Choice"),
         "fieldless structs and enums must belong to the reachable local-type closure: {reachable:?}"
     );
     let nested = BoundaryReport::from_sources(&[(
         "seeded.rs",
         "pub struct Outer { pub inner: nested::Inner }\npub mod nested { pub struct Inner; }\n",
     )]);
-    let nested_reachable = nested.reachable_types("Outer");
+    let nested_reachable = nested.reachable_types("harness_plan::seeded::Outer");
     assert!(
-        nested_reachable.contains("Inner"),
+        nested_reachable.contains("harness_plan::seeded::nested::Inner"),
         "a field type declared in a nested module must belong to the reachable local-type closure: {nested_reachable:?}"
     );
     let clean = clean_boundary(&[(

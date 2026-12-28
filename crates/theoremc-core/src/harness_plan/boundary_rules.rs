@@ -89,6 +89,79 @@ impl<'a> ResolvedPath<'a> {
     }
 }
 
+/// Context for checking one field type against the declared model identities.
+pub(super) struct FieldContext<'a> {
+    /// Canonical identity of the type that declares the field.
+    pub(super) owner: &'a str,
+    /// Canonical module path where the field is declared.
+    pub(super) module: &'a [String],
+    /// Canonical identities of every type declared in the scanned sources.
+    pub(super) known_types: &'a BTreeSet<String>,
+    /// Canonical module paths of every module declared in the scanned sources.
+    pub(super) declared_modules: &'a BTreeSet<String>,
+}
+
+/// Joins module segments and suffix segments into one canonical identity.
+fn join_identity(prefix: &[String], suffix: &[String]) -> String {
+    prefix
+        .iter()
+        .chain(suffix)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+/// Resolves a field type path to its crate-relative identity, when local.
+///
+/// Returns `None` for paths rooted in another crate, which the caller leaves to
+/// the crate allow-list checks. Crate, `self`, and `super` roots,
+/// single-segment names, and paths through a declared child module resolve to
+/// the canonical module-qualified identity recorded for declarations.
+pub(super) fn field_type_identity(
+    module: &[String],
+    path: &[String],
+    declared_modules: &BTreeSet<String>,
+) -> Option<String> {
+    let first = path.first()?.as_str();
+    match first {
+        "crate" | "theoremc_core" => path.get(1..).map(|rest| join_identity(&[], rest)),
+        "self" => path.get(1..).map(|rest| join_identity(module, rest)),
+        "super" => {
+            let (base, tail) = strip_super_prefix(module, path);
+            Some(join_identity(&base, tail))
+        }
+        _ if path.len() == 1 => Some(join_identity(module, path)),
+        _ => resolve_child_module_identity(module, path, declared_modules),
+    }
+}
+
+/// Pops one module segment for each leading `super` in `path`.
+fn strip_super_prefix<'a>(module: &[String], path: &'a [String]) -> (Vec<String>, &'a [String]) {
+    let count = path
+        .iter()
+        .take_while(|segment| segment.as_str() == "super")
+        .count();
+    let mut base = module.to_vec();
+    for _ in 0..count {
+        base.pop();
+    }
+    let tail = path.get(count..).unwrap_or_default();
+    (base, tail)
+}
+
+/// Resolves a multi-segment path whose first segment is a child module.
+fn resolve_child_module_identity(
+    module: &[String],
+    path: &[String],
+    declared_modules: &BTreeSet<String>,
+) -> Option<String> {
+    let first = path.first()?;
+    let child = join_identity(module, std::slice::from_ref(first));
+    declared_modules
+        .contains(&child)
+        .then(|| join_identity(module, path))
+}
+
 /// Reports whether a resolved path starts with a forbidden crate root.
 ///
 /// A bare single-segment name is treated as a local item unless
@@ -199,27 +272,25 @@ fn report_forbidden_internal_module(path: ResolvedPath<'_>, check: &mut PathChec
     }
 }
 
-/// Reports a crate-local field type whose leaf is neither model nor allowed.
+/// Reports a crate-local field type whose identity is neither model nor allowed.
 fn report_unlisted_field_type(
     path: ResolvedPath<'_>,
-    known_types: &BTreeSet<String>,
-    owner: &str,
+    context: &FieldContext<'_>,
     findings: &mut Vec<String>,
 ) {
     let Some(leaf) = path.0.last() else {
         return;
     };
-    let first = path.0.first().map(String::as_str);
-    let is_crate_local =
-        path.0.len() == 1 || matches!(first, Some("crate" | "theoremc_core" | "self" | "super"));
-    if !is_crate_local {
+    let Some(identity) = field_type_identity(context.module, path.0, context.declared_modules)
+    else {
         return;
-    }
-    if known_types.contains(leaf) || ALLOWED_FIELD_TYPES.contains(&leaf.as_str()) {
+    };
+    if context.known_types.contains(&identity) || ALLOWED_FIELD_TYPES.contains(&leaf.as_str()) {
         return;
     }
     findings.push(format!(
-        "{owner}: field type '{leaf}' is outside the model and allowed leaves in {}",
+        "{}: field type '{leaf}' is outside the model and allowed leaves in {}",
+        context.owner,
         path.0.join("::")
     ));
 }
@@ -247,14 +318,13 @@ pub(super) fn check_path(
     check_path_with(path, &mut check);
 }
 
-/// Checks a resolved field type path's leaf against the model and leaves.
+/// Checks a resolved field type path against the declared model identities.
 pub(super) fn check_field_type(
     path: ResolvedPath<'_>,
-    known_types: &BTreeSet<String>,
-    owner: &str,
+    context: &FieldContext<'_>,
     findings: &mut Vec<String>,
 ) {
-    report_unlisted_field_type(path, known_types, owner, findings);
+    report_unlisted_field_type(path, context, findings);
 }
 
 /// Checks a resolved import path, where a bare crate root is an import too.
@@ -266,4 +336,34 @@ pub(super) fn check_import_path(
 ) {
     let mut check = PathCheck::new(file, findings, schema_leaves, true);
     check_path_with(path, &mut check);
+}
+
+/// Reports a crate-internal glob import outside the shared module allow-list.
+///
+/// Glob imports bypass the ordinary import check, so a glob such as
+/// `use crate::mangle::*;` or `use crate::*;` would otherwise pull
+/// generated-identifier or schema items into scope unnoticed.
+pub(super) fn check_glob_internal_module(
+    path: ResolvedPath<'_>,
+    file: &str,
+    findings: &mut Vec<String>,
+) {
+    let is_crate_root = path
+        .0
+        .first()
+        .is_some_and(|first| first == "crate" || first == "theoremc_core");
+    if !is_crate_root {
+        return;
+    }
+    match path.0.get(1) {
+        Some(module) if ALLOWED_INTERNAL_MODULES.contains(&module.as_str()) => {}
+        Some(module) => findings.push(format!(
+            "{file}: forbidden crate module '{module}' in glob import {}",
+            path.0.join("::")
+        )),
+        None => findings.push(format!(
+            "{file}: forbidden whole-crate glob import {}",
+            path.0.join("::")
+        )),
+    }
 }

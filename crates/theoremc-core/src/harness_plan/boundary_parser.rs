@@ -13,17 +13,46 @@ use syn::{Block, File, Item, Type};
 use super::boundary_imports::{
     AliasTable, ImportLeaf, ImportScan, PathScan, ScopeIds, collect_aliases, type_paths,
 };
-use super::boundary_rules::{ResolvedPath, check_field_type, check_import_path, check_path};
+use super::boundary_rules::{
+    FieldContext, ResolvedPath, check_field_type, check_glob_internal_module, check_import_path,
+    check_path, field_type_identity,
+};
 
 pub(super) use super::boundary_rules::{ALLOWED_SCHEMA_ITEMS, FORBIDDEN_CRATES};
+
+/// One resolved field type occurrence awaiting identity resolution.
+#[derive(Debug, Clone)]
+struct FieldSite {
+    /// Canonical identity of the type that declares the field.
+    owner: String,
+    /// Canonical module path where the field is declared.
+    module: Vec<String>,
+    /// Alias-resolved type path written in the field.
+    path: Vec<String>,
+}
 
 /// Field-type graph collected from parsed modules.
 #[derive(Debug, Default)]
 struct FieldGraph {
-    /// Local type -> referenced local type names.
-    edges: BTreeMap<String, BTreeSet<String>>,
-    /// Local type -> resolved paths in its field types.
-    paths: BTreeMap<String, Vec<Vec<String>>>,
+    /// Canonical identities of declared local types.
+    declarations: BTreeSet<String>,
+    /// Canonical module paths seen in the parsed sources.
+    modules: BTreeSet<String>,
+    /// Alias-resolved field-type occurrences.
+    sites: Vec<FieldSite>,
+}
+
+/// Derives the canonical module path for a parsed source label.
+///
+/// The fifteen production sources live directly under `harness_plan`: `mod.rs`
+/// names that module and every other `<stem>.rs` names its child module.
+fn source_module(file: &str) -> Vec<String> {
+    let stem = file.strip_suffix(".rs").unwrap_or(file);
+    let mut segments = vec!["harness_plan".to_owned()];
+    if stem != "mod" {
+        segments.push(stem.to_owned());
+    }
+    segments
 }
 
 /// AST walker collecting local field types with their lexical scope.
@@ -32,30 +61,39 @@ struct FieldScan<'a> {
     aliases: &'a AliasTable,
     /// Scope tracker matching `ImportScan`'s identifier assignment order.
     scopes: ScopeIds,
+    /// Canonical module path of the node being visited.
+    module: Vec<String>,
     /// Destination field graph.
     graph: &'a mut FieldGraph,
 }
 
 impl FieldScan<'_> {
-    /// Records the resolved type paths of one field against its owner type.
+    /// Builds the canonical identity for a type declared in the current module.
+    fn identity(&self, name: &str) -> String {
+        let mut segments = self.module.clone();
+        segments.push(name.to_owned());
+        segments.join("::")
+    }
+
+    /// Records the resolved type paths of one field against its owner identity.
     fn record(&mut self, owner: &str, ty: &Type) {
         let paths = type_paths(ty, self.aliases, self.scopes.chain());
-        let entry = self.graph.edges.entry(owner.to_owned()).or_default();
-        let field_entry = self.graph.paths.entry(owner.to_owned()).or_default();
+        self.graph.declarations.insert(owner.to_owned());
         for path in paths {
-            if let Some(last) = path.last() {
-                entry.insert(last.clone());
-            }
-            field_entry.push(path);
+            self.graph.sites.push(FieldSite {
+                owner: owner.to_owned(),
+                module: self.module.clone(),
+                path,
+            });
         }
     }
 
-    /// Registers an owner type even when it declares no fields.
+    /// Registers a declaration identity even when it declares no fields.
     fn register(&mut self, owner: &str) {
-        self.graph.edges.entry(owner.to_owned()).or_default();
+        self.graph.declarations.insert(owner.to_owned());
     }
 
-    /// Records every field type in `fields` against its owner type.
+    /// Records every field type in `fields` against its owner identity.
     fn record_fields<'a>(&mut self, owner: &str, fields: impl Iterator<Item = &'a syn::Field>) {
         self.register(owner);
         for field in fields {
@@ -68,11 +106,11 @@ impl<'ast> Visit<'ast> for FieldScan<'_> {
     fn visit_item(&mut self, item: &'ast Item) {
         match item {
             Item::Struct(item_struct) => {
-                let owner = item_struct.ident.to_string();
+                let owner = self.identity(&item_struct.ident.to_string());
                 self.record_fields(&owner, item_struct.fields.iter());
             }
             Item::Enum(item_enum) => {
-                let owner = item_enum.ident.to_string();
+                let owner = self.identity(&item_enum.ident.to_string());
                 let fields = item_enum
                     .variants
                     .iter()
@@ -80,11 +118,11 @@ impl<'ast> Visit<'ast> for FieldScan<'_> {
                 self.record_fields(&owner, fields);
             }
             Item::Union(item_union) => {
-                let owner = item_union.ident.to_string();
+                let owner = self.identity(&item_union.ident.to_string());
                 self.record_fields(&owner, item_union.fields.named.iter());
             }
             Item::Type(item_type) => {
-                let owner = item_type.ident.to_string();
+                let owner = self.identity(&item_type.ident.to_string());
                 self.record(&owner, &item_type.ty);
             }
             _ => {}
@@ -95,9 +133,12 @@ impl<'ast> Visit<'ast> for FieldScan<'_> {
     }
 
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+        self.module.push(item.ident.to_string());
+        self.graph.modules.insert(self.module.join("::"));
         self.scopes.enter(true);
         visit::visit_item_mod(self, item);
         self.scopes.leave();
+        self.module.pop();
     }
 
     fn visit_block(&mut self, block: &'ast Block) {
@@ -146,10 +187,14 @@ pub(super) struct BoundaryReport {
     pub(super) findings: Vec<String>,
     /// Allow-listed schema leaves imported by production sources.
     pub(super) schema_leaves: BTreeSet<String>,
-    /// Local type -> referenced type names.
+    /// Canonical type identity -> canonical local type identities it references.
     field_graph: BTreeMap<String, BTreeSet<String>>,
-    /// Local type -> resolved paths in its field types.
-    field_paths: BTreeMap<String, Vec<Vec<String>>>,
+    /// Canonical identities of every type declared in the scanned sources.
+    declarations: BTreeSet<String>,
+    /// Canonical module paths declared in the scanned sources.
+    declared_modules: BTreeSet<String>,
+    /// Alias-resolved field-type occurrences awaiting identity resolution.
+    field_sites: Vec<FieldSite>,
 }
 
 impl BoundaryReport {
@@ -164,7 +209,9 @@ impl BoundaryReport {
                 "{file}: forbidden glob import {}",
                 resolved.join("::")
             ));
+            return;
         }
+        check_glob_internal_module(ResolvedPath::new(resolved), file, &mut self.findings);
     }
 
     /// Checks one file's flattened imports against the boundary rules.
@@ -208,26 +255,46 @@ impl BoundaryReport {
         let mut scan = FieldScan {
             aliases: &parsed.aliases,
             scopes: ScopeIds::default(),
+            module: source_module(&parsed.file),
             graph: &mut graph,
         };
         scan.visit_file(&parsed.syntax);
-        for (owner, targets) in graph.edges {
-            self.field_graph.entry(owner).or_default().extend(targets);
-        }
-        for (owner, paths) in graph.paths {
-            self.field_paths.entry(owner).or_default().extend(paths);
-        }
+        self.declarations.extend(graph.declarations);
+        self.declared_modules.extend(graph.modules);
+        self.field_sites.extend(graph.sites);
     }
 
     /// Checks every resolved field-type path against the boundary rules.
     fn check_field_paths(&mut self) {
-        let known_types = self.field_graph.keys().cloned().collect::<BTreeSet<_>>();
-        for (owner, paths) in &self.field_paths {
-            for path in paths {
-                let resolved = ResolvedPath::new(path);
-                check_path(resolved, owner, &mut self.findings, &mut self.schema_leaves);
-                check_field_type(resolved, &known_types, owner, &mut self.findings);
+        self.field_graph = self
+            .declarations
+            .iter()
+            .cloned()
+            .map(|identity| (identity, BTreeSet::new()))
+            .collect();
+        for site in &self.field_sites {
+            let resolved = ResolvedPath::new(&site.path);
+            let context = FieldContext {
+                owner: &site.owner,
+                module: &site.module,
+                known_types: &self.declarations,
+                declared_modules: &self.declared_modules,
+            };
+            check_path(
+                resolved,
+                &site.owner,
+                &mut self.findings,
+                &mut self.schema_leaves,
+            );
+            let declared = field_type_identity(&site.module, &site.path, &self.declared_modules)
+                .filter(|identity| self.declarations.contains(identity));
+            if let Some(identity) = declared {
+                self.field_graph
+                    .entry(site.owner.clone())
+                    .or_default()
+                    .insert(identity);
             }
+            check_field_type(resolved, &context, &mut self.findings);
         }
     }
 

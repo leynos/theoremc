@@ -663,6 +663,44 @@ The measured comparisons and estimates appear under Plan of work.
     `c24c30fc`.
   - D25 was updated for the 152 additional named-test lines.
 
+- [x] (2026-12-28) Completeness assessment
+  `5-1-1-completeness-2026-12-28-k` on head `834ac659` found one in-scope
+  architecture-test gap: crate-internal glob imports bypassed the
+  internal-module allow-list, and field types were accepted by leaf name even
+  when the same leaf was declared in an unrelated module (for example
+  `use crate::mangle::*; mod local { pub struct MangledAction; } struct S {
+  action: MangledAction }`).
+  No `HarnessPlan` runtime defect was demonstrated, and the proof assessment
+  `5-1-1-proof-2026-12-28-k` was satisfied with no logical proof defect.
+  Repairs:
+  - `boundary_parser.rs` records each field occurrence with its canonical
+    module and declaration identity, registers modules declared in nested
+    `mod` blocks, resolves field types and graph edges by module-qualified
+    identity (for example `harness_plan::seeded::nested::Inner`), and applies
+    `check_glob_internal_module` to crate-root glob imports.
+  - `boundary_rules.rs` adds `FieldContext`, `field_type_identity`,
+    `strip_super_prefix`, and `resolve_child_module_identity`; they resolve
+    `crate`, `theoremc_core`, `self`, `super`, single-segment, and declared
+    child-module paths to canonical identities, so an unlisted field type
+    requires its resolved identity to be declared or its leaf allow-listed.
+    `check_glob_internal_module` rejects `use crate::mangle::*;` and `use
+    crate::*;`.
+  - `boundary_tests.rs` now has 28 seeded cases, adding forbidden internal
+    module and whole-crate globs, a same-leaf field declared in an unrelated
+    module, a nested undeclared field, and the assessor's combined
+    glob-and-same-leaf example; the reachable-closure assertions use canonical
+    identities.
+  - Validation on the repaired candidate: targeted `boundary_tests` pass 4/4,
+    `make check-fmt`, explicit `mdtablefix --check`, `make markdownlint`,
+    `make nixie`, `make spelling`, and local CodeScene (10.0 on
+    `boundary_rules.rs`, no delta issues) pass. A first full-gate run found five
+    Clippy errors in the new boundary code (`excessive_nesting` and
+    `collapsible_if` in `boundary_parser.rs`; three `indexing_slicing` slices in
+    `boundary_rules.rs`), repaired with `Option::filter`, `slice::get`, and
+    `take_while`; full gates are rerun before publication.
+  - D25 was updated for the 196 additional named-test lines and 1 additional
+    documentation line.
+
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
   covered by the candidate gates, with hosted checks tracked on PR #259.
@@ -946,10 +984,10 @@ and current verification dependencies appear in Context and orientation.
   is 3,167 net lines excluding Rustdoc example blocks (3,736 in the files, less
   569 lines in fenced examples) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 4,341 net lines against
+  unit, integration, snapshot, and boundary tests are 4,537 net lines against
   1,000; Verus specification, proofs, and mirror are 2,600 net lines (2,234 in
   `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
-  and total code is 12,477 net Rust and Verus lines against 7,400. The
+  and total code is 12,673 net Rust and Verus lines against 7,400. The
   remaining categories are within tolerance: Rustdoc examples 577 lines
   including 68 fence lines (509 content lines) against 650; exhaustive oracle
   and coverage classification 867 lines (325 `plan_oracle`, 312
@@ -959,19 +997,20 @@ and current verification dependencies appear in Context and orientation.
   dedicated files or net lines (they are disposable one-line source mutations
   over existing tests recorded in Progress) against 650; configuration 25 lines
   (the two workflows, `.gitignore`, the nextest filter, and the `insta` and
-  `trybuild` manifest lines) against 200; and documentation 149 lines
+  `trybuild` manifest lines) against 200; and documentation 150 lines
   (`docs/theoremc-design.md`, `docs/developers-guide.md`, `docs/roadmap.md`,
   `docs/contents.md`, and `tools/verus/README.md`) against 700. Every code file
   remains within the 400-line limit; the largest are `values.rs` (399 lines),
   `operation_tests.rs` (391), `rust_type.rs` (377), `boundary_imports.rs` (374),
-  `proofs_support.rs` (366), and `identity.rs` (361). The overruns fund the
-  exact `L-first` and `L-renaming` proofs, the operation oracle, the
-  syntax-aware boundary checker and controls, the 1,024-case differential
-  accounting, the ghost-line hardening, the longhand snapshot, the trybuild
-  construction contracts, and the splits that keep each file under 400 lines.
-  Removing that evidence would leave the assessment findings unresolved.
-  Date/Author: 2026-12-18, implementation agent, under the user's standing
-  direction to complete all assessment repairs and merge PR #259.
+  `boundary_rules.rs` (369), `proofs_support.rs` (366), and `identity.rs`
+  (361). The overruns fund the exact `L-first` and `L-renaming` proofs, the
+  operation oracle, the syntax-aware boundary checker and controls, the
+  1,024-case differential accounting, the ghost-line hardening, the longhand
+  snapshot, the trybuild construction contracts, and the splits that keep each
+  file under 400 lines. Removing that evidence would leave the assessment
+  findings unresolved. Date/Author: 2026-12-18, implementation agent, under the
+  user's standing direction to complete all assessment repairs and merge PR
+  #259.
 
 ## Outcomes & retrospective
 
@@ -2039,3 +2078,10 @@ compile-time construction contracts.
   declared local type or an allow-listed leaf, with seeded controls and a
   nested-module closure assertion. D25 was updated for the 152 additional
   named-test lines.
+- 2026-12-28: recorded completeness assessment
+  `5-1-1-completeness-2026-12-28-k` repairs on head `834ac659`: the boundary
+  checker now applies the internal-module allow-list to crate-root glob imports
+  and resolves field types and local-type graph edges by module-qualified
+  identity, with 28 seeded cases including the assessor's combined
+  glob-and-same-leaf example. D25 was updated for the 196 additional named-test
+  lines and 1 additional documentation line.
