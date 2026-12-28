@@ -19,12 +19,6 @@ pub(super) struct ScopeFrame {
     is_module: bool,
 }
 
-/// The file-root module scope used for top-level field types.
-const ROOT_SCOPE: [ScopeFrame; 1] = [ScopeFrame {
-    id: 0,
-    is_module: true,
-}];
-
 /// One flattened `use` leaf: its full path, local alias, and glob flag.
 #[derive(Debug, Clone)]
 pub(super) struct ImportLeaf {
@@ -41,8 +35,8 @@ pub(super) struct ImportLeaf {
     pub(super) scope: Vec<ScopeFrame>,
 }
 
-/// Lexical scope identifiers shared by the import and path traversals.
-struct ScopeIds {
+/// Lexical scope identifiers shared by the import, path, and field traversals.
+pub(super) struct ScopeIds {
     /// Scope chain from root (`0`) to the current traversal node.
     chain: Vec<ScopeFrame>,
     /// Next identifier assigned to a nested scope.
@@ -63,19 +57,19 @@ impl Default for ScopeIds {
 
 impl ScopeIds {
     /// Enters one nested lexical scope, recording whether it is a module body.
-    fn enter(&mut self, is_module: bool) {
+    pub(super) fn enter(&mut self, is_module: bool) {
         let id = self.next;
         self.next += 1;
         self.chain.push(ScopeFrame { id, is_module });
     }
 
     /// Leaves the current lexical scope.
-    fn leave(&mut self) {
+    pub(super) fn leave(&mut self) {
         let _ = self.chain.pop();
     }
 
     /// Returns the scope chain visible at the current node.
-    fn chain(&self) -> &[ScopeFrame] {
+    pub(super) fn chain(&self) -> &[ScopeFrame] {
         &self.chain
     }
 }
@@ -348,11 +342,15 @@ impl<'ast> Visit<'ast> for TypePathScan<'_> {
     }
 }
 
-/// Returns the referenced type paths in one field type.
-pub(super) fn type_paths(ty: &Type, aliases: &AliasTable) -> Vec<Vec<String>> {
+/// Returns the referenced type paths in one field type using `scope`.
+pub(super) fn type_paths(
+    ty: &Type,
+    aliases: &AliasTable,
+    scope: &[ScopeFrame],
+) -> Vec<Vec<String>> {
     let mut scan = TypePathScan {
         aliases,
-        scope: &ROOT_SCOPE,
+        scope,
         paths: Vec::new(),
     };
     scan.visit_type(ty);

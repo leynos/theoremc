@@ -7,13 +7,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use syn::visit::Visit;
-use syn::{File, Item, Type};
+use syn::visit::{self, Visit};
+use syn::{Block, File, Item, Type};
 
 use super::boundary_imports::{
-    AliasTable, ImportLeaf, ImportScan, PathScan, collect_aliases, type_paths,
+    AliasTable, ImportLeaf, ImportScan, PathScan, ScopeIds, collect_aliases, type_paths,
 };
-use super::boundary_rules::{ResolvedPath, check_import_path, check_path};
+use super::boundary_rules::{ResolvedPath, check_field_type, check_import_path, check_path};
 
 pub(super) use super::boundary_rules::{ALLOWED_SCHEMA_ITEMS, FORBIDDEN_CRATES};
 
@@ -26,12 +26,22 @@ struct FieldGraph {
     paths: BTreeMap<String, Vec<Vec<String>>>,
 }
 
-impl FieldGraph {
+/// AST walker collecting local field types with their lexical scope.
+struct FieldScan<'a> {
+    /// File aliases resolved against each declaration's lexical scope.
+    aliases: &'a AliasTable,
+    /// Scope tracker matching `ImportScan`'s identifier assignment order.
+    scopes: ScopeIds,
+    /// Destination field graph.
+    graph: &'a mut FieldGraph,
+}
+
+impl FieldScan<'_> {
     /// Records the resolved type paths of one field against its owner type.
-    fn record(&mut self, owner: &str, ty: &Type, aliases: &AliasTable) {
-        let paths = type_paths(ty, aliases);
-        let entry = self.edges.entry(owner.to_owned()).or_default();
-        let field_entry = self.paths.entry(owner.to_owned()).or_default();
+    fn record(&mut self, owner: &str, ty: &Type) {
+        let paths = type_paths(ty, self.aliases, self.scopes.chain());
+        let entry = self.graph.edges.entry(owner.to_owned()).or_default();
+        let field_entry = self.graph.paths.entry(owner.to_owned()).or_default();
         for path in paths {
             if let Some(last) = path.last() {
                 entry.insert(last.clone());
@@ -42,49 +52,58 @@ impl FieldGraph {
 
     /// Registers an owner type even when it declares no fields.
     fn register(&mut self, owner: &str) {
-        self.edges.entry(owner.to_owned()).or_default();
+        self.graph.edges.entry(owner.to_owned()).or_default();
     }
 
     /// Records every field type in `fields` against its owner type.
-    fn record_fields<'a>(
-        &mut self,
-        owner: &str,
-        fields: impl Iterator<Item = &'a syn::Field>,
-        aliases: &AliasTable,
-    ) {
+    fn record_fields<'a>(&mut self, owner: &str, fields: impl Iterator<Item = &'a syn::Field>) {
         self.register(owner);
         for field in fields {
-            self.record(owner, &field.ty, aliases);
+            self.record(owner, &field.ty);
         }
     }
+}
 
-    /// Collects fields declared on local structs, enums, unions, and aliases.
-    fn collect(&mut self, file: &File, aliases: &AliasTable) {
-        for item in &file.items {
-            match item {
-                Item::Struct(item_struct) => {
-                    let owner = item_struct.ident.to_string();
-                    self.record_fields(&owner, item_struct.fields.iter(), aliases);
-                }
-                Item::Enum(item_enum) => {
-                    let owner = item_enum.ident.to_string();
-                    let fields = item_enum
-                        .variants
-                        .iter()
-                        .flat_map(|variant| variant.fields.iter());
-                    self.record_fields(&owner, fields, aliases);
-                }
-                Item::Union(item_union) => {
-                    let owner = item_union.ident.to_string();
-                    self.record_fields(&owner, item_union.fields.named.iter(), aliases);
-                }
-                Item::Type(item_type) => {
-                    let owner = item_type.ident.to_string();
-                    self.record(&owner, &item_type.ty, aliases);
-                }
-                _ => {}
+impl<'ast> Visit<'ast> for FieldScan<'_> {
+    fn visit_item(&mut self, item: &'ast Item) {
+        match item {
+            Item::Struct(item_struct) => {
+                let owner = item_struct.ident.to_string();
+                self.record_fields(&owner, item_struct.fields.iter());
             }
+            Item::Enum(item_enum) => {
+                let owner = item_enum.ident.to_string();
+                let fields = item_enum
+                    .variants
+                    .iter()
+                    .flat_map(|variant| variant.fields.iter());
+                self.record_fields(&owner, fields);
+            }
+            Item::Union(item_union) => {
+                let owner = item_union.ident.to_string();
+                self.record_fields(&owner, item_union.fields.named.iter());
+            }
+            Item::Type(item_type) => {
+                let owner = item_type.ident.to_string();
+                self.record(&owner, &item_type.ty);
+            }
+            _ => {}
         }
+        // Recurse in the same order as `ImportScan` so scope identifiers stay
+        // aligned with the import and path traversals.
+        visit::visit_item(self, item);
+    }
+
+    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+        self.scopes.enter(true);
+        visit::visit_item_mod(self, item);
+        self.scopes.leave();
+    }
+
+    fn visit_block(&mut self, block: &'ast Block) {
+        self.scopes.enter(false);
+        visit::visit_block(self, block);
+        self.scopes.leave();
     }
 }
 
@@ -186,7 +205,12 @@ impl BoundaryReport {
     /// Merges one parsed source's field graph into the report.
     fn collect_field_graph(&mut self, parsed: &ParsedSource) {
         let mut graph = FieldGraph::default();
-        graph.collect(&parsed.syntax, &parsed.aliases);
+        let mut scan = FieldScan {
+            aliases: &parsed.aliases,
+            scopes: ScopeIds::default(),
+            graph: &mut graph,
+        };
+        scan.visit_file(&parsed.syntax);
         for (owner, targets) in graph.edges {
             self.field_graph.entry(owner).or_default().extend(targets);
         }
@@ -197,14 +221,12 @@ impl BoundaryReport {
 
     /// Checks every resolved field-type path against the boundary rules.
     fn check_field_paths(&mut self) {
+        let known_types = self.field_graph.keys().cloned().collect::<BTreeSet<_>>();
         for (owner, paths) in &self.field_paths {
             for path in paths {
-                check_path(
-                    ResolvedPath::new(path),
-                    owner,
-                    &mut self.findings,
-                    &mut self.schema_leaves,
-                );
+                let resolved = ResolvedPath::new(path);
+                check_path(resolved, owner, &mut self.findings, &mut self.schema_leaves);
+                check_field_type(resolved, &known_types, owner, &mut self.findings);
             }
         }
     }

@@ -245,10 +245,13 @@ adapter; `plan` for the validator; and `kernel` for the flat binding-scope scan
 that `verus/scope_kernel.rs` (model, executable mirror, and proof modules)
 mirrors and proves. The boundary tests in `harness_plan/boundary_tests.rs`
 parse the module's production sources with `syn`, inspect imports, aliases, and
-field types transitively, and fail on every finding, including forbidden glob
-or whole-module imports and parse failures.
-`harness_plan/boundary_identity_tests.rs` holds the marker-projection tests,
-and both call the same production predicate used for seeded negative controls.
+field types transitively (including types declared in nested modules), and fail
+on every finding, including forbidden glob or whole-module imports, crate paths
+outside the shared internal-module allow-list (such as `crate::mangle`),
+crate-local field types that are neither declared locally nor allow-listed
+leaves, and parse failures. `harness_plan/boundary_identity_tests.rs` holds the
+marker-projection tests, and both call the same production predicate used for
+seeded negative controls.
 
 [ADR-0011](adrs/adr-0011-vertical-slice-first-roadmap-sequencing.md) makes a
 real version 1 Kani proof and counterexample the next release gate. Step 5.1

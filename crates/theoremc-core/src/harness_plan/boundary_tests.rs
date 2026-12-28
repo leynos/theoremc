@@ -10,8 +10,10 @@
 //!
 //! - the parser checks every `use` tree, including groups, renames, globs, and
 //!   qualified paths, and every path reference in types and expressions;
-//! - field types are checked through aliases and local type definitions, and the
-//!   local type graph is followed transitively;
+//! - field types are checked through aliases and local type definitions, the
+//!   local type graph is followed transitively (including types declared in
+//!   nested modules), and every field must be a declared local type, an
+//!   allow-listed leaf, or a crate-internal module in the shared allow-list;
 //! - seeded contamination controls call the same clean-boundary predicate as
 //!   the production test, so a green run is not a checker that matches nothing;
 //! - author-written Rust text inside a predicate is not in the identity
@@ -42,7 +44,7 @@ const MODULE_SOURCES: [(&str, &str); 15] = [
 ];
 
 /// Seeded boundary contaminants: label, source, and expected finding fragment.
-const SEEDED_CASES: [(&str, &str, &str); 20] = [
+const SEEDED_CASES: [(&str, &str, &str); 23] = [
     (
         "quote import",
         "use quote::quote;\nstruct S;\n",
@@ -139,6 +141,21 @@ const SEEDED_CASES: [(&str, &str, &str); 20] = [
         "pub struct Outer { pub inner: Inner }\npub struct Inner { pub doc: crate::schema::TheoremDoc }\n",
         "structural schema type 'TheoremDoc'",
     ),
+    (
+        "cross-module generated-identifier field",
+        "pub struct S { pub action: crate::mangle::MangledAction }\n",
+        "forbidden crate module 'mangle'",
+    ),
+    (
+        "cross-module generated-identifier wrapper",
+        "use crate::mangle::MangledAction as Wrapper;\npub struct S { pub action: Wrapper }\n",
+        "forbidden crate module 'mangle'",
+    ),
+    (
+        "undeclared crate-local field type",
+        "pub struct S { pub value: MissingType }\n",
+        "field type 'MissingType' is outside the model and allowed leaves",
+    ),
 ];
 
 /// Runs the production boundary predicate over `sources`.
@@ -208,6 +225,15 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
     assert!(
         reachable.contains("Inner") && reachable.contains("Choice"),
         "fieldless structs and enums must belong to the reachable local-type closure: {reachable:?}"
+    );
+    let nested = BoundaryReport::from_sources(&[(
+        "seeded.rs",
+        "pub struct Outer { pub inner: nested::Inner }\npub mod nested { pub struct Inner; }\n",
+    )]);
+    let nested_reachable = nested.reachable_types("Outer");
+    assert!(
+        nested_reachable.contains("Inner"),
+        "a field type declared in a nested module must belong to the reachable local-type closure: {nested_reachable:?}"
     );
     let clean = clean_boundary(&[(
         "clean.rs",

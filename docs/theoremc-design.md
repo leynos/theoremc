@@ -1818,6 +1818,17 @@ deterministically: the earlier of the first scope violation and the first
 inconsistent action signature, with scope before action at one operation, and
 missing-witness checked only once both structural scans are clean.
 
+The representation boundary is test-enforced in
+`crates/theoremc-core/src/harness_plan/boundary_tests.rs`, which parses all
+fifteen production module sources with `syn`. It checks every `use` tree,
+alias, and path in types and expressions; resolves aliases through module and
+block scopes; rejects crate-internal modules outside the shared allow-list
+(`canonical_action_name`, `harness_plan`, `path_format`, `rust_syntax`,
+`schema`); and requires every crate-local field type (including field types
+declared in nested modules) to be a locally declared type or an allow-listed
+leaf. Seed controls exercise the same predicate that guards the production
+sources.
+
 **Verified kernel.** `harness_plan::kernel` reduces operations to scope events
 carrying interning ordinals, and reports the first violation in operation order.
 `verus/scope_kernel.rs` (model, exact scan proofs, executable mirror, and

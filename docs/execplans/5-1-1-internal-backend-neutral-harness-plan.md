@@ -627,6 +627,42 @@ The measured comparisons and estimates appear under Plan of work.
     worktree, the remaining 1,970 nextest tests pass, and hosted CI uses
     plain runners.
 
+- [x] (2026-12-28) Completeness assessment
+  `5-1-1-completeness-2026-12-28-j` on head `c24c30fc` found one in-scope
+  architecture-test gap: the boundary checker collected field types only from
+  top-level items in the supplied module sources, so a field typed with a
+  crate-internal wrapper such as `crate::mangle::MangledAction` could pass if
+  its defining module was not inspected, and a local type declared in a nested
+  module was not registered in the field graph. The proof assessment
+  `5-1-1-proof-2026-12-28-j` was satisfied with no logical proof defect.
+  Repairs:
+  - `boundary_parser.rs` walks every item with `syn::visit::Visit`
+    (`FieldScan`) so nested-module structs, enums, unions, and aliases are
+    registered with their lexical scope; `FieldGraph` and `type_paths` resolve
+    aliases in that lexical scope.
+  - `boundary_rules.rs` rejects any path rooted at `crate` or `theoremc_core`
+    whose second segment is outside the shared internal-module allow-list
+    (`canonical_action_name`, `harness_plan`, `path_format`, `rust_syntax`,
+    `schema`), which rejects `crate::mangle::MangledAction` and aliases to it
+    with `forbidden crate module 'mangle'`.
+  - Every crate-local field type must be a declared local type or an
+    allow-listed leaf; an undeclared crate-local type reports
+    `field type '<Leaf>' is outside the model and allowed leaves`.
+  - `boundary_tests.rs` adds seeded cases for a `MangledAction` field, an
+    aliased `MangledAction` wrapper, and an undeclared crate-local field
+    type (23 seeded cases total), and a nested-module `Inner` reachable-closure
+    assertion.
+  - Validation on the repaired candidate: targeted `boundary_tests` pass 4/4,
+    `cargo clippy -p theoremc-core --lib --tests --all-features -- -D
+    warnings`, `make check-fmt`, explicit `mdtablefix --check`, `make lint`,
+    `make typecheck`, `make verus` (106 verified, 0 errors), `make
+    markdownlint`, `make nixie`, `make spelling`, the escape-hatch scan, the
+    400-line limit, and `git diff --check` pass; `make test` passed 371 tests
+    before failing only the two host-shim `cargo-theorem::entry_points` tests
+    (2 skipped, 1,599 not run due to fail-fast), the same two that fail on
+    `c24c30fc`.
+  - D25 was updated for the 152 additional named-test lines.
+
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
   covered by the candidate gates, with hosted checks tracked on PR #259.
@@ -910,10 +946,10 @@ and current verification dependencies appear in Context and orientation.
   is 3,167 net lines excluding Rustdoc example blocks (3,736 in the files, less
   569 lines in fenced examples) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 4,189 net lines against
+  unit, integration, snapshot, and boundary tests are 4,341 net lines against
   1,000; Verus specification, proofs, and mirror are 2,600 net lines (2,234 in
   `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
-  and total code is 12,325 net Rust and Verus lines against 7,400. The
+  and total code is 12,477 net Rust and Verus lines against 7,400. The
   remaining categories are within tolerance: Rustdoc examples 577 lines
   including 68 fence lines (509 content lines) against 650; exhaustive oracle
   and coverage classification 867 lines (325 `plan_oracle`, 312
@@ -923,11 +959,11 @@ and current verification dependencies appear in Context and orientation.
   dedicated files or net lines (they are disposable one-line source mutations
   over existing tests recorded in Progress) against 650; configuration 25 lines
   (the two workflows, `.gitignore`, the nextest filter, and the `insta` and
-  `trybuild` manifest lines) against 200; and documentation 135 lines
+  `trybuild` manifest lines) against 200; and documentation 149 lines
   (`docs/theoremc-design.md`, `docs/developers-guide.md`, `docs/roadmap.md`,
   `docs/contents.md`, and `tools/verus/README.md`) against 700. Every code file
   remains within the 400-line limit; the largest are `values.rs` (399 lines),
-  `operation_tests.rs` (391), `rust_type.rs` (377), `boundary_imports.rs` (376),
+  `operation_tests.rs` (391), `rust_type.rs` (377), `boundary_imports.rs` (374),
   `proofs_support.rs` (366), and `identity.rs` (361). The overruns fund the
   exact `L-first` and `L-renaming` proofs, the operation oracle, the
   syntax-aware boundary checker and controls, the 1,024-case differential
@@ -1995,3 +2031,11 @@ compile-time construction contracts.
   scoping with block inheritance, fieldless local-type closure registration,
   and documentation for all eight trybuild fixture entry points with refreshed
   snapshots. D25 was updated for the 98 additional named-test lines.
+- 2026-12-28: recorded completeness assessment
+  `5-1-1-completeness-2026-12-28-j` repairs on head `c24c30fc`: the boundary
+  checker now walks nested modules with lexical scopes, rejects crate-internal
+  modules outside the shared allow-list (including `mangle` and generated
+  identifier wrappers), and requires every crate-local field type to be a
+  declared local type or an allow-listed leaf, with seeded controls and a
+  nested-module closure assertion. D25 was updated for the 152 additional
+  named-test lines.
