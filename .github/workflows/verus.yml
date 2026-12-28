@@ -45,7 +45,7 @@ jobs:
       # rust-prover-tools; tools/verus/VERSION and tools/verus/SHA256SUMS carry
       # the release and its archive digest.
       - name: Install Verus
-        uses: leynos/shared-actions/.github/actions/install-prover-tools@bd052c68a4792e92c3272fb1b6ea3b594f3ab7f3
+        uses: leynos/shared-actions/.github/actions/install-prover-tools@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           tools: verus
           runner-image: ubuntu2404
@@ -69,7 +69,7 @@ jobs:
       group: report-failure-verus
       cancel-in-progress: false
     steps:
-      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@705e71b7d83d14971184cd0184cc3e3eccf904b6
+      - uses: leynos/shared-actions/.github/actions/report-scheduled-failure@e4193921e37f79a246609f55f0c8eff17a81c23f
         with:
           lane: verus
           needs: ${{ toJSON(needs) }}
