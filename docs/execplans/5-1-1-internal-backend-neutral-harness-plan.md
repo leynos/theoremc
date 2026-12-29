@@ -701,6 +701,37 @@ The measured comparisons and estimates appear under Plan of work.
   - D25 was updated for the 196 additional named-test lines and 1 additional
     documentation line.
 
+- [x] (2026-12-29) Completeness assessment
+  `5-1-1-completeness-2026-12-28-l` on head `1d572c4e` found one in-scope
+  architecture-test gap: the internal-module rule recognized only `crate` and
+  `theoremc_core` roots, so a relative path in a child module of `harness_plan`
+  such as `use super::super::mangle::hash12;` or `use super::super::mangle::*;`
+  referred to `crate::mangle` but bypassed the rule. The proof assessment
+  `5-1-1-proof-2026-12-28-l` was satisfied with no logical proof defect.
+  Repairs:
+  - `boundary_rules.rs` adds `PathSite` (file label plus canonical module
+    path), `source_module`, and `crate_relative_segments`; it normalizes
+    `crate`, `theoremc_core`, `self`, and `super` roots against the source
+    module before `report_forbidden_internal_module` and
+    `check_glob_internal_module` apply the internal-module allow-list.
+  - Field-type identity constants and checks moved to a new `boundary_fields.rs`
+    module, keeping `boundary_rules.rs` at 289 lines while `boundary_imports.rs`
+    stays at 399.
+  - `boundary_imports.rs` tracks the canonical module path in `ImportScan` and
+    `PathScan` and threads it through `PathSite` for every import, path, and
+    field occurrence (including inline `mod` blocks).
+  - `boundary_tests.rs` has 31 seeded cases, adding the assessor's relative
+    `super` named-import and glob-import cases plus a relative whole-crate
+    glob, and clean controls for relative `super` paths to allowed internal
+    modules through `clean_boundary`; the seeded test was split so no function
+    exceeds the CodeScene large-method threshold.
+  - Validation on the repaired candidate: targeted `boundary_tests` pass,
+    `cargo fmt --all -- --check`, `make check-fmt`, explicit `mdtablefix
+    --check`, `make markdownlint`, `make nixie`, `make spelling`, and local
+    CodeScene (10.0 on all five boundary files, no delta issues) pass.
+  - D25 was updated for the net 120 named-test lines, 4 production lines, 3
+    documentation lines, and one additional changed file.
+
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
   covered by the candidate gates, with hosted checks tracked on PR #259.
@@ -980,14 +1011,14 @@ and current verification dependencies appear in Context and orientation.
   plan snapshot plus the five trybuild `.stderr` snapshots) and generated
   lockfile lines (1) are excluded from line totals but the snapshot and
   lockfile files are included in the changed-file count. The changed
-  non-ExecPlan file count is 91 against the 45-file tolerance; production Rust
-  is 3,167 net lines excluding Rustdoc example blocks (3,736 in the files, less
+  non-ExecPlan file count is 92 against the 45-file tolerance; production Rust
+  is 3,171 net lines excluding Rustdoc example blocks (3,740 in the files, less
   569 lines in fenced examples) against 1,600; fixtures are 532 net lines
   excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 4,537 net lines against
+  unit, integration, snapshot, and boundary tests are 4,657 net lines against
   1,000; Verus specification, proofs, and mirror are 2,600 net lines (2,234 in
   `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
-  and total code is 12,673 net Rust and Verus lines against 7,400. The
+  and total code is 12,797 net Rust and Verus lines against 7,400. The
   remaining categories are within tolerance: Rustdoc examples 577 lines
   including 68 fence lines (509 content lines) against 650; exhaustive oracle
   and coverage classification 867 lines (325 `plan_oracle`, 312
@@ -997,13 +1028,13 @@ and current verification dependencies appear in Context and orientation.
   dedicated files or net lines (they are disposable one-line source mutations
   over existing tests recorded in Progress) against 650; configuration 25 lines
   (the two workflows, `.gitignore`, the nextest filter, and the `insta` and
-  `trybuild` manifest lines) against 200; and documentation 150 lines
+  `trybuild` manifest lines) against 200; and documentation 153 lines
   (`docs/theoremc-design.md`, `docs/developers-guide.md`, `docs/roadmap.md`,
   `docs/contents.md`, and `tools/verus/README.md`) against 700. Every code file
   remains within the 400-line limit; the largest are `values.rs` (399 lines),
-  `operation_tests.rs` (391), `rust_type.rs` (377), `boundary_imports.rs` (374),
-  `boundary_rules.rs` (369), `proofs_support.rs` (366), and `identity.rs`
-  (361). The overruns fund the exact `L-first` and `L-renaming` proofs, the
+  `boundary_imports.rs` (399), `operation_tests.rs` (391), `rust_type.rs` (377),
+  `proofs_support.rs` (366), `identity.rs` (361), and `boundary_tests.rs`
+  (348). The overruns fund the exact `L-first` and `L-renaming` proofs, the
   operation oracle, the syntax-aware boundary checker and controls, the
   1,024-case differential accounting, the ghost-line hardening, the longhand
   snapshot, the trybuild construction contracts, and the splits that keep each
@@ -2085,3 +2116,10 @@ compile-time construction contracts.
   identity, with 28 seeded cases including the assessor's combined
   glob-and-same-leaf example. D25 was updated for the 196 additional named-test
   lines and 1 additional documentation line.
+- 2026-12-29: recorded completeness assessment
+  `5-1-1-completeness-2026-12-28-l` repairs on head `1d572c4e`: the boundary
+  checker now normalizes `self` and `super` paths against the source module
+  before applying the internal-module allow-list to named and glob imports,
+  with 31 seeded cases and relative clean controls; field-type identity moved to
+  `boundary_fields.rs`. D25 was updated for the net 120 named-test lines, 4
+  production lines, 3 documentation lines, and one additional changed file.

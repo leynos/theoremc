@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{Block, ItemMod, Path, Type, UseTree};
 
-use super::boundary_rules::{ResolvedPath, check_path};
+use super::boundary_rules::{PathSite, ResolvedPath, check_path};
 
 /// One lexical scope frame: a scope identifier and whether it is a module.
 #[derive(Debug, Clone, Copy)]
@@ -33,6 +33,8 @@ pub(super) struct ImportLeaf {
     pub(super) is_absolute: bool,
     /// Lexical scope chain from the file root to the `use` item.
     pub(super) scope: Vec<ScopeFrame>,
+    /// Canonical module path where the `use` item is written.
+    pub(super) module: Vec<String>,
 }
 
 /// Lexical scope identifiers shared by the import, path, and field traversals.
@@ -75,12 +77,24 @@ impl ScopeIds {
 }
 
 /// Collects every `use` tree in a parsed file with its lexical scope.
-#[derive(Default)]
 pub(super) struct ImportScan {
     /// Flattened use leaves in source order.
     pub(super) leaves: Vec<ImportLeaf>,
     /// Scope tracker matching the path traversal's scope identifiers.
     scopes: ScopeIds,
+    /// Canonical module path of the node being visited.
+    module: Vec<String>,
+}
+
+impl ImportScan {
+    /// Builds an import scan rooted at `module`.
+    pub(super) fn for_module(module: Vec<String>) -> Self {
+        Self {
+            leaves: Vec::new(),
+            scopes: ScopeIds::default(),
+            module,
+        }
+    }
 }
 
 impl<'ast> Visit<'ast> for ImportScan {
@@ -89,6 +103,7 @@ impl<'ast> Visit<'ast> for ImportScan {
             prefix: Vec::new(),
             is_absolute: item.leading_colon.is_some(),
             scope: self.scopes.chain(),
+            module: &self.module,
             out: &mut self.leaves,
         };
         collector.collect(&item.tree);
@@ -106,13 +121,16 @@ impl<'ast> Visit<'ast> for ImportScan {
             is_glob: false,
             is_absolute: true,
             scope: self.scopes.chain().to_vec(),
+            module: self.module.clone(),
         });
     }
 
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
+        self.module.push(item.ident.to_string());
         self.scopes.enter(true);
         visit::visit_item_mod(self, item);
         self.scopes.leave();
+        self.module.pop();
     }
 
     fn visit_block(&mut self, block: &'ast Block) {
@@ -130,6 +148,8 @@ struct UseTreeCollector<'a> {
     is_absolute: bool,
     /// Lexical scope chain of the `use` item.
     scope: &'a [ScopeFrame],
+    /// Canonical module path of the `use` item.
+    module: &'a [String],
     /// Flattened leaves emitted into the destination.
     out: &'a mut Vec<ImportLeaf>,
 }
@@ -147,37 +167,32 @@ impl UseTreeCollector<'_> {
                 let mut segments = self.prefix.clone();
                 let imported = name.ident.to_string();
                 segments.push(imported.clone());
-                self.out.push(ImportLeaf {
-                    segments,
-                    alias: Some(imported),
-                    is_glob: false,
-                    is_absolute: self.is_absolute,
-                    scope: self.scope.to_vec(),
-                });
+                self.out.push(self.leaf(segments, Some(imported), false));
             }
             UseTree::Rename(rename) => {
                 let mut segments = self.prefix.clone();
                 segments.push(rename.ident.to_string());
-                self.out.push(ImportLeaf {
-                    segments,
-                    alias: Some(rename.rename.to_string()),
-                    is_glob: false,
-                    is_absolute: self.is_absolute,
-                    scope: self.scope.to_vec(),
-                });
+                self.out
+                    .push(self.leaf(segments, Some(rename.rename.to_string()), false));
             }
-            UseTree::Glob(_) => self.out.push(ImportLeaf {
-                segments: self.prefix.clone(),
-                alias: None,
-                is_glob: true,
-                is_absolute: self.is_absolute,
-                scope: self.scope.to_vec(),
-            }),
+            UseTree::Glob(_) => self.out.push(self.leaf(self.prefix.clone(), None, true)),
             UseTree::Group(group) => {
                 for item in &group.items {
                     self.collect(item);
                 }
             }
+        }
+    }
+
+    /// Builds one import leaf attached to the current `use` item's module.
+    fn leaf(&self, segments: Vec<String>, alias: Option<String>, is_glob: bool) -> ImportLeaf {
+        ImportLeaf {
+            segments,
+            alias,
+            is_glob,
+            is_absolute: self.is_absolute,
+            scope: self.scope.to_vec(),
+            module: self.module.to_vec(),
         }
     }
 }
@@ -255,8 +270,10 @@ fn resolve_path(segments: &[String], aliases: &BTreeMap<String, Vec<String>>) ->
 
 /// Walks every path in a parsed file with the import aliases in scope.
 pub(super) struct PathScan<'a> {
-    /// File label used in diagnostics.
-    pub(super) file: &'a str,
+    /// Source label and enclosing module used in diagnostics.
+    pub(super) site: PathSite<'a>,
+    /// Canonical module path of the node being visited.
+    module: Vec<String>,
     /// Lexically grouped import aliases for this file.
     pub(super) aliases: &'a AliasTable,
     /// Findings accumulated across files.
@@ -268,15 +285,17 @@ pub(super) struct PathScan<'a> {
 }
 
 impl<'a> PathScan<'a> {
-    /// Builds a path scan for one parsed file.
+    /// Builds a path scan for one parsed file rooted at `site`.
     pub(super) fn new(
-        file: &'a str,
+        site: PathSite<'a>,
         aliases: &'a AliasTable,
         findings: &'a mut Vec<String>,
         schema_leaves: &'a mut BTreeSet<String>,
     ) -> Self {
+        let module = site.module.to_vec();
         Self {
-            file,
+            site,
+            module,
             aliases,
             findings,
             schema_leaves,
@@ -291,9 +310,13 @@ impl<'ast> Visit<'ast> for PathScan<'_> {
         let resolved =
             self.aliases
                 .resolve(self.scopes.chain(), &raw, path.leading_colon.is_some());
+        let site = PathSite {
+            file: self.site.file,
+            module: &self.module,
+        };
         check_path(
             ResolvedPath::new(&resolved),
-            self.file,
+            site,
             self.findings,
             self.schema_leaves,
         );
@@ -301,9 +324,11 @@ impl<'ast> Visit<'ast> for PathScan<'_> {
     }
 
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
+        self.module.push(item.ident.to_string());
         self.scopes.enter(true);
         visit::visit_item_mod(self, item);
         self.scopes.leave();
+        self.module.pop();
     }
 
     fn visit_block(&mut self, block: &'ast Block) {

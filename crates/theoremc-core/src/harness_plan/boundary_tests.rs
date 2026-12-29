@@ -45,7 +45,7 @@ const MODULE_SOURCES: [(&str, &str); 15] = [
 ];
 
 /// Seeded boundary contaminants: label, source, and expected finding fragment.
-const SEEDED_CASES: [(&str, &str, &str); 28] = [
+const SEEDED_CASES: [(&str, &str, &str); 31] = [
     (
         "quote import",
         "use quote::quote;\nstruct S;\n",
@@ -182,6 +182,21 @@ const SEEDED_CASES: [(&str, &str, &str); 28] = [
         "use crate::mangle::*;\nmod local { pub struct MangledAction; }\npub struct S { pub action: MangledAction }\n",
         "forbidden crate module 'mangle' in glob import",
     ),
+    (
+        "relative super generated-identifier import",
+        "use super::super::mangle::hash12;\npub fn scan() {}\n",
+        "forbidden crate module 'mangle' in path",
+    ),
+    (
+        "relative super generated-identifier glob",
+        "use super::super::mangle::*;\npub fn scan() {}\n",
+        "forbidden crate module 'mangle' in glob import",
+    ),
+    (
+        "relative super whole-crate glob",
+        "pub mod child { use super::super::super::*; pub fn scan() {} }\n",
+        "forbidden whole-crate glob import",
+    ),
 ];
 
 /// Runs the production boundary predicate over `sources`.
@@ -235,6 +250,11 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
             "the checker must reject the seeded {label}; findings: {findings:?}",
         );
     }
+}
+
+/// Reachable local-type closures follow canonical module-qualified identities.
+#[test]
+fn field_graph_uses_canonical_module_identities() {
     let transitive = BoundaryReport::from_sources(&[(
         "seeded.rs",
         "pub struct Outer { pub inner: Inner }\npub struct Inner { pub doc: crate::schema::TheoremDoc }\n",
@@ -264,6 +284,11 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
         nested_reachable.contains("harness_plan::seeded::nested::Inner"),
         "a field type declared in a nested module must belong to the reachable local-type closure: {nested_reachable:?}"
     );
+}
+
+/// Clean controls exercise the allow-lists without reporting a finding.
+#[test]
+fn clean_boundary_controls_are_accepted() {
     let clean = clean_boundary(&[(
         "clean.rs",
         "use crate::schema::TheoremName;\npub struct S { pub name: TheoremName }\n",
@@ -293,6 +318,16 @@ fn seeded_boundary_violations_are_rejected_by_the_real_checker() {
         "use crate::schema::TheoremName as Name;\nfn use_alias() {\n    let _: Name;\n}\n",
     )])
     .expect("a function block must inherit its enclosing module's allowed alias");
+    clean_boundary(&[(
+        "relative_super_allowed.rs",
+        "use super::super::schema::TheoremName;\npub struct S { pub name: TheoremName }\n",
+    )])
+    .expect("a relative super path to an allowed internal module must stay clean");
+    clean_boundary(&[(
+        "relative_super_glob_allowed.rs",
+        "use super::super::path_format::*;\nfn scan() {}\n",
+    )])
+    .expect("a relative super glob of an allowed internal module must stay clean");
 }
 
 /// The plan representation is Send and Sync despite parser crate internals.

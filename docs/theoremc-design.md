@@ -1824,8 +1824,9 @@ fifteen production module sources with `syn`. It checks every `use` tree,
 alias, and path in types and expressions; resolves aliases through module and
 block scopes; rejects crate-internal modules outside the shared allow-list
 (`canonical_action_name`, `harness_plan`, `path_format`, `rust_syntax`,
-`schema`), including glob imports from such modules and from the crate root;
-and requires every crate-local field type, resolved to its module-qualified
+`schema`), including glob imports from such modules and from the crate root and
+relative `self`/`super` paths normalized against the source module; and
+requires every crate-local field type, resolved to its module-qualified
 identity, to be a locally declared type or an allow-listed leaf. Seed controls
 exercise the same predicate that guards the production sources.
 

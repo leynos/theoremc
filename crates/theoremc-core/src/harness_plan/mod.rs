@@ -132,6 +132,10 @@ mod plan_precedence_tests;
 mod boundary_rules;
 
 #[cfg(test)]
+#[path = "boundary_fields.rs"]
+mod boundary_fields;
+
+#[cfg(test)]
 #[path = "boundary_imports.rs"]
 mod boundary_imports;
 

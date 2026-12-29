@@ -248,9 +248,11 @@ parse the module's production sources with `syn`, inspect imports, aliases, and
 field types transitively by resolved module-qualified identity (including types
 declared in nested modules), and fail on every finding, including forbidden
 glob or whole-module imports, crate-internal glob imports outside the shared
-internal-module allow-list (such as `crate::mangle::*` or `crate::*`), crate
-paths outside that allow-list, crate-local field types that are neither
-declared locally nor allow-listed leaves, and parse failures.
+internal-module allow-list (such as `crate::mangle::*`,
+`super::super::mangle::*`, or `crate::*`), crate paths outside that allow-list
+(including relative `self` and `super` paths normalized against the source
+module), crate-local field types that are neither declared locally nor
+allow-listed leaves, and parse failures.
 `harness_plan/boundary_identity_tests.rs` holds the marker-projection tests,
 and both call the same production predicate used for seeded negative controls.
 

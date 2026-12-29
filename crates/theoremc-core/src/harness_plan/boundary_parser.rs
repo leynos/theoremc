@@ -10,12 +10,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{Block, File, Item, Type};
 
+use super::boundary_fields::{FieldContext, check_field_type, field_type_identity};
 use super::boundary_imports::{
     AliasTable, ImportLeaf, ImportScan, PathScan, ScopeIds, collect_aliases, type_paths,
 };
 use super::boundary_rules::{
-    FieldContext, ResolvedPath, check_field_type, check_glob_internal_module, check_import_path,
-    check_path, field_type_identity,
+    PathSite, ResolvedPath, check_glob_internal_module, check_import_path, check_path,
+    source_module,
 };
 
 pub(super) use super::boundary_rules::{ALLOWED_SCHEMA_ITEMS, FORBIDDEN_CRATES};
@@ -40,19 +41,6 @@ struct FieldGraph {
     modules: BTreeSet<String>,
     /// Alias-resolved field-type occurrences.
     sites: Vec<FieldSite>,
-}
-
-/// Derives the canonical module path for a parsed source label.
-///
-/// The fifteen production sources live directly under `harness_plan`: `mod.rs`
-/// names that module and every other `<stem>.rs` names its child module.
-fn source_module(file: &str) -> Vec<String> {
-    let stem = file.strip_suffix(".rs").unwrap_or(file);
-    let mut segments = vec!["harness_plan".to_owned()];
-    if stem != "mod" {
-        segments.push(stem.to_owned());
-    }
-    segments
 }
 
 /// AST walker collecting local field types with their lexical scope.
@@ -152,6 +140,8 @@ impl<'ast> Visit<'ast> for FieldScan<'_> {
 struct ParsedSource {
     /// The file label used in findings.
     file: String,
+    /// Canonical module path named by the file label.
+    module: Vec<String>,
     /// The parsed syntax tree.
     syntax: File,
     /// Flattened use leaves in source order.
@@ -169,11 +159,13 @@ fn parse_source(file: &str, source: &str, findings: &mut Vec<String>) -> Option<
             return None;
         }
     };
-    let mut imports = ImportScan::default();
+    let module = source_module(file);
+    let mut imports = ImportScan::for_module(module.clone());
     imports.visit_file(&syntax);
     let aliases = collect_aliases(&imports.leaves);
     Some(ParsedSource {
         file: file.to_owned(),
+        module,
         syntax,
         leaves: imports.leaves,
         aliases,
@@ -199,32 +191,37 @@ pub(super) struct BoundaryReport {
 
 impl BoundaryReport {
     /// Records a forbidden glob import when `resolved` names one.
-    fn check_glob_import(&mut self, file: &str, resolved: &[String]) {
+    fn check_glob_import(&mut self, site: PathSite<'_>, resolved: &[String]) {
         let forbidden = resolved
             .first()
             .is_some_and(|first| FORBIDDEN_CRATES.contains(&first.as_str()))
             || resolved.iter().any(|segment| segment == "schema");
         if forbidden {
             self.findings.push(format!(
-                "{file}: forbidden glob import {}",
+                "{}: forbidden glob import {}",
+                site.file,
                 resolved.join("::")
             ));
             return;
         }
-        check_glob_internal_module(ResolvedPath::new(resolved), file, &mut self.findings);
+        check_glob_internal_module(ResolvedPath::new(resolved), site, &mut self.findings);
     }
 
     /// Checks one file's flattened imports against the boundary rules.
     fn check_imports(&mut self, file: &str, leaves: &[ImportLeaf], aliases: &AliasTable) {
         for leaf in leaves {
             let resolved = aliases.resolve(&leaf.scope, &leaf.segments, leaf.is_absolute);
+            let site = PathSite {
+                file,
+                module: &leaf.module,
+            };
             if leaf.is_glob {
-                self.check_glob_import(file, &resolved);
+                self.check_glob_import(site, &resolved);
                 continue;
             }
             check_import_path(
                 ResolvedPath::new(&resolved),
-                file,
+                site,
                 &mut self.findings,
                 &mut self.schema_leaves,
             );
@@ -240,8 +237,12 @@ impl BoundaryReport {
 
     /// Walks every path in one parsed source.
     fn scan_paths(&mut self, parsed: &ParsedSource) {
+        let site = PathSite {
+            file: &parsed.file,
+            module: &parsed.module,
+        };
         let mut scan = PathScan::new(
-            &parsed.file,
+            site,
             &parsed.aliases,
             &mut self.findings,
             &mut self.schema_leaves,
@@ -255,7 +256,7 @@ impl BoundaryReport {
         let mut scan = FieldScan {
             aliases: &parsed.aliases,
             scopes: ScopeIds::default(),
-            module: source_module(&parsed.file),
+            module: parsed.module.clone(),
             graph: &mut graph,
         };
         scan.visit_file(&parsed.syntax);
@@ -280,9 +281,13 @@ impl BoundaryReport {
                 known_types: &self.declarations,
                 declared_modules: &self.declared_modules,
             };
+            let path_site = PathSite {
+                file: &site.owner,
+                module: &site.module,
+            };
             check_path(
                 resolved,
-                &site.owner,
+                path_site,
                 &mut self.findings,
                 &mut self.schema_leaves,
             );
