@@ -725,10 +725,14 @@ The measured comparisons and estimates appear under Plan of work.
     glob, and clean controls for relative `super` paths to allowed internal
     modules through `clean_boundary`; the seeded test was split so no function
     exceeds the CodeScene large-method threshold.
-  - Validation on the repaired candidate: targeted `boundary_tests` pass,
-    `cargo fmt --all -- --check`, `make check-fmt`, explicit `mdtablefix
-    --check`, `make markdownlint`, `make nixie`, `make spelling`, and local
-    CodeScene (10.0 on all five boundary files, no delta issues) pass.
+  - Validation on the repaired candidate: targeted `boundary_tests` pass 6/6,
+    `cargo clippy -p theoremc-core --lib --tests --all-features -- -D
+    warnings` passes, `cargo fmt --all -- --check`, `make check-fmt`, explicit
+    `mdtablefix --check`, `make markdownlint` (97 files, 0 errors), `make
+    nixie`, `make spelling`, and local CodeScene (10.0 on all five boundary
+    files, no delta issues) pass. Hosted `build-test` on `ebbaae48` ran the
+    full `make test` (expand 12 passed, compile_fail 3 passed, nextest 1,976
+    passed with 2 skipped, doctests 220 passed with 6 ignored).
   - D25 was updated for the net 120 named-test lines, 4 production lines, 3
     documentation lines, and one additional changed file.
 
