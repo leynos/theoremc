@@ -730,9 +730,20 @@ The measured comparisons and estimates appear under Plan of work.
     warnings` passes, `cargo fmt --all -- --check`, `make check-fmt`, explicit
     `mdtablefix --check`, `make markdownlint` (97 files, 0 errors), `make
     nixie`, `make spelling`, and local CodeScene (10.0 on all five boundary
-    files, no delta issues) pass. Hosted `build-test` on `ebbaae48` ran the
-    full `make test` (expand 12 passed, compile_fail 3 passed, nextest 1,976
-    passed with 2 skipped, doctests 220 passed with 6 ignored).
+    files, no delta issues) pass. The full sequential local gates on the
+    code-identical `ebbaae48` tree terminate clean: `make lint` (interrogate
+    100%, yamllint, actionlint, rustdoc, Clippy, Whitaker), `make verus` (106
+    verified, 0 errors), `make typecheck`, and `make test` (expand 12 passed,
+    compile_fail 3 passed, nextest 1,974 passed with 2 skipped, doctests 220
+    passed with 6 ignored). Two earlier `make test` runs failed only the
+    `build_discovery_bdd::existing_theorem_files_are_discovered_recursively`
+    scenario because its cold fixture build exceeded the documented 540 s
+    `DEFAULT_FIXTURE_COMMAND_TIMEOUT` under shared compile-queue contention;
+    the passing run used the documented operator override
+    `THEOREMC_FIXTURE_COMMAND_TIMEOUT_SECS=1140`. Hosted `build-test` on
+    `ebbaae48` ran the full `make test` with the default deadline (expand 12
+    passed, compile_fail 3 passed, nextest 1,976 passed with 2 skipped,
+    doctests 220 passed with 6 ignored).
   - D25 was updated for the net 120 named-test lines, 4 production lines, 3
     documentation lines, and one additional changed file.
 
