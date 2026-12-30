@@ -6,7 +6,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 be kept up to date as work proceeds.
 
 Status: COMPLETE. All local gates green; PR #259 targets `main`. (Branch
-rebased onto `main` at `86e811f385ccc63c0839332c156b9dde49a84dcb`; the 4.4.1
+rebased onto `main` at `6f41719a77967ce54fed5fcea2a1d60cb591463c`; the 4.4.1
 provider landing is `ac1b305dca698380842a1699092ba66008bfe6f7`.)
 
 Branch: `5-1-1-internal-backend-neutral-harness-plan`
@@ -747,6 +747,34 @@ The measured comparisons and estimates appear under Plan of work.
   - D25 was updated for the net 120 named-test lines, 4 production lines, 3
     documentation lines, and one additional changed file.
 
+- [x] (2026-12-30) Rebased the branch onto `main` at
+  `6f41719a77967ce54fed5fcea2a1d60cb591463c`, replaying the 46 accepted branch
+  commits from the merge-base `86e811f3` with the command-scoped Weave text
+  driver override and `zdiff3` (`--merge --no-reapply-cherry-picks`). The
+  replay resolved with no conflict markers; only `.github/workflows/verus.yml`
+  and the expected shared-file merges differ textually from the old-base net
+  diff, and the per-file net diff of all 93 branch-owned files is unchanged from
+  `86e811f3..56c0599a`. Main's new requirements pertinent to this work were
+  adopted:
+  - The `make test` trybuild warm-up now also runs `construction_contracts`
+    outside the nextest timer, as `main`'s "No cold compilation in tests" rule
+    requires for every trybuild suite; the nextest group keeps the target
+    serial. `make -n test` shows the extended command and
+    `build_standard_contract` (132 tests) and `nextest_config_contract` (10
+    tests) pass.
+  - Main's [`package.metadata.df12.consumer`] entries and `consumer/canary.rs`
+    files are retained. The branch adds only the `visit` feature of the existing
+    `syn` dependency, not a crate feature or optional dependency, so no
+    `internal-features` entry is needed for the `theoremc-core` consumer check.
+  - Main's `nightly-2026-12-26` toolchain, `cargo_metadata` 0.19.2 pin,
+    `nested_fixture_preparation` priority override and fixture deadlines are
+    retained and the `.config/nextest.toml` group filter adds
+    `construction_contracts` alongside them.
+  - D25 is rebased to comparison base `6f41719a`: 93 changed non-ExecPlan files
+    (the 92 plus the `Makefile` warm-up line), configuration 26 lines and
+    documentation 158 lines; the other category totals are unchanged.
+  - The ExecPlan's current-toolchain note now reads `nightly-2026-12-26`.
+
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
   proof, adapter, and negative-control acceptance criteria are implemented and
   covered by the candidate gates, with hosted checks tracked on PR #259.
@@ -1018,35 +1046,36 @@ and current verification dependencies appear in Context and orientation.
   index, breaking ties in favour of scope. An action conflict at index 1
   therefore survives a scope error at index 2. A clean structural result
   precedes any check for a missing witness.
-- D25 (2026-12-18). Accept the size-tolerance overruns required by the
-  approved scope and the assessment repairs. Comparison base is `86e811f3`
-  (`git diff --find-renames --numstat` plus untracked files; mixed hunks
-  inspected with `git diff --unified=0`). Every category is measured
-  independently, and each changed line counted once; snapshot lines (226 in the
-  plan snapshot plus the five trybuild `.stderr` snapshots) and generated
-  lockfile lines (1) are excluded from line totals but the snapshot and
-  lockfile files are included in the changed-file count. The changed
-  non-ExecPlan file count is 92 against the 45-file tolerance; production Rust
-  is 3,171 net lines excluding Rustdoc example blocks (3,740 in the files, less
-  569 lines in fenced examples) against 1,600; fixtures are 532 net lines
-  excluding their Rustdoc example block (540 total, less 8) against 350; named
-  unit, integration, snapshot, and boundary tests are 4,657 net lines against
-  1,000; Verus specification, proofs, and mirror are 2,600 net lines (2,234 in
-  `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`) against 1,000;
-  and total code is 12,797 net Rust and Verus lines against 7,400. The
-  remaining categories are within tolerance: Rustdoc examples 577 lines
-  including 68 fence lines (509 content lines) against 650; exhaustive oracle
-  and coverage classification 867 lines (325 `plan_oracle`, 312
+- D25 (2026-12-18, re-based 2026-12-30 to `6f41719a`). Accept the
+  size-tolerance overruns required by the approved scope and the assessment
+  repairs. Comparison base is `6f41719a` (`git diff --find-renames --numstat`
+  plus untracked files; mixed hunks inspected with `git diff --unified=0`).
+  Every category is measured independently, and each changed line counted once;
+  snapshot lines (226 in the plan snapshot plus the five trybuild `.stderr`
+  snapshots) and generated lockfile lines (1) are excluded from line totals but
+  the snapshot and lockfile files are included in the changed-file count. The
+  changed non-ExecPlan file count is 93 against the 45-file tolerance;
+  production Rust is 3,171 net lines excluding Rustdoc example blocks (3,740 in
+  the files, less 569 lines in fenced examples) against 1,600; fixtures are 532
+  net lines excluding their Rustdoc example block (540 total, less 8) against
+  350; named unit, integration, snapshot, and boundary tests are 4,657 net
+  lines against 1,000; Verus specification, proofs, and mirror are 2,600 net
+  lines (2,234 in `verus/`, 52 in `verus_mirror.rs`, 314 in `mirror_support`)
+  against 1,000; and total code is 12,797 net Rust and Verus lines against
+  7,400. The remaining categories are within tolerance: Rustdoc examples 577
+  lines including 68 fence lines (509 content lines) against 650; exhaustive
+  oracle and coverage classification 867 lines (325 `plan_oracle`, 312
   `kernel_oracle_tests`, 230 `kernel_classification_tests`) against 1,100;
   property and generated tests 393 lines (149 `kernel_property_tests`, 244
   `kernel_differential_tests`) against 1,050; M1-M7 negative controls have no
   dedicated files or net lines (they are disposable one-line source mutations
-  over existing tests recorded in Progress) against 650; configuration 25 lines
-  (the two workflows, `.gitignore`, the nextest filter, and the `insta` and
-  `trybuild` manifest lines) against 200; and documentation 153 lines
-  (`docs/theoremc-design.md`, `docs/developers-guide.md`, `docs/roadmap.md`,
-  `docs/contents.md`, and `tools/verus/README.md`) against 700. Every code file
-  remains within the 400-line limit; the largest are `values.rs` (399 lines),
+  over existing tests recorded in Progress) against 650; configuration 26 lines
+  (the two workflows, `.gitignore`, the nextest filter, the `Makefile` trybuild
+  warm-up, and the `insta` and `trybuild` manifest lines) against 200; and
+  documentation 157 lines (`docs/theoremc-design.md`,
+  `docs/developers-guide.md`, `docs/roadmap.md`, `docs/contents.md`, and
+  `tools/verus/README.md`) against 700. Every code file remains within the
+  400-line limit; the largest are `values.rs` (399 lines),
   `boundary_imports.rs` (399), `operation_tests.rs` (391), `rust_type.rs` (377),
   `proofs_support.rs` (366), `identity.rs` (361), and `boundary_tests.rs`
   (348). The overruns fund the exact `L-first` and `L-renaming` proofs, the
@@ -1057,6 +1086,19 @@ and current verification dependencies appear in Context and orientation.
   findings unresolved. Date/Author: 2026-12-18, implementation agent, under the
   user's standing direction to complete all assessment repairs and merge PR
   #259.
+- D26 (2026-12-30). Rebase onto `main` at `6f41719a` and adopt its new test
+  policy. `main` requires every test that starts a compiler build to have its
+  target directory warmed before the timed suite (`AGENTS.md`, "No cold
+  compilation in tests"), and requires a `[package.metadata.df12.consumer]`
+  declaration for every published crate. The branch adds the core crate's
+  `construction_contracts` trybuild suite to the Makefile's warm-up step, keeps
+  the `theoremc-core` consumer canary (it needs no feature entry because only
+  the existing `syn` dependency gained its `visit` feature), retains `main`'s
+  `nested_fixture_preparation` priority override and fixture preparations, and
+  keeps `main`'s `nightly-2026-12-26` toolchain and `cargo_metadata` 0.19.2
+  pin. D25 is re-based to `6f41719a`; branch-owned per-file net totals are
+  otherwise unchanged. Date/Author: 2026-12-30, implementation agent, under the
+  standing direction to rebase and merge PR #259.
 
 ## Outcomes & retrospective
 
@@ -1106,7 +1148,7 @@ lease. Retain recovery refs until remote parity is confirmed.
 
 The root `theoremc` facade shares its workspace with `theoremc-core`,
 `theoremc-macros`, `theoremc-build-support`, `cargo-theorem`, `test-helpers` and
-`theoremc-runner`. The toolchain is `nightly-2026-11-30`, with library MSRV
+`theoremc-runner`. The toolchain is `nightly-2026-12-26`, with library MSRV
 1.89. Merged 4.2.1 adds Cargo metadata-backed package selection through
 `crates/cargo-theorem/src/workspace/` and the bounded injected command runner.
 Its manifest resolution supplies package context for future lowering. The pure
@@ -2138,3 +2180,8 @@ compile-time construction contracts.
   with 31 seeded cases and relative clean controls; field-type identity moved to
   `boundary_fields.rs`. D25 was updated for the net 120 named-test lines, 4
   production lines, 3 documentation lines, and one additional changed file.
+- 2026-12-30: rebased onto `main` at `6f41719a` (recovery refs retained under
+  `refs/recovery/pr259-rebase-20261230/`); replayed 46 commits with no
+  conflict; extended the `make test` trybuild warm-up to
+  `construction_contracts` (D26), documented the warm-up in the developers'
+  guide, and re-based D25 to `6f41719a`.

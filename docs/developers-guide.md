@@ -1076,6 +1076,10 @@ suite.
   a new test of that kind to the group's filter. The group is defence in depth
   beside the lock, not a substitute for it: it does not cover a direct
   `cargo test --test theorem_file_macro_bdd` run, which `make kani` uses.
+- `make test` warms the workspace's trybuild projects before nextest runs: it
+  compiles and runs `expand`, `compile_fail`, and `construction_contracts`
+  outside the timer, so nextest does not pay for a cold trybuild build. Add a
+  new trybuild suite to that warm-up step and to the nested-build group.
 - To inspect the resolved group membership by hand, run
   `cargo nextest show-config test-groups`. It rebuilds the workspace metadata,
   so it is not run from a test.

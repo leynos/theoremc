@@ -186,11 +186,12 @@ fixture-locks: ## Regenerate the committed fixture-template locks from the works
 # second, empty one.
 test: fetch ## Run tests with warnings treated as errors
 	# trybuild builds its fixtures in a tree of its own (`<target>/tests/trybuild`)
-	# that a compile never fills, so the `expand` and `compile_fail` tests would
-	# pay for them inside nextest's timer. Compile first, then run them once
-	# outside the timer, under the run's own flags.
+	# that a compile never fills, so the `expand`, `compile_fail` and
+	# `construction_contracts` tests would pay for them inside nextest's timer.
+	# Compile first, then run them once outside the timer, under the run's own
+	# flags.
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" THEOREMC_FIXTURE_CARGO_HOME="$(FIXTURE_CARGO_HOME)" $(CARGO) test --no-run $(WARM_FLAGS) $(BUILD_JOBS)
-	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" THEOREMC_FIXTURE_CARGO_HOME="$(FIXTURE_CARGO_HOME)" $(CARGO) test --workspace --all-features --test expand --test compile_fail $(BUILD_JOBS)
+	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" THEOREMC_FIXTURE_CARGO_HOME="$(FIXTURE_CARGO_HOME)" $(CARGO) test --workspace --all-features --test expand --test compile_fail --test construction_contracts $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" THEOREMC_FIXTURE_CARGO_HOME="$(FIXTURE_CARGO_HOME)" $(CARGO) nextest run $(NEXTEST_FLAGS) $(BUILD_JOBS)
 	RUSTFLAGS="$${RUSTFLAGS:+$$RUSTFLAGS }$(RUST_FLAGS) $(STANDARD_RUSTFLAGS)" THEOREMC_FIXTURE_CARGO_HOME="$(FIXTURE_CARGO_HOME)" $(CARGO) test $(DOCTEST_FLAGS) $(BUILD_JOBS)
 
