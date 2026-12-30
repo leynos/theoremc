@@ -123,7 +123,7 @@ mod referenced_types_proptests {
     use super::super::test_helpers::{DocBoilerplate, boilerplate, theorem_doc};
     use super::forall_var;
     use crate::canonical_action_name::CanonicalActionName;
-    use crate::schema::rust_type::canonical_token_stream;
+    use crate::rust_syntax::rust_type::canonical_token_stream;
     use crate::schema::{ActionSignature, SchemaError, TheoremDoc};
     use indexmap::IndexMap;
     use proptest::prelude::*;

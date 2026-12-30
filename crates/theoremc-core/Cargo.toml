@@ -18,7 +18,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde-saphyr = "2.0.0"
 indexmap = { version = "2.13.0", features = ["serde"] }
 thiserror = "2.0.18"
-syn = { version = "3.0.3", default-features = false, features = ["parsing", "full", "clone-impls", "printing"] }
+syn = { version = "3.0.3", default-features = false, features = ["parsing", "full", "clone-impls", "printing", "visit"] }
 quote = "1.0.45"
 proc-macro2 = "1.0.106"
 blake3 = "1.8.3"
@@ -29,10 +29,12 @@ the-newtype = "0.1.1"
 
 [dev-dependencies]
 googletest = "0.14.3"
+insta = "1.47.2"
 pretty_assertions = "1.4.1"
 proptest = "1.11.0"
 rstest = "0.28.0"
 tempfile = "3.27.0"
+trybuild = { version = "1.0.116", features = ["diff"] }
 
 [lints]
 workspace = true

@@ -1,6 +1,7 @@
 name: Verus
 
-# The command runner's capture and binding kernels are proved in `verus/`.
+# The command runner's capture and binding kernels, and the harness plan's flat
+# scope kernel, are proved in `verus/`.
 # `make verus` is deliberately outside `all`, `test`, and `lint` because it
 # needs a pinned prover download; the mirror tripwire in
 # `crates/theoremc-runner/tests/verus_mirror.rs` keeps the ordinary test gate
@@ -17,6 +18,10 @@ on:
       - 'tools/rust-prover-tools/**'
       - 'crates/theoremc-runner/src/capture.rs'
       - 'crates/theoremc-runner/src/binding_kernel.rs'
+      - 'crates/theoremc-core/src/harness_plan/**'
+      - 'crates/theoremc-runner/tests/verus_mirror.rs'
+      - 'crates/theoremc-runner/tests/mirror_support/**'
+      - 'tests/verus_makefile_contract.rs'
       - 'Makefile'
       - '.github/workflows/verus.yml'
 
@@ -49,7 +54,7 @@ jobs:
         with:
           tools: verus
           runner-image: ubuntu2404
-      - name: Verify the runner kernels
+      - name: Verify the kernels
         run: make verus
 
   # Raise an issue when a scheduled run fails, and comment on that issue while
