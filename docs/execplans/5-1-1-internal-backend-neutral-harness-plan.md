@@ -772,7 +772,7 @@ The measured comparisons and estimates appear under Plan of work.
     `construction_contracts` alongside them.
   - D25 is rebased to comparison base `6f41719a`: 93 changed non-ExecPlan files
     (the 92 plus the `Makefile` warm-up line), configuration 26 lines and
-    documentation 158 lines; the other category totals are unchanged.
+    documentation 157 lines; the other category totals are unchanged.
   - The ExecPlan's current-toolchain note now reads `nightly-2026-12-26`.
 
 - [x] (2026-12-18) Roadmap item 5.1.1 is checked in `docs/roadmap.md`; its
