@@ -1793,6 +1793,11 @@ describes every key. When a feature is added that enables an optional
 dependency, or that holds `dependency/feature`, name it in the default set, in
 a feature set or in `internal-features` with a reason.
 
+CI runs the check in `.github/workflows/fresh-consumer.yml`, on every pull
+request that changes more than documentation, and weekly, because a
+dependency's release can break a consumer with no change here. A failed weekly
+run raises an issue. The check is not required for merging.
+
 `cargo-theorem` uses `cargo_metadata` 0.19. Version 0.22 and later depend on
 `cargo-platform` 0.3, whose newest releases need a later Rust than 1.89, so a
 fresh resolution fails. Dependabot ignores those versions. Lift the ignore when
