@@ -42,15 +42,19 @@ MDTABLEFIX ?= mdtablefix
 MDTABLEFIX_SELECT = --git --include-untracked
 MDTABLEFIX_RULES = --wrap --renumber --breaks --ellipsis --fences
 
+# Every uv call goes through the vendored helper, which cleans the environment,
+# uses the global uv cache, runs offline first and goes online at most once. See
+# https://github.com/leynos/shared-actions/tree/main/uv_gate for the contract.
+UV_GATE ?= python3 scripts/uv_gate.py
 UV ?= uv
-UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
+# The helper finds uv on PATH, so a caller's UV=/path/to/uv is honoured by putting
+# that uv's directory first on PATH for every recipe.
+export PATH := $(if $(findstring /,$(UV)),$(patsubst %/,%,$(dir $(UV))):)$(PATH)
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
 # commit, so a fix is a pin bump. `.github/cv005.toml` holds this repository's
 # only parameters.
 CV005_CONTRACTS_REF ?= 88977798a5c3bae1549afb99642529488c665276
-CV005_CONTRACTS = $(UV_ENV) $(UV) tool run --python 3.13 \
-	--from 'git+https://github.com/leynos/shared-actions@$(CV005_CONTRACTS_REF)\#subdirectory=packages/cv005-contracts' \
-	cv005-contracts
+CV005_CONTRACTS = $(UV_GATE) tool --python 3.13 --from 'git+https://github.com/leynos/shared-actions@$(CV005_CONTRACTS_REF)\#subdirectory=packages/cv005-contracts' -- cv005-contracts
 
 # The development build standard (concordat rule `rust-build-defaults`):
 # the parallel rustc frontend and, on Linux, the mold linker. An assigned
@@ -82,8 +86,7 @@ msrv: ## Check the workspace minimum supported Rust version
 override PROVER_TOOLS_REF := $(strip $(shell awk '/^ref:/ { print $$2; exit }' tools/rust-prover-tools/REF))
 ifeq ($(origin PROVER_TOOLS_CONTRACT_TEST)$(origin PROVER_TOOLS),command linecommand line)
 else
-override PROVER_TOOLS := $(UV) tool run --python 3.14 \
-	--from git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF) prover-tools
+override PROVER_TOOLS := $(UV_GATE) tool --python 3.14 --from git+https://github.com/leynos/rust-prover-tools@$(PROVER_TOOLS_REF) -- prover-tools
 endif
 # The prebuilt Kani covers Linux x86_64 only, so any other host builds it.
 KANI_HOST_KERNEL := $(shell uname -s)
@@ -207,8 +210,8 @@ target/%/$(TARGET): ## Build binary in debug or release mode
 # INTERROGATE_TARGETS; add a new Python directory there. No `--python` pin: a
 # managed interpreter would be downloaded.
 INTERROGATE_VERSION ?= 1.7.0
-INTERROGATE_TARGETS ?= tools
-INTERROGATE = $(UV_ENV) $(UV) tool run --from 'interrogate==$(INTERROGATE_VERSION)' interrogate --fail-under 100
+INTERROGATE_TARGETS ?= tools scripts
+INTERROGATE = $(UV_GATE) tool --from 'interrogate==$(INTERROGATE_VERSION)' -- interrogate --fail-under 100
 
 # To list each undocumented definition, run
 # `make interrogate INTERROGATE_TARGETS="-vv tools"`.
@@ -258,7 +261,7 @@ SPELLING_BUILDER ?= git+https://github.com/leynos/typos-config-builder.git
 SPELLING_BUILDER_REF ?= v0.1.3
 SPELLING_REPOSITORY ?= .
 SPELLING_SCOPE ?= all
-SPELLING_COMMAND = $(UV_ENV) "$(UV)" tool run --python 3.14 \
+SPELLING_COMMAND = "$(UV)" tool run --python 3.14 \
 	--from "$(SPELLING_BUILDER)@$(SPELLING_BUILDER_REF)" \
 	typos-config-builder gate --repository "$(SPELLING_REPOSITORY)" --scope $(SPELLING_SCOPE)
 
@@ -266,8 +269,8 @@ spelling: ## Check spelling and shared phrase corrections
 	$(SPELLING_COMMAND)
 
 check-adr-rfc-names: ## Check ADR/RFC filenames, serials, titles, and local links
-	$(UV_ENV) $(UV) run --python 3.13 --with 'pytest==8.4.2' --with 'hypothesis==6.170.15' -- python -B -m pytest tools/test_check_adr_rfc_names.py tools/test_adr_rfc_properties.py tools/test_adr_rfc_command.py
-	$(UV_ENV) $(UV) run --python 3.13 -- python -B tools/check_adr_rfc_names.py
+	PYTHONDONTWRITEBYTECODE=1 $(UV_GATE) tool --python 3.13 --from 'pytest==8.4.2' --with 'hypothesis==6.170.15' -- pytest tools/test_check_adr_rfc_names.py tools/test_adr_rfc_properties.py tools/test_adr_rfc_command.py
+	$(UV_GATE) run --python 3.13 -- python -B tools/check_adr_rfc_names.py
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \

@@ -12,6 +12,9 @@ schema = 1
 
 [patterns]
 ignore = [
+  # The vendored uv_gate.py names uv's colour variables; the file is
+  # byte-for-byte canonical, so exempt those two names.
+  '\b(NO|FORCE)_COLOR\b',
   # The linker name in inline code, as in `mold` linker.
   '`mold`',
   # The linker flag, including the split `-C` form in the build fixtures.
