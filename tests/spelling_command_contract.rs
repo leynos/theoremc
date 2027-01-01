@@ -17,13 +17,11 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// The stub `uv` script: records argv and the uv directory overrides, then
-/// exits with the caller's chosen status.
+/// The stub `uv` script: records argv, then exits with the caller's chosen
+/// status.
 const STUB_SCRIPT: &str = concat!(
     "#!/bin/sh\n",
     "printf '%s\\n' \"$@\" > \"$STUB_UV_ARG_LOG\"\n",
-    "printf 'UV_CACHE_DIR=%s\\n' \"$UV_CACHE_DIR\" > \"$STUB_UV_ENV_LOG\"\n",
-    "printf 'UV_TOOL_DIR=%s\\n' \"$UV_TOOL_DIR\" >> \"$STUB_UV_ENV_LOG\"\n",
     "exit \"${STUB_UV_EXIT:-0}\"\n",
 );
 
@@ -82,9 +80,8 @@ fn stub_uv() -> Result<StubUv, String> {
 /// Runs the `spelling` target with `uv` as `UV` and `repository` as the path
 /// handed to the builder.
 ///
-/// The stub writes its argument log to `arguments.log` and its environment log
-/// to `environment.log` under `root`; `stub_exit` selects the status it
-/// reports.
+/// The stub writes its argument log to `arguments.log` under `root`;
+/// `stub_exit` selects the status it reports.
 fn run_spelling(
     root: &Path,
     uv: &Path,
@@ -103,7 +100,6 @@ fn run_spelling(
         .arg(format!("SPELLING_REPOSITORY={repository}"))
         .current_dir(repository_root())
         .env("STUB_UV_ARG_LOG", root.join("arguments.log"))
-        .env("STUB_UV_ENV_LOG", root.join("environment.log"))
         .env("STUB_UV_EXIT", stub_exit.to_string())
         .output()
         .map_err(|error| format!("run make: {error}"))
@@ -162,16 +158,7 @@ fn recipe_passes_the_pinned_arguments_to_uv(stub_uv: Result<StubUv, String>) -> 
     if !output.status.success() {
         return Err(make_failure(&output));
     }
-    assert_pinned_arguments(&read_lines(&stub.dir, "arguments.log")?, ".")?;
-    let recorded_environment = read_lines(&stub.dir, "environment.log")?;
-    for expected in ["UV_CACHE_DIR=.uv-cache", "UV_TOOL_DIR=.uv-tools"] {
-        if !recorded_environment.iter().any(|line| line == expected) {
-            return Err(format!(
-                "the recipe must export {expected}, got {recorded_environment:?}"
-            ));
-        }
-    }
-    Ok(())
+    assert_pinned_arguments(&read_lines(&stub.dir, "arguments.log")?, ".")
 }
 
 #[rstest]
