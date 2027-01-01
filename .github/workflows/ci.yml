@@ -70,7 +70,7 @@ jobs:
       - name: Install Whitaker
         uses: leynos/shared-actions/.github/actions/install-whitaker@0eabb6bc07148981de5da395e30cd78d83f5c7c2
       - name: Install the YAML lint tools
-        uses: leynos/shared-actions/.github/actions/install-yaml-lint@62a957a438b6de45c1b7dc797b9289043b7b5daa
+        uses: leynos/shared-actions/.github/actions/install-yaml-lint@cf35217c1372ad9ab76a841fb642b84ee3b98da7
       - name: Lint
         run: make lint
       - name: Typecheck
