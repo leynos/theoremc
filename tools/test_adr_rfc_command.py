@@ -149,7 +149,10 @@ def test_make_target_executes_both_checks_with_pinned_interpreter(
     log = tmp_path / "uv-calls.log"
     stub = tmp_path / "uv"
     stub.write_text(
-        '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$UV_LOG"\n',
+        "#!/bin/sh\n"
+        # The uv helper asks uv where its cache is before anything else.
+        'case "$*" in *"cache dir") printf \'%s\\n\' "$UV_LOG.cache"; exit 0;; esac\n'
+        'printf \'%s\\n\' "$*" >> "$UV_LOG"\n',
         encoding="utf-8",
     )
     stub.chmod(0o755)
@@ -165,11 +168,15 @@ def test_make_target_executes_both_checks_with_pinned_interpreter(
     )
 
     assert result.returncode == 0, result.stderr
-    commands = log.read_text(encoding="utf-8").splitlines()
+    commands = [
+        command
+        for command in log.read_text(encoding="utf-8").splitlines()
+        if not command.endswith("python -I -c pass")  # the helper's tool probe
+    ]
     assert len(commands) == 2, commands
     assert all("--python 3.13" in command for command in commands), commands
     assert any(
-        "-m pytest tools/test_check_adr_rfc_names.py" in command
+        "pytest tools/test_check_adr_rfc_names.py" in command
         for command in commands
     ), commands
     assert any(
