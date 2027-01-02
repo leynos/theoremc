@@ -19,7 +19,8 @@ pub struct PreparedSuite {
 /// ```no_run
 /// # fn example(root: &cap_std::fs_utf8::Dir) -> Result<(), theoremc_build::PrepareError> {
 /// let suite = theoremc_build::prepare_suite(root)?;
-/// assert_eq!(suite.has_theorems(), suite.theorem_files().next().is_some());
+/// assert_eq!(suite.has_theorems(), suite.theorem_files().next().is_some(),
+///            "presence must match the discovered paths");
 /// # Ok(()) }
 /// ```
 /// # Errors

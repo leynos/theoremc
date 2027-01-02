@@ -376,7 +376,7 @@ budgets are unchanged.
   copies and regenerated both locks. All local gates passed.
 - [x] `EP-M1` ADR-0023, ADR-0022 amendment, atomic rename to `theoremc-build`,
   fixture templates and locks, removal of copied sources.
-- [ ] `EP-M2` capability-based direct API, test-support corpus, directive
+- [x] `EP-M2` capability-based direct API, test-support corpus, directive
   rendering, and the build-script boundary.
 - [ ] `EP-M3` `theoremc::build` facade, parity and behavioural tests.
 - [ ] `EP-M4` documentation closure and roadmap update.
@@ -1713,6 +1713,13 @@ deleted afterwards. Fixture crates are temporary directories cleaned
 automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
+
+EP-M2 at `015c77a9` passed all local gates, including 2,016 nextest cases (two
+skipped) and workspace doctests. Review prompted clearer assertions, shared
+setup, and portable generated names. Windows uses a typographic quote in place
+of a forbidden ASCII quote. The trailing-space directory case is omitted on
+Windows. The pure directive tests exercise unsafe names on every host, while
+Unix also creates them on disk.
 
 EP-M2 focused evidence (2027-01-02):
 

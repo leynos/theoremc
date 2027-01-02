@@ -68,7 +68,7 @@ fn populate(root: &Dir, inputs: &[Input]) -> std::io::Result<BTreeSet<Vec<String
         let mut path = vec!["theorems".to_owned()];
         path.extend((0..*depth).map(|part| format!("dir{part}")));
         root.create_dir_all(path.join("/"))?;
-        path.push(format!("{name}-{index}.theorem"));
+        path.push(format!("file-{name}-{index}.theorem"));
         root.write(path.join("/"), "document")?;
         expected.insert(path);
     }
@@ -161,7 +161,9 @@ fn prepared_suite_matches_segment_order_oracle() {
     .expect("write generated tree classification diagnostics");
 }
 
+/// Unix permits trailing spaces and line feeds in directory names.
 /// Generated unusual directory names keep theorem presence and root coverage.
+#[cfg(unix)]
 #[test]
 fn generated_unrepresentable_watches_are_visible() {
     let mut runner = property_runner(64);

@@ -3,8 +3,12 @@ use super::*;
 use crate::BuildDiagnosticCode;
 use camino::Utf8PathBuf;
 use rstest::rstest;
+/// Retain the temporary directory alongside its capability and Cargo paths.
+type Fixture = (tempfile::TempDir, Dir, BuildScriptContext);
+
 /// Context and capability share one temporary root.
-fn fixture() -> (tempfile::TempDir, Dir, BuildScriptContext) {
+#[rstest::fixture]
+fn sandbox() -> Fixture {
     let temp = tempfile::tempdir().expect("temporary root");
     let path = Utf8PathBuf::from_path_buf(temp.path().to_path_buf()).expect("UTF-8 root");
     let root = Dir::open_ambient_dir(&path, ambient_authority()).expect("root capability");
@@ -15,8 +19,8 @@ fn fixture() -> (tempfile::TempDir, Dir, BuildScriptContext) {
 #[rstest]
 #[case(false)]
 #[case(true)]
-fn late_failure_emits_only_error(#[case] root_file: bool) {
-    let (_temp, root, context) = fixture();
+fn late_failure_emits_only_error(sandbox: Fixture, #[case] root_file: bool) {
+    let (_temp, root, context) = sandbox;
     if root_file {
         root.write("theorems", "").expect("file root");
     } else {
@@ -40,9 +44,9 @@ fn late_failure_emits_only_error(#[case] root_file: bool) {
         "classified failure: {output}"
     );
 }
-#[test]
-fn success_emits_expected_root_watch() {
-    let (_temp, _root, context) = fixture();
+#[rstest]
+fn success_emits_expected_root_watch(sandbox: Fixture) {
+    let (_temp, _root, context) = sandbox;
     let mut bytes = Vec::new();
     assert_eq!(
         run_build_script(Ok(context), &mut bytes),
@@ -75,8 +79,8 @@ fn missing_environment_is_one_error() {
     );
 }
 /// Writer failures are distinct from a service failure for stderr fallback.
-#[test]
-fn failing_writer_returns_output_failure() {
+#[rstest]
+fn failing_writer_returns_output_failure(sandbox: Fixture) {
     struct Broken;
     impl Write for Broken {
         fn write(&mut self, _: &[u8]) -> io::Result<usize> {
@@ -86,7 +90,7 @@ fn failing_writer_returns_output_failure() {
             Ok(())
         }
     }
-    let (_temp, _root, context) = fixture();
+    let (_temp, _root, context) = sandbox;
     assert_eq!(
         run_build_script(Ok(context), &mut Broken),
         RunStatus::OutputFailure,
@@ -98,7 +102,7 @@ fn failing_writer_returns_output_failure() {
 #[test]
 fn corpus_matches_the_boundary() {
     for case in crate::test_support::CORPUS {
-        let (_temp, root, context) = fixture();
+        let (_temp, root, context) = sandbox::default();
         crate::test_support::materialize(case, &root).expect("materialize corpus");
         let mut bytes = Vec::new();
         let status = run_build_script(Ok(context), &mut bytes);
@@ -118,8 +122,8 @@ fn corpus_matches_the_boundary() {
     }
 }
 /// Flush is part of the output contract even when all bytes were accepted.
-#[test]
-fn failing_flush_returns_output_failure() {
+#[rstest]
+fn failing_flush_returns_output_failure(sandbox: Fixture) {
     struct NoFlush(Vec<u8>);
     impl Write for NoFlush {
         fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -130,7 +134,7 @@ fn failing_flush_returns_output_failure() {
             Err(io::Error::other("flush failed"))
         }
     }
-    let (_temp, _root, context) = fixture();
+    let (_temp, _root, context) = sandbox;
     let mut writer = NoFlush(Vec::new());
     assert_eq!(
         run_build_script(Ok(context), &mut writer),
@@ -143,9 +147,9 @@ fn failing_flush_returns_output_failure() {
     );
 }
 /// Opening the output capability fails before any successful directives escape.
-#[test]
-fn inaccessible_output_has_one_classified_error() {
-    let (_temp, root, context) = fixture();
+#[rstest]
+fn inaccessible_output_has_one_classified_error(sandbox: Fixture) {
+    let (_temp, root, context) = sandbox;
     root.remove_dir("out").expect("remove output precondition");
     let mut bytes = Vec::new();
     assert_eq!(
@@ -161,8 +165,8 @@ fn inaccessible_output_has_one_classified_error() {
     );
 }
 /// The complete response is handed to the sink once and flushed once.
-#[test]
-fn success_uses_one_write_and_flush() {
+#[rstest]
+fn success_uses_one_write_and_flush(sandbox: Fixture) {
     #[derive(Default)]
     struct Recorded {
         writes: usize,
@@ -180,7 +184,7 @@ fn success_uses_one_write_and_flush() {
             Ok(())
         }
     }
-    let (_temp, _root, context) = fixture();
+    let (_temp, _root, context) = sandbox;
     let mut sink = Recorded::default();
     assert_eq!(
         run_build_script(Ok(context), &mut sink),

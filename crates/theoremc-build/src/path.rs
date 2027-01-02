@@ -21,21 +21,14 @@ mod tests {
 
     use super::join;
 
-    #[test]
-    fn joined_paths_keep_forward_slashes_and_unicode_segments() {
+    #[rstest::rstest]
+    #[case("theorems/with space", "λ.theorem", "theorems/with space/λ.theorem")]
+    #[case("", "case.theorem", "case.theorem")]
+    fn relative_join(#[case] parent: &str, #[case] name: &str, #[case] expected: &str) {
         assert_eq!(
-            join(Utf8Path::new("theorems"), "with space/λ.theorem"),
-            Utf8Path::new("theorems/with space/λ.theorem").to_path_buf(),
+            join(Utf8Path::new(parent), name).as_str(),
+            expected,
             "relative joins preserve UTF-8 and slash separators"
-        );
-    }
-
-    #[test]
-    fn empty_parent_joins_to_the_entry() {
-        assert_eq!(
-            join(Utf8Path::new(""), "case.theorem"),
-            Utf8Path::new("case.theorem").to_path_buf(),
-            "root entries remain crate relative"
         );
     }
 }

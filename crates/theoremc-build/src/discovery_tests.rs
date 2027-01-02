@@ -120,14 +120,17 @@ fn theorem_root_file_returns_not_directory_error() {
 
     match &error {
         BuildDiscoveryError::TheoremRootNotDirectory { path } => {
-            assert_eq!(path.as_str(), "theorems");
+            assert_eq!(path.as_str(), "theorems", "report the rejected root");
         }
         other => {
             panic!("expected TheoremRootNotDirectory error, got {other:?}");
         }
     }
 
-    assert_eq!(message, "theorem root \"theorems\" is not a directory");
+    assert_eq!(
+        message, "theorem root \"theorems\" is not a directory",
+        "name the rejected theorem root"
+    );
 }
 
 #[test]
@@ -303,7 +306,8 @@ fn not_directory_error_display() {
     };
     assert_eq!(
         error.to_string(),
-        "theorem root \"theorems\" is not a directory"
+        "theorem root \"theorems\" is not a directory",
+        "the diagnostic identifies the non-directory root"
     );
     assert!(
         std::error::Error::source(&error).is_none(),

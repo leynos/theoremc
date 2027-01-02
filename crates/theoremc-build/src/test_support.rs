@@ -92,6 +92,9 @@ pub const CORPUS: &[BuildCase] = &[
         name: "unusual_names",
         entries: &[
             Entry::File("theorems/space name.theorem", b"s"),
+            #[cfg(windows)]
+            Entry::File("theorems/quote”name.theorem", b"q"),
+            #[cfg(not(windows))]
             Entry::File("theorems/quote\"name.theorem", b"q"),
             Entry::File("theorems/é.theorem", b"u"),
         ],
@@ -100,11 +103,15 @@ pub const CORPUS: &[BuildCase] = &[
             "cargo::rustc-check-cfg=cfg(theoremc_has_theorems)",
             "cargo::rustc-cfg=theoremc_has_theorems",
             "cargo::rerun-if-changed=theorems",
+            #[cfg(windows)]
+            "cargo::rerun-if-changed=theorems/quote”name.theorem",
+            #[cfg(not(windows))]
             "cargo::rerun-if-changed=theorems/quote\"name.theorem",
             "cargo::rerun-if-changed=theorems/space name.theorem",
             "cargo::rerun-if-changed=theorems/é.theorem",
         ],
     },
+    #[cfg(not(windows))]
     BuildCase {
         name: "unwatched_directory",
         entries: &[Entry::File("theorems/trailing /one.theorem", THEOREM)],
@@ -121,6 +128,9 @@ pub const CORPUS: &[BuildCase] = &[
         name: "mixed_tree",
         entries: &[
             Entry::File("theorems/z.theorem", THEOREM),
+            #[cfg(windows)]
+            Entry::File("theorems/a nested/quote”é.theorem", THEOREM),
+            #[cfg(not(windows))]
             Entry::File("theorems/a nested/quote\"é.theorem", THEOREM),
             Entry::File("theorems/bidi-\u{202e}.theorem", THEOREM),
             Entry::File("theorems/ignored.txt", b"x"),
@@ -131,6 +141,9 @@ pub const CORPUS: &[BuildCase] = &[
             "cargo::rustc-cfg=theoremc_has_theorems",
             "cargo::rerun-if-changed=theorems",
             "cargo::rerun-if-changed=theorems/a nested",
+            #[cfg(windows)]
+            "cargo::rerun-if-changed=theorems/a nested/quote”é.theorem",
+            #[cfg(not(windows))]
             "cargo::rerun-if-changed=theorems/a nested/quote\"é.theorem",
             "cargo::rerun-if-changed=theorems/bidi-\u{202e}.theorem",
             "cargo::rerun-if-changed=theorems/z.theorem",
