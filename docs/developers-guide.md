@@ -23,9 +23,9 @@ erode these boundaries and make the codebase harder to reason about.
 - [ADR-0003: Architectural boundary enforcement](
   adrs/adr-0003-architectural-boundary-enforcement-for-schema-layers.md) —
   enforces layered schema boundaries and anti-corruption constraints
-- [ADR-0008: Workspace build-support
-  boundary](adrs/adr-0008-workspace-build-support-boundary.md) — assigns
-  discovery and generated-suite writing to the internal build-support crate
+- [ADR-0023: Reusable theoremc-build library and stable build-script
+  boundary](adrs/adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md)
+  — defines the reusable discovery and suite-rendering API
 
 ## Scope
 
@@ -41,104 +41,71 @@ in the design specification take precedence if wording diverges.
 
 ### 1.1 Build dependencies
 
-The root-level `build.rs` script runs during `cargo build`. Its only direct
-build dependency is the workspace-internal `theoremc-build-support` crate,
-declared under `[build-dependencies]` in the root `Cargo.toml`:
+The root `build.rs` uses the `theoremc-build` package as a build dependency.
+Its library crate is named `theoremc_build`. `theoremc` is the adopter-facing
+build dependency and re-exports the stable build-script function.
 
 **Table:** Build dependencies
 
-| Crate                    | Purpose                                               |
-| ------------------------ | ----------------------------------------------------- |
-| `theoremc-build-support` | Discovery, suite generation, and Cargo rerun metadata |
+| Crate            | Purpose                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| `theoremc-build` | Capability-based theorem discovery, suite generation, Cargo directives, and build-script adapter |
 
-The support crate owns its build implementation dependencies: `camino`,
-`cap-std`, and `thiserror` are in its `[dependencies]`; `rstest` and `tempfile`
-are test-only `[dev-dependencies]`. Some of these crates also appear in the
-root package's `[dev-dependencies]` for root tests; that does not make them
-direct dependencies of `build.rs`. Cargo compiles the support crate and its
-normal dependencies for the host toolchain, not the target.
+`theoremc-build` owns its build implementation dependencies, including `camino`,
+`cap-std`, and `thiserror`. Cargo compiles it and its normal dependencies for
+the host toolchain.
 
 ### 1.2 Build script entrypoint (`build.rs`)
 
-The minimal build-script entrypoint calls
-`theoremc_build_support::BuildScriptContext::from_cargo_env()` and then
-`theoremc_build_support::prepare_build_script(&context)`. The context holds the
-two paths Cargo supplies; capturing them first is what keeps the rest of the
-crate free of environment reads, as
-[ADR-0022](adrs/adr-0022-environment-seam-boundaries.md) requires. Preparation
-then:
+The repository build script calls
+`theoremc_build::emit_suite_from_env_or_exit()`. Adopter build scripts call the
+same function through `theoremc::build::emit_suite_from_env_or_exit()`. The
+adapter captures `CARGO_MANIFEST_DIR` and `OUT_DIR` once at
+`BuildScriptContext::from_cargo_env`, opens the crate root and output directory
+with ambient authority, and passes capability handles into the library API.
 
-1. delegates to `theoremc_build_support::discover_theorem_inputs()` with the
-   context's manifest directory,
-2. writes `<out_dir>/theorem_suite.rs` via
-   `theoremc_build_support::write_theorem_suite()`, containing
-   `theorem_file!("path/to/file.theorem");` invocations for each discovered
-   theorem,
-3. returns `BuildScriptOutput` with theorem presence and ordered rerun paths.
+`prepare_suite(&crate_root)` discovers the fixed `theorems` directory and
+returns a `PreparedSuite`. `PreparedSuite::write_to(&out_dir)` writes
+`theorem_suite.rs`; `cargo_directives()` returns the successful Cargo directive
+block. The adapter emits the cfg declaration, enables `theoremc_has_theorems`
+when needed, emits representable rerun paths and warns about paths Cargo cannot
+represent exactly.
 
-`from_cargo_env` is the crate's single process-environment read. It reads
-`CARGO_MANIFEST_DIR` before `OUT_DIR` and stops at the first failure, so an
-error names the variable that actually failed. Tests build a context from
-temporary directories with `BuildScriptContext::new`, or through the private
-`from_lookup` with a stub reader; none of them changes the process environment.
+`BuildScriptContext::from_cargo_env` is the only process-environment read for
+this boundary. Tests use explicit values or the private stub-reader seam.
 
-The root `build.rs` adapter registers the theorem cfg with
-`cargo::rustc-check-cfg`, emits `cargo::rustc-cfg=theoremc_has_theorems` when
-the support output contains theorems, and prints `cargo::rerun-if-changed=`
-lines from the returned paths.
+The library takes capability-scoped filesystem handles. Callers must provide
+exclusive ownership of the output directory during `write_to`, because it
+replaces `theorem_suite.rs` through a reserved sibling temporary file. The
+writer cleans up that temporary entry on failure without following links.
 
-Discovery and suite generation belong to the workspace-internal
-`theoremc-build-support` crate. `build.rs` uses this crate as a build
-dependency, and direct unit tests live with it. Root behavioural tests name it
-by path from their generated fixture manifests and do not copy it, so they
-exercise the same Cargo crate boundary as the production build script and the
-shared fixture target compiles the crate once (see
-[ADR-0020](adrs/adr-0020-serialize-and-bound-fixture-cargo-commands.md)). Do
-not share build-support source via `#[path]`: build support may move internally
-without coupling the build script, the root library, and tests to file
-placement.
+### 1.3 Build discovery and suite generation
 
-### 1.3 Build-support discovery module (`crates/theoremc-build-support/src/discovery.rs`)
+`theoremc-build` discovers `.theorem` files beneath `theorems`, rejects
+symbolic links, and produces crate-relative paths with `/` separators. Paths
+sort segment-wise by UTF-8 bytes. `PreparedSuite` exposes generated source, the
+discovered theorem paths, ordered rerun paths, theorem presence, and the
+successful directive block.
 
-The `BuildDiscovery` struct returned by `discover_theorem_inputs()` carries two
-ordered vectors:
+A path containing a line break or ending in Unicode whitespace cannot be
+represented exactly in Cargo's line-based rerun directive. The suite retains
+that theorem, omits its individual watch, and emits a warning. The root watch
+still covers changes beneath `theorems`. Emitting a rerun directive disables
+Cargo's default rerun on arbitrary package files, so future build-script
+commands must define watch coverage deliberately.
 
-- `theorem_files` — crate-relative `.theorem` file paths, sorted
-  lexicographically and normalized to forward slashes.
-- `watched_directories` — directories emitted as
-  `cargo::rerun-if-changed` targets, including the root `theorems` directory
-  and any nested subdirectories containing theorem files.
-
-The build-support crate exposes this API only for workspace build integration.
-It is not re-exported from the public `theoremc` library surface, so downstream
-consumers must not depend on it.
-
-#### Error handling
-
-`BuildDiscoveryError` is a workspace-internal, `thiserror`-derived error enum
-with two variants:
-
-- `Io` — wraps a `std::io::Error` together with a human-readable
-  operation label and the path that failed.
-- `TheoremRootNotDirectory` — the `theorems` path exists but is not a
-  directory.
-
-An absent `theorems/` directory is not an error; it returns a root-only watch
-set so Cargo can detect when the directory is created later.
-
-#### Suite generation (Task 3.1.2)
-
-Task 3.1.1 (see
-[`execplans/3-1-1-build-rs-scanning-of-theorems.md`](execplans/3-1-1-build-rs-scanning-of-theorems.md))
-introduced discovery and Cargo invalidation; Task 3.1.2 added generated-suite
-writing. ADR-0008 records the current ownership boundary: the
-`theoremc-build-support` crate performs discovery and writes
-`OUT_DIR/theorem_suite.rs` with `theorem_file!("...")` invocations. The root
-`build.rs` adapter emits the cfg and rerun metadata from the returned
-`BuildScriptOutput`. The hidden `__theoremc_generated_suite` module in
-`src/lib.rs` imports the real `theorem_file!` proc macro before including the
-generated suite. Task 3.2.1 keeps the generated callsites unchanged while the
-per-file expansion logic belongs to `crates/theoremc-macros`.
+Build failures have operation-specific `PrepareError` and `WriteError` types.
+The environment and directory-opening error is private to the adapter. Stable
+`BuildDiagnosticCode` values identify failures; rendered messages are not a
+compatibility contract. ADR-0023 records this boundary and reuse policy.
+`PreparedSuite::theorem_files()` yields crate-relative `.theorem` paths in
+segment-wise UTF-8 byte order. `rerun_paths()` yields watched directories, then
+theorem files. An absent `theorems/` directory is valid and produces a
+root-only watch, allowing Cargo to notice later creation. Symbolic links are
+rejected. Unrepresentable individual watches are omitted with a warning while
+the root watch remains. The generated suite callsites are included by the hidden
+`__theoremc_generated_suite` module. Expansion belongs to
+`crates/theoremc-macros`.
 
 ## 2. Module architecture
 
@@ -148,15 +115,15 @@ The crate follows the layer boundaries enforced by Architecture Decision Record
 
 **Table:** Module layers and responsibilities
 
-| Layer         | Crate                    | Modules                                                | Responsibility                                                                       |
-| ------------- | ------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Domain        | `theoremc-core`          | `canonical_action_name.rs`                             | Shared canonical action-name grammar and newtype                                     |
-| Schema        | `theoremc-core`          | `schema/loader/`, `schema/raw/`, `schema/validate*.rs` | YAML loading, span-aware conversion, duplicate-key diagnostics, and validation       |
-| Mangle        | `theoremc-core`          | `mangle*.rs`                                           | Deterministic identifier generation                                                  |
-| Cross-cutting | `theoremc-core`          | `collision.rs`                                         | Collision detection across schema and mangle                                         |
-| Proc-macro    | `theoremc-macros`        | `lib.rs`, `query.rs`, `render.rs`, `error.rs`          | Macro entry points, semantic query phase, token rendering, and expansion diagnostics |
-| Lowering      | `theoremc`               | `arg_lowering.rs`                                      | Test-gated prototype for converting semantic values to Rust token trees              |
-| Build         | `theoremc-build-support` | `discovery.rs`, `suite.rs`; root `build.rs`            | Theorem file discovery, suite generation, and Cargo change tracking                  |
+| Layer         | Crate             | Modules                                                | Responsibility                                                                       |
+| ------------- | ----------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Domain        | `theoremc-core`   | `canonical_action_name.rs`                             | Shared canonical action-name grammar and newtype                                     |
+| Schema        | `theoremc-core`   | `schema/loader/`, `schema/raw/`, `schema/validate*.rs` | YAML loading, span-aware conversion, duplicate-key diagnostics, and validation       |
+| Mangle        | `theoremc-core`   | `mangle*.rs`                                           | Deterministic identifier generation                                                  |
+| Cross-cutting | `theoremc-core`   | `collision.rs`                                         | Collision detection across schema and mangle                                         |
+| Proc-macro    | `theoremc-macros` | `lib.rs`, `query.rs`, `render.rs`, `error.rs`          | Macro entry points, semantic query phase, token rendering, and expansion diagnostics |
+| Lowering      | `theoremc`        | `arg_lowering.rs`                                      | Test-gated prototype for converting semantic values to Rust token trees              |
+| Build         | `theoremc-build`  | `discovery.rs`, `suite.rs`; root `build.rs`            | Theorem file discovery, suite generation, and Cargo change tracking                  |
 
 The schema loader entry point is `schema/loader/mod.rs`. It coordinates YAML
 deserialization, duplicate-key checking, raw-to-domain conversion, semantic
@@ -355,58 +322,41 @@ Macro tests should keep the layers distinct:
 
 ### 2.3 Build system API
 
-The support crate exposes this API across a Cargo crate boundary to the root
-build script and fixture crates:
+`theoremc-build` exposes a fallible library API and a build-script adapter. The
+root `theoremc::build` facade re-exports the fallible API and the adopter
+function. It also exposes `SUITE_FILE_NAME`, `THEOREM_ROOT`, and
+`HAS_THEOREMS_CFG`. It has no discovery or rendering logic of its own.
 
 ```rust
-pub fn prepare_build_script(
-    context: &BuildScriptContext,
-) -> Result<BuildScriptOutput, BuildScriptError>;
-
-pub struct BuildScriptContext {
-    // fields are private
+fn prepare(
+    crate_root: &cap_std::fs_utf8::Dir,
+    out_dir: &cap_std::fs_utf8::Dir,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let suite = theoremc::build::prepare_suite(crate_root)?;
+    suite.write_to(out_dir)?;
+    let _directives = suite.cargo_directives();
+    Ok(())
 }
 
-impl BuildScriptContext {
-    pub const fn new(manifest_dir: Utf8PathBuf, out_dir: Utf8PathBuf) -> Self;
-    pub fn manifest_dir(&self) -> &Utf8Path;
-    pub fn out_dir(&self) -> &Utf8Path;
-    pub fn from_cargo_env() -> Result<Self, BuildScriptError>;
+fn build_script() {
+    theoremc::build::emit_suite_from_env_or_exit();
 }
-
-pub fn discover_theorem_inputs(
-    manifest_dir: &Utf8Path,
-) -> Result<BuildDiscovery, BuildDiscoveryError>;
-
-pub fn write_theorem_suite(
-    out_dir: &Utf8Dir,
-    discovery: &BuildDiscovery,
-) -> Result<(), BuildSuiteError>;
 ```
 
-`from_cargo_env` is the only environment read in the support crate: it captures
-`CARGO_MANIFEST_DIR` and `OUT_DIR` once, and every later step takes the
-resulting `BuildScriptContext`. A test builds a context directly with `new`, or
-through `from_lookup` with a stub reader.
+The adapter opens the crate root from `CARGO_MANIFEST_DIR`. The output
+capability is opened from `OUT_DIR`. The caller owns the output directory
+exclusively during `write_to`. It replaces the generated suite atomically using
+a temporary sibling and removes that reserved entry on failure. It does not
+recursively copy, stage, or clean the output directory.
 
-These items are `pub` in `theoremc-build-support` because callers are in
-separate crates. `BuildScriptOutput` also exposes `has_theorems()` and
-`rerun_paths()` accessors; its fields remain private. The public visibility
-does not make the support crate part of the public `theoremc` library API.
+`PreparedSuite` provides `contents`, `has_theorems`, `theorem_files`, and
+`rerun_paths` accessors. `CargoDirectives` holds the rendered successful
+directive block. Direct library callers receive typed errors; the adopter
+boundary reports classified failures and exits with status 1.
 
-`BuildDiscovery` keeps its fields private and provides iterators over
-`&Utf8Path`:
-
-- `theorem_files()` — discovered `.theorem` files in sorted order.
-- `watched_directories()` — directories emitted for Cargo invalidation.
-- `rerun_paths()` — watched directories followed by theorem files, in the
-  exact order emitted by `build.rs`.
-
-These public items support workspace build integration, the support crate's own
-unit tests, and fixture crates that verify the same boundary. They are not a
-downstream dependency contract. Do not include support source with `#[path]` or
-depend directly on private implementation details such as
-`render_theorem_suite`.
+`PrepareError` distinguishes filesystem errors, a non-directory theorem root,
+symbolic links, and non-UTF-8 entries. `WriteError` preserves output-operation
+failures. Both expose `BuildDiagnosticCode` through `code()`.
 
 ## 3. Contributor workflows
 
@@ -665,11 +615,10 @@ the interruption fixture's owner read, `kani_outcome`, `rustup_proxy`, and the
 `GlobalOptions` derive. Adding a boundary is an ADR-level change.
 
 The build-script seam is the worked example. `BuildScriptContext` in
-`crates/theoremc-build-support/src/build_script.rs` holds the manifest and
-output directories, `from_cargo_env` is the one annotated read, and
-`prepare_build_script` takes the context and never reads the process. A test
-builds a context from temporary directories, or through `from_lookup` with a
-stub reader, and asserts the lookup order and the error mapping directly.
+`crates/theoremc-build/src/context.rs` holds the manifest and output
+directories. `from_cargo_env` is the one annotated read; `prepare_suite` takes
+a capability-scoped crate root without reading the process. Tests use an
+explicit context or the stub reader and assert lookup order and error mapping.
 
 Two test-side notes follow from the same rule. A test that starts a child
 process configures that child: it never writes the parent's variables or its
@@ -849,21 +798,33 @@ suite.
   fixture's environment so a caller cannot move the artefacts or share a lock.
   A fixture that needs a private target must say so here and in its helper.
 - The fixtures' dependency graphs are compiled before any timed fixture test
-  starts. The `nested_fixture_preparation` test in `build_suite_bdd` (the
-  build-support graph) and in `theorem_file_macro_bdd` (the macro graph, plain
-  and with warnings denied) builds them under `FIXTURE_PREPARATION_DEADLINE`.
-  `.config/nextest.toml` gives both priority in the `nested-cargo-builds`
-  group, which admits one test at a time, so `make test` and the coverage lane
-  warm the target under their own flags. A fixture with a new dependency graph
-  needs a preparation of its own. The `cargo kani` build directory is not
+  starts. The `nested_fixture_preparation` test in `build_suite_bdd` (the build
+  graph), `theorem_file_macro_bdd` (the macro graph, plain and with warnings
+  denied), and `build_boundary_bdd` (the adopter graph) builds them under
+  `FIXTURE_PREPARATION_DEADLINE`. `.config/nextest.toml` gives them priority in
+  the `nested-cargo-builds` group, which admits one test at a time, so
+  `make test` and the coverage lane warm the target under their own flags.
+  Templates are `build_fixture`, `theorem_file_macro_fixture`, and
+  `adopter_fixture`. Each manifest appears in `FIXTURE_MANIFESTS` and has a
+  case in `tests/fixture_lock_contract.rs`. Regenerate template locks with
+  `make fixture-locks`, never by editing them. A fixture with a new dependency
+  graph needs a preparation of its own. The `cargo kani` build directory is not
   warmed. This holds only for a nextest run that selects the preparations too.
   A filtered run, or plain `cargo test`, may compile cold inside the test. Run
-  both preparations first, under the same `RUSTFLAGS` as the run that follows:
+  all three preparations first, under the same `RUSTFLAGS` as the run that
+  follows:
 
   ```sh
   cargo test --workspace --all-features --test build_suite_bdd \
-    --test theorem_file_macro_bdd -- --exact nested_fixture_preparation
+    --test theorem_file_macro_bdd --test build_boundary_bdd \
+    -- --exact nested_fixture_preparation
   ```
+
+- The `build_boundary_bdd` suite uses the shared `theoremc-build` corpus. All
+  finite cases are exercised in-process. Only `no_theorem_root` and
+  `mixed_tree` run through Cargo for suite and directive byte-parity. These
+  cover empty and populated discovery while keeping nested builds bounded. The
+  suite also checks the adopter facade and a classified discovery failure.
 
 - Fixtures that must compile the generated suite pass `SUITE_FIXTURE_LIB_RS`
   (re-exported by `test-helpers`) as their library source. It includes
@@ -883,8 +844,8 @@ suite.
   nothing behind. Generated manifests carry an empty `[workspace]` table,
   because a fixture created inside the repository tree would otherwise be a
   candidate member of the repository workspace, and they name
-  `crates/theoremc-build-support` by path rather than copying it, so the shared
-  target compiles that crate once. See
+  `crates/theoremc-build` by path rather than copying it, so the shared target
+  compiles that crate once. See
   [ADR-0020](adrs/adr-0020-serialize-and-bound-fixture-cargo-commands.md).
 - Suffix allocation is atomic. The lock above covers fixture *commands*, but a
   fixture's suffix is chosen in `FixtureCrate::new` before any command runs, so
@@ -1017,7 +978,7 @@ suite.
   name and nothing else changed. `tests/fixture_lock_contract.rs` holds every
   template to concordat NC-001: each registry package must appear in the root
   `Cargo.lock` at the same name, version and source. Regenerate a lock with
-  `make fixture-locks` after changing a template manifest, the build-support
+  `make fixture-locks` after changing a template manifest, the `theoremc-build`
   crate or a workspace dependency, and commit the result. A new fixture
   dependency graph needs a template, its `FIXTURE_MANIFESTS` entry, a
   `FixtureLock` variant, and a `--frozen` build.
@@ -1095,7 +1056,7 @@ suite.
   paths, and confirm each candidate. A theoremc fixture's `Cargo.toml` names a
   package beginning `fx_` (the fixture renames its package for the shared
   target) and its `build.rs` calls
-  `theoremc_build_support::prepare_build_script`. Do not use `Cargo.lock`
+  `theoremc_build::emit_suite_from_env_or_exit`. Do not use `Cargo.lock`
   equality as part of the test: the copied lock is only a seed, and a fixture's
   lock can differ from the workspace's after a build. Another application's
   temporary directory can satisfy the listing without being a fixture.
@@ -1237,29 +1198,32 @@ catches an accidental change in printed output across the upgrade.
 
 ### 3.6 Extending the build system
 
-To add new build-time discovery or generation:
+To extend build integration, add pure discovery or rendering logic to
+`crates/theoremc-build` and keep process access in its adapter. Reuse this
+crate for theorem discovery, suite rendering, and Cargo directive rendering. Do
+not duplicate those policies in `cargo-theorem` or adopter crates. The
+environment seam remains `BuildScriptContext::from_cargo_env`, and filesystem
+access in the fallible API uses injected capability handles. Test the API
+directly, then add a real-Cargo fixture scenario when the Cargo protocol is
+involved. Keep output-directory ownership exclusive during `write_to`.
 
-1. Add the logic to `crates/theoremc-build-support` (or a new sibling module)
-   and keep it testable without spawning Cargo.
-2. Expose the narrow internal API from `theoremc-build-support` and wire it
-   into `build.rs` as a normal build dependency.
-3. Add direct unit tests covering edge cases (missing directories,
-   permission errors, deterministic ordering).
-4. Add behavioural tests in `tests/` using temporary fixture crates when
-   the feature interacts with Cargo's build-script protocol.
-5. Update `docs/theoremc-design.md` §7 and this guide.
+Shared behavioural inputs belong in `theoremc_build::test_support` behind its
+`test-support` feature. Add a `BuildCase` there for a distinct discovery or
+directive contract. `materialize` creates its files under an explicit directory
+capability. The full finite corpus runs in-process, while two representative
+cases run through Cargo to compare generated suite and directive bytes for
+empty and populated trees. Add another Cargo case only when it proves a
+distinct integration contract.
 
-The current implementation keeps discovery and suite writing in
-`crates/theoremc-build-support`; the root `build.rs` adapter emits cfg and
-rerun metadata from `BuildScriptOutput`. Task 3.2.1 keeps the generated
-`theorem_file!("...")` callsite unchanged, while the hidden
-`__theoremc_generated_suite` module in `src/lib.rs` imports the real proc macro
-re-exported by the root facade.
+The root `build.rs` calls `theoremc_build::emit_suite_from_env_or_exit()`.
+Adopters call its stable `theoremc::build` facade re-export. The generated
+`theorem_file!("...")` callsites are included by the hidden
+`__theoremc_generated_suite` module in `src/lib.rs`.
 
 The live workspace split is:
 
 - `crates/theoremc-core` for shared schema, mangling, and collision logic,
-- `crates/theoremc-build-support` for build-time discovery and suite generation,
+- `crates/theoremc-build` for build-time discovery and suite generation,
 - `crates/theoremc-macros` for proc-macro expansion, and
 - the root `theoremc` crate for the public API plus build integration.
 
@@ -1409,7 +1373,7 @@ cargo-orthohelp's `bridge_ir_to_agent_context`; the bridge is fallible, and a
 failure is reported as an internal exit-class-10 error rather than a
 configuration error. [ADR-0016](adrs/adr-0016-adopt-orthoconfig-v0-12-0.md)
 records the upgrade. Keep both dependencies in the application package. The
-facade, `theoremc-core`, `theoremc-macros`, and build-support crates remain
+facade, `theoremc-core`, `theoremc-macros`, and `theoremc-build` remain
 configuration-free and do not depend on application configuration, but every
 package now declares the same Rust 1.89 MSRV. CI and local validation run one
 workspace check:

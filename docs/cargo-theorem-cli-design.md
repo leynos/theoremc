@@ -834,9 +834,12 @@ theoremc::build::emit_suite_from_env_or_exit();
 ```
 
 The helper owns Cargo environment reading, theorem discovery,
-`cargo::rerun-if-changed` output, generated-suite writing, deterministic error
-rendering, and process termination appropriate to a build script. A separate
-fallible library API supports tests and direct CLI execution.
+`cargo::rerun-if-changed` output, generated-suite writing, diagnostic
+rendering, and process termination appropriate to a build script. Direct CLI
+execution and tests use the fallible `theoremc_build::prepare_suite` API,
+followed by `PreparedSuite::write_to` and `PreparedSuite::cargo_directives`.
+The facade and adapter boundary is defined in
+[ADR-0023](adrs/adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md).
 
 The injector adds the call once inside `fn main`. It parses `build.rs` with
 `syn` to prove that the file is valid Rust and uses source spans to insert the

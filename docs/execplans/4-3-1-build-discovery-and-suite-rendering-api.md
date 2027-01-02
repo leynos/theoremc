@@ -6,7 +6,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Conformance basis`, and `Verification plan` must be kept up to date as work
 proceeds.
 
-Status: APPROVED (user authorized implementation of the reconciled plan)
+Status: COMPLETE (implementation approved before EP-M0)
 
 Branch: `4-3-1-build-discovery-and-suite-rendering-api`
 
@@ -378,8 +378,8 @@ budgets are unchanged.
   fixture templates and locks, removal of copied sources.
 - [x] `EP-M2` capability-based direct API, test-support corpus, directive
   rendering, and the build-script boundary.
-- [ ] `EP-M3` `theoremc::build` facade, parity and behavioural tests.
-- [ ] `EP-M4` documentation closure and roadmap update.
+- [x] `EP-M3` `theoremc::build` facade, parity and behavioural tests.
+- [x] `EP-M4` documentation closure and roadmap update.
 
 ## Surprises & discoveries
 
@@ -1726,6 +1726,20 @@ deleted afterwards. Fixture crates are temporary directories cleaned
 automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
+
+The EP-M3 repair at `2f3a686c` passed the local gates. An interrupted doctest
+run had no terminal result, so the complete test target ran again and passed
+(2,021 nextest cases, two skipped, workspace doctests green). The committed
+review found no issues. CI run 53325962448 passed, Proofs run 53325962538 took
+120 seconds, and hosted CodeScene passed.
+
+EP-M4 synchronized the adopter example, API guidance, design diagrams, fixture
+preparation instructions, and roadmap with ADR-0023. The contents index already
+links the decision. All three stale-reference searches returned no matches. The
+final implementation adds 1,503 net code lines and 20 configuration lines
+across a total of 75 counted paths. Documentation growth is below 300 net
+lines. All four measures fit the approved bounds. The direct service is ready
+for future CLI commands in 4.3.4 and 4.3.5.
 
 At `9c59b70d`, EP-M3 passed all ten local checks (2,021 nextest cases, two
 skipped, doctests green). The committed review covered 18 files with no

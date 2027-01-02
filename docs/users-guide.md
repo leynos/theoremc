@@ -3,19 +3,67 @@
 This guide covers the behaviour and application programming interface (API) of
 the `theoremc` library from the perspective of a library consumer.
 
-## Build discovery
+## Build integration
 
-`theoremc` now uses a root-level `build.rs` script to discover theorem files
-under `theorems/**/*.theorem`.
+Add `theoremc` as both a dependency and a build dependency. No published
+`theoremc` version exists yet, so the path below points to a local checkout.
+Adjust it for the layout of the adopting crate and checkout.
 
-The build-time contract is:
+```toml
+[dependencies]
+theoremc = { path = "../theoremc" }
 
-- theorem files are discovered recursively from the crate-root `theorems/`
-  directory,
-- discovered theorem paths are normalized to forward-slash crate-relative form
-  and sorted deterministically, and
-- editing a discovered `.theorem` file causes Cargo to rerun the build script
-  on the next build.
+[build-dependencies]
+theoremc = { path = "../theoremc" }
+```
+
+Use the stable one-line build script:
+
+```rust
+fn main() { theoremc::build::emit_suite_from_env_or_exit(); }
+```
+
+The helper reads Cargo's `CARGO_MANIFEST_DIR` and `OUT_DIR`, discovers theorem
+files, writes the generated suite, emits Cargo directives, and exits with
+status 1 after reporting a classified error. Include the generated source
+behind the declared cfg:
+
+```rust
+#[cfg(theoremc_has_theorems)]
+use theoremc::theorem_file;
+
+#[cfg(theoremc_has_theorems)]
+include!(concat!(env!("OUT_DIR"), "/theorem_suite.rs"));
+```
+
+`theoremc::build::HAS_THEOREMS_CFG` names the cfg, and
+`theoremc::build::SUITE_FILE_NAME` is the canonical generated filename,
+`theorem_suite.rs`. `concat!` accepts literals rather than a constant, so the
+include path spells out that filename. The empty-suite case needs no include
+because the cfg is absent. Import `theorem_file` so each generated invocation
+resolves in the including crate.
+
+Discovery walks `theorems/` recursively, accepts only `.theorem` files, and
+sorts crate-relative paths segment-wise by UTF-8 bytes. Symbolic links are
+rejected (`build.symlink_unsupported`). A non-UTF-8 entry is rejected
+(`build.non_utf8_entry`) because generated paths and Cargo directives are
+UTF-8. A non-UTF-8 `OUT_DIR` is also unsupported: `cap_std::fs_utf8::Dir` is
+the output capability type, and the adapter reports
+`build.non_utf8_environment` when Cargo supplies that value without valid UTF-8.
+
+A discovered theorem path with a line break or trailing Unicode whitespace is
+retained in the suite, but its individual rerun directive is omitted and Cargo
+receives a `build.unwatched_path` warning. The root `theorems/` watch covers
+changes below it. Emitting any rerun directive disables Cargo's default
+rerun-on-any-package-change behaviour, so builds must rely on the declared
+watches.
+
+Build failures use stable diagnostic codes: `build.missing_environment`,
+`build.non_utf8_environment`, `build.open_directory`, `build.discovery_io`,
+`build.theorem_root_not_directory`, `build.symlink_unsupported`,
+`build.non_utf8_entry`, and `build.suite_write`. The codes are provisional
+until roadmap task 8.1.2 defines their compatibility policy. Diagnostic prose
+may change.
 
 The repository does not need a pre-seeded `theorems/` directory. On the
 supported toolchain, theoremc watches the root `theorems` path even when it is

@@ -462,14 +462,14 @@ cargo-theorem-cli-design.md §§6.4, 8.5, 9.3, 10.3.
 
 This step answers whether scaffolding and build-script management can be
 expressed as previewable, idempotent mutation plans that never leave a
-half-written project. See cargo-theorem-cli-design.md §§9, 10, 16 and ADR-0008.
+half-written project. See cargo-theorem-cli-design.md §§9, 10, 16 and ADR-0023.
 
-- [ ] 4.3.1. Extract build discovery and suite rendering behind a reusable
+- [x] 4.3.1. Extract build discovery and suite rendering behind a reusable
   `theoremc-build` library API, including fallible direct execution and the
   stable build-script boundary `theoremc::build::emit_suite_from_env_or_exit()`.
   - Requires 4.1.1, 3.1.2.
   - See cargo-theorem-cli-design.md §10.1, theoremc-design.md §7.1, and
-    ADR-0008.
+    [ADR-0023](adrs/adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md).
   - Success: the root build script and the direct CLI path use the same
     discovery and rendering fixtures.
 - [ ] 4.3.2. Implement an immutable project mutation plan with create, edit,
@@ -612,11 +612,11 @@ theoremc-design.md §8.
 
 This step answers whether a small version 1 subset can lower into a shared
 `HarnessPlan`, render to Kani, and yield one real proof and one real
-counterexample through normal build integration. Per ADR-0008,
-`theoremc-build-support` remains limited to build-script preparation,
-discovery, and suite writing; `HarnessPlan` belongs in `theoremc-core` per
-ADR-0006. Schema version 2 laws, rich reports, and non-Kani backends are out of
-scope. See theoremc-design.md §§8.1-8.4, ADR-0006, and ADR-0011.
+counterexample through normal build integration. Per ADR-0023, `theoremc-build`
+owns discovery, suite generation, and Cargo integration. `HarnessPlan` belongs
+in `theoremc-core` per ADR-0006. Schema version 2 laws, rich reports, and
+non-Kani backends are out of scope. See theoremc-design.md §§8.1-8.4, ADR-0006,
+and ADR-0011.
 
 - [x] 5.1.1. Introduce the internal backend-neutral `HarnessPlan` and formally
   verify its flat binding-scope kernel in `theoremc-core`.

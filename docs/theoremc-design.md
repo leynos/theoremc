@@ -50,9 +50,9 @@ reduce drift risk, normative definitions are centralized:
 - [ADR-0007](adrs/adr-0007-verus-backend-preservation-invariants.md) preserves
   law meaning, primary identity, backend-indexed evidence, and explicit future
   Verus bindings.
-- [ADR-0008](adrs/adr-0008-workspace-build-support-boundary.md) limits
-  `theoremc-build-support` to existing build-script preparation, theorem
-  discovery, and generated-suite writing. It leaves the `HarnessPlan` boundary
+- [ADR-0023](adrs/adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md)
+  defines `theoremc-build` as the reusable boundary for theorem discovery,
+  suite rendering, and Cargo integration. It leaves the `HarnessPlan` boundary
   in `theoremc-core` as specified by ADR-0006.
 
 The accepted law and planning changes remain pending implementation in
@@ -126,7 +126,7 @@ ______________________________________________________________________
 
 - a root facade package (`theoremc`) that re-exports public APIs and owns Cargo
   build-script integration,
-- an internal build-support crate (`theoremc-build-support`) that owns theorem
+- a reusable build-integration crate (`theoremc-build`) that owns theorem
   discovery and generated-suite writing,
 - a core library (`theoremc-core`) containing schema loading, validation,
   diagnostics, name mangling, collision checks, and theorem-file IO,
@@ -172,7 +172,7 @@ flowchart TD
 
   subgraph Cargo["Cargo build"]
     BS["build.rs (Cargo metadata adapter)"]
-    SUP["theoremc-build-support (discovery + suite writing)"]
+    SUP["theoremc-build (discovery + suite writing)"]
     META["cfg + rerun metadata"]
     INC["include!(OUT_DIR/theorem_suite.rs)"]
     PM["theorem_file!(...) proc macro"]
@@ -204,10 +204,9 @@ flowchart TD
   end
 
   T --> SUP
-  BS -->|prepare_build_script| SUP
-  SUP -->|BuildScriptOutput| BS
+  BS -->|emit_suite_from_env_or_exit| SUP
+  SUP -->|emit directives| META
   SUP -->|generated suite| INC --> PM
-  BS --> META
   A --> PM
   PM --> P --> V
   V --> KS
@@ -1462,10 +1461,11 @@ ______________________________________________________________________
 ### 7.1 Build-support crate and `build.rs`
 
 To get “drop a file in `theorems/` and it participates”, the root build script
-delegates discovery and generated-suite writing to the workspace-internal
-`theoremc-build-support` crate. That crate discovers `.theorem` files,
-deterministically writes `OUT_DIR/theorem_suite.rs`, and returns a
-`BuildScriptOutput`. The root `build.rs` adapter uses that output to emit
+delegates discovery and generated-suite writing to the reusable
+`theoremc-build` crate. Its fallible `prepare_suite` API discovers `.theorem`
+files beneath a capability-scoped crate root and returns a `PreparedSuite`.
+`PreparedSuite::write_to` takes an output-directory capability and atomically
+writes `OUT_DIR/theorem_suite.rs`. The root adapter emits
 `cargo::rustc-cfg=theoremc_has_theorems` when needed and
 `cargo::rerun-if-changed=<path>` lines for the watched directories and theorem
 files. It also registers `cargo::rustc-check-cfg=cfg(theoremc_has_theorems)`.
@@ -1473,32 +1473,38 @@ The generated suite is compiled through `include!()`.
 
 Cargo documents that `cargo::rerun-if-changed=PATH` reruns the build script
 when the file changes, and if the path is a directory Cargo scans it for
-modifications.[^6] Per-file rerun lines are also emitted for robustness across
-Cargo versions and edge cases.
+modifications.[^6] Per-file rerun lines are emitted with the root watch. A path
+with a line break or trailing Unicode whitespace cannot be represented exactly,
+so its individual watch is omitted and a warning is emitted. The theorem
+remains in the suite and the root watch covers changes beneath `theorems`.
 
 ### 7.1.1 Current implementation and boundary
 
 Tasks 3.1.1 and 3.1.2 introduced discovery, Cargo invalidation, and generated
-suite writing. ADR-0008 records why the existing discovery and suite
-implementation now belongs in a dedicated crate: importing source files with
-`#[path]` coupled build-script compilation to file placement also used by
-library and test compilation. This decision applies only to this existing
-build-support functionality; it does not establish a general extraction policy.
+suite writing. ADR-0023 records the reusable library and stable adopter
+boundary, and supersedes ADR-0008. Importing source files with `#[path]`
+coupled build-script compilation to file placement. This decision applies to
+the existing build integration and does not establish a general extraction
+policy.
 
-Integration tests that build fixture crates around the build-support crate
-share one warm target directory, with unique package names and a seeded lock;
+Integration tests that build fixture crates around `theoremc-build` share one
+warm target directory, with unique package names and a seeded lock;
 [ADR-0012](adrs/adr-0012-shared-warm-target-for-fixture-crates.md) records that
 decision.
 
-The `BuildDiscovery` value contains ordered crate-relative theorem file paths
-and watched directories, normalized to forward slashes. The support crate
-writes the suite from those paths and returns whether it contains any theorems,
-together with the rerun paths. The shipped invalidation contract is:
+`PreparedSuite` contains rendered source and ordered crate-relative theorem
+paths sorted segment-wise by UTF-8 bytes. It exposes theorem presence, rerun
+paths, and successful Cargo directives. Its writer takes exclusive ownership of
+the output directory for the duration of an atomic replacement of the suite
+file. The invalidation contract is:
 
 - `build.rs` always emits `cargo::rerun-if-changed=theorems`, even when the
   directory is absent.
-- when the directory exists, the returned rerun paths include nested theorem
-  directories plus every discovered `.theorem` file for robustness.
+- when the directory exists, rerun paths include nested theorem directories
+  plus every discovered `.theorem` file.
+- an unrepresentable path (line break or trailing Unicode whitespace) remains
+  in the suite, but its individual watch is omitted with a warning. The root
+  watch still covers changes beneath `theorems`.
 - only files ending in `.theorem` are returned as theorem inputs; sibling files
   such as `.txt` or `.yaml` are ignored by discovery.
 
@@ -1512,6 +1518,28 @@ the watched `theorems/` tree may still rerun the build script even when the
 edited file is not itself a discovered theorem input. The semantic guarantee of
 Task 3.1.1 is therefore about which files are discovered and emitted as theorem
 inputs, while tolerating conservative reruns from the directory watch.
+
+### 7.1.2 Implementation decisions (Task 4.3.1)
+
+[ADR-0023](adrs/adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md)
+records the reusable API and adopter boundary. The crate root and output
+directory are supplied as capabilities. The caller owns the output directory
+exclusively during `PreparedSuite::write_to`; the writer uses a temporary
+sibling and atomic rename, then removes its reserved temporary entry on a
+failed write (D10).
+
+Cargo's rerun directives have no escaping syntax. A path containing a line
+break or ending in Unicode whitespace remains in the suite, but its individual
+watch is omitted and a warning is emitted (D5). The root watch preserves
+invalidation beneath `theorems`. Symbolic links are rejected with
+`build.symlink_unsupported` because following them needs a separate containment
+policy (D8).
+
+The generated path order is segment-wise, comparing each segment by UTF-8 bytes
+(D12). Existing ASCII escapes remain, while control and bidirectional
+formatting characters that rustc rejects in literals are emitted as Unicode
+escapes (D11). These rules preserve deterministic valid Rust output across
+platforms.
 
 ### 7.2 The `theorem_file!()` proc macro
 
@@ -1541,8 +1569,8 @@ attributes only inside `#[cfg(kani)]` generated items.
 
 ### 7.2.1 Implementation decisions (Task 3.2.1)
 
-Task 3.2.1 keeps the generated suite contract from Task 3.1.2 unchanged: the
-support crate writes one bare `theorem_file!("path/to/file.theorem");`
+Task 3.2.1 keeps the generated suite contract from Task 3.1.2 unchanged:
+`theoremc-build` writes one bare `theorem_file!("path/to/file.theorem");`
 invocation per discovered theorem file. What changed is the meaning of that
 callsite.
 
@@ -1555,10 +1583,10 @@ The repository now matches the intended architecture more closely:
   owner.
 
 For screen readers: this sequence diagram shows `build.rs` delegating theorem
-discovery and suite writing to `theoremc-build-support`, then emitting Cargo
-metadata from `BuildScriptOutput`. Cargo subsequently invokes the
-`theorem_file!` proc macro for each discovered theorem path, ending in either
-successful compilation or a compile-time theorem error.
+discovery and suite writing to `theoremc-build`, then emitting Cargo directives
+from `PreparedSuite`. Cargo subsequently invokes the `theorem_file!` proc macro
+for each discovered theorem path, ending in either successful compilation or a
+compile-time theorem error.
 ![Build-time theorem discovery sequence diagram](path/to/image)
 
 ```mermaid
@@ -1566,7 +1594,7 @@ sequenceDiagram
     actor Developer
     participant Cargo
     participant BuildRS as build_rs
-    participant BuildSupport as theoremc_build_support
+    participant BuildSupport as theoremc_build
     participant Rustc as rustc_compiler
     participant RootLib as theoremc_root_lib
     participant ProcMacro as theoremc_macros_proc_macro
@@ -1574,11 +1602,11 @@ sequenceDiagram
 
     Developer->>Cargo: cargo build
     Cargo->>BuildRS: run build script
-    BuildRS->>BuildSupport: prepare_build_script
+    BuildRS->>BuildSupport: emit_suite_from_env_or_exit
     BuildSupport->>BuildSupport: discover theorem inputs
-    BuildSupport->>BuildSupport: write OUT_DIR/theorem_suite_rs
-    BuildSupport-->>BuildRS: BuildScriptOutput
-    BuildRS->>Cargo: emit cfg and rerun metadata
+    BuildSupport->>BuildSupport: write OUT_DIR/theorem_suite.rs
+    BuildSupport->>Cargo: emit cfg and rerun metadata
+    BuildSupport-->>BuildRS: return on success
     BuildRS-->>Cargo: build script finished
 
     Cargo->>Rustc: compile crate theoremc
@@ -1960,7 +1988,7 @@ ______________________________________________________________________
 
 The canonical path map is maintained in
 [repository layout](repository-layout.md). The current workspace contains the
-root facade package, `crates/theoremc-build-support`, `crates/theoremc-core`,
+root facade package, `crates/theoremc-build`, `crates/theoremc-core`,
 `crates/theoremc-macros`, and `crates/test-helpers`. Planned components such as
 non-Kani backend crates, `theoremd`, and `theoremc-dylint` are part of the
 target architecture but are not current workspace members. Kani harness-stub
@@ -1976,7 +2004,7 @@ workspace member.
 │   ├── main.rs                # placeholder binary entrypoint
 │   └── arg_lowering.rs        # test-gated argument lowering prototype
 ├── crates/
-│   ├── theoremc-build-support/
+│   ├── theoremc-build/
 │   │   └── src/               # build-script preparation, discovery, suite writing
 │   ├── test-helpers/
 │   │   └── src/
