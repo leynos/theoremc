@@ -60,13 +60,13 @@ fn build_directory(message: &serde_json::Value, package: &str) -> Result<Option<
         .ok_or_else(|| "missing OUT_DIR".to_owned())
 }
 
-/// Parse Cargo's message for this package, rejecting missing or ambiguous output.
-fn captured_output(fixture: &FixtureCrate, messages: &str) -> Result<(String, String), String> {
+/// Require exactly one build-script event belonging to the fixture.
+fn invocation_directory(package: &str, messages: &str) -> Result<String, String> {
     let mut directories = Vec::new();
     for line in messages.lines().filter(|line| line.starts_with('{')) {
         let message: serde_json::Value =
             serde_json::from_str(line).map_err(|error| error.to_string())?;
-        if let Some(directory) = build_directory(&message, fixture.package_name())? {
+        if let Some(directory) = build_directory(&message, package)? {
             directories.push(directory);
         }
     }
@@ -75,7 +75,29 @@ fn captured_output(fixture: &FixtureCrate, messages: &str) -> Result<(String, St
             "expected one build-script invocation, got {directories:?}"
         ));
     };
-    let path = Utf8Path::new(directory);
+    Ok(directory.clone())
+}
+
+/// Accept one stdout capture across the supported Cargo layouts.
+fn captured_directives(parent: &Dir) -> Result<String, String> {
+    let mut captures = Vec::new();
+    for candidate in ["output", "run/stdout"] {
+        match parent.read_to_string(candidate) {
+            Ok(text) => captures.push(text),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    let [capture] = captures.as_slice() else {
+        return Err("expected exactly one captured build-script stdout".to_owned());
+    };
+    Ok(capture.clone())
+}
+
+/// Read both artefacts from the invocation reported under the fixture target.
+fn captured_output(fixture: &FixtureCrate, messages: &str) -> Result<(String, String), String> {
+    let directory = invocation_directory(fixture.package_name(), messages)?;
+    let path = Utf8Path::new(&directory);
     let relative = path
         .strip_prefix(fixture.target_dir())
         .map_err(|error| error.to_string())?;
@@ -96,18 +118,7 @@ fn captured_output(fixture: &FixtureCrate, messages: &str) -> Result<(String, St
     let parent = target
         .open_dir(relative.parent().ok_or("OUT_DIR parent")?)
         .map_err(|error| error.to_string())?;
-    let mut captures = Vec::new();
-    for candidate in ["output", "run/stdout"] {
-        match parent.read_to_string(candidate) {
-            Ok(text) => captures.push(text),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-            Err(error) => return Err(error.to_string()),
-        }
-    }
-    let [capture] = captures.as_slice() else {
-        return Err("expected exactly one captured build-script stdout".to_owned());
-    };
-    Ok((suite, capture.clone()))
+    Ok((suite, captured_directives(&parent)?))
 }
 
 /// Scenario-owned inputs and process result, never shared across tests.

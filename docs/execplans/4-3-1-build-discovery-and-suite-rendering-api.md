@@ -383,7 +383,7 @@ budgets are unchanged.
 
 ## Surprises & discoveries
 
-- EP-M3 focused validation is complete; full gates and review are pending.
+- EP-M3 handles two Cargo capture layouts.
   Cargo JSON capture uses the reported package invocation and opens its output
   below the fixture target capability. It accepts exactly one capture at either
   the old sibling `output` location or the current `run/stdout` location.
@@ -737,8 +737,10 @@ budgets are unchanged.
 
 ## Outcomes & retrospective
 
-Not started. Complete at each milestone boundary and at completion, including
-measured sizes against `Tolerances` and fixture build durations.
+The probe established the Cargo protocol before the rename. Removing fixture
+source copies made the direct API and the Cargo adapter share one renderer. The
+adopter and both parity examples passed through real Cargo. The reversed
+directive experiment showed that the comparison detects adapter drift.
 
 ## Context and orientation
 
@@ -1724,6 +1726,15 @@ deleted afterwards. Fixture crates are temporary directories cleaned
 automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
+
+At `9c59b70d`, EP-M3 passed all ten local checks (2,021 nextest cases, two
+skipped, doctests green). The committed review covered 18 files with no
+findings. CI run 53302067430 passed and Proofs run 53302067368 passed in 97
+seconds. CodeScene flagged two complexity rules in `captured_output`.
+Separating event selection and stdout lookup raised local health to 10.0. The
+13 commits replayed unchanged onto the merge of PR #351 (CI Whitaker update),
+with equal range-diff entries and recovery refs under
+`refs/recovery/pr256-20270102`.
 
 EP-M3 focused scenarios passed all four cases before and after the
 directive-order negative control. The final restored run is
