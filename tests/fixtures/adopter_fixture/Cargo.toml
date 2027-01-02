@@ -1,0 +1,12 @@
+[package]
+name = "adopter_fixture"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+theoremc = { path = "../../.." }
+
+[build-dependencies]
+theoremc = { path = "../../.." }

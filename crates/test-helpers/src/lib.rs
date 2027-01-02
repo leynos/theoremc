@@ -20,3 +20,6 @@ pub use integration::{
 };
 
 pub use theoremc_core::schema::StrNewtype;
+
+/// Shared build corpus used by direct and Cargo boundary tests.
+pub use theoremc_build::test_support;

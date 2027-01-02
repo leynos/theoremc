@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.89"
 
 [dependencies]
+theoremc-build = { version = "0.1.0", path = "../theoremc-build", features = ["test-support"] }
 camino = "1.2.2"
 cap-std = { version = "4.0.2", features = ["fs_utf8"] }
 derive_more = { version = "2.1.1", features = ["from", "into"], default-features = false }

@@ -26,6 +26,7 @@ no-default-features = true
 internal-features = [{ name = "test-support", reason = "helpers for this workspace's own tests" }]
 
 [dependencies]
+theoremc-build = { version = "0.1.0", path = "crates/theoremc-build" }
 theoremc-core = { version = "0.1.0", path = "crates/theoremc-core" }
 theoremc-macros = { version = "0.1.0", path = "crates/theoremc-macros" }
 

@@ -19,6 +19,34 @@ use super::fixture_crate::FixtureCrate;
 use super::hermetic_cargo::hermetic_cargo_build;
 
 impl FixtureCrate {
+    /// Runs a frozen build with machine-readable messages under the fixture budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns process failures and timeouts with their captured diagnostics.
+    /// # Examples
+    ///
+    /// ```text
+    /// let output = fixture.cargo_build_json()?;
+    /// // Parse build-script-executed events from output.stdout.
+    /// ```
+    pub fn cargo_build_json(&self) -> Result<super::CommandOutput, String> {
+        let mut command =
+            hermetic_cargo_build(self.manifest_dir(), self.target_dir(), self.cargo_home());
+        command.args(["build", "--message-format=json", "--frozen"]);
+        let budget = FixtureBudget::start(Instant::now());
+        match run_fixture_command(command, &budget).map_err(|error| error.to_string())? {
+            FixtureOutcome::Completed(output) => Ok(output),
+            FixtureOutcome::TimedOut {
+                deadline,
+                elapsed,
+                output,
+            } => Err(format!(
+                "cargo build --message-format=json exceeded {deadline:?} after {elapsed:?}: {output}"
+            )),
+        }
+    }
+
     /// Runs `cargo build` in the fixture crate.
     ///
     /// # Errors

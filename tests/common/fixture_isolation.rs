@@ -46,6 +46,8 @@ pub enum FixtureLockTemplate {
     Build,
     /// The fixture resolves `theoremc`, the build crate and their graph.
     TheoremFileMacro,
+    /// A downstream crate using the public build facade.
+    Adopter,
 }
 
 impl FixtureLockTemplate {
@@ -55,6 +57,7 @@ impl FixtureLockTemplate {
             Self::DependencyFree => DEPENDENCY_FREE_TEMPLATE,
             Self::Build => BUILD_TEMPLATE,
             Self::TheoremFileMacro => THEOREM_FILE_MACRO_TEMPLATE,
+            Self::Adopter => ADOPTER_TEMPLATE,
         }
     }
 }
@@ -84,6 +87,12 @@ const DEPENDENCY_FREE_TEMPLATE: FixtureTemplate = FixtureTemplate {
         "name = \"fixture_template\"\n",
         "version = \"0.1.0\"\n",
     ),
+};
+
+/// Frozen graph for adopters that use theoremc for both host and target.
+const ADOPTER_TEMPLATE: FixtureTemplate = FixtureTemplate {
+    root: "adopter_fixture",
+    lock: include_str!("../fixtures/adopter_fixture/Cargo.lock"),
 };
 
 /// The lock `tests/fixtures/build_fixture` commits.

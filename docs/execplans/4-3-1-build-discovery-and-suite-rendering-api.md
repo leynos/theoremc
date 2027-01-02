@@ -383,6 +383,17 @@ budgets are unchanged.
 
 ## Surprises & discoveries
 
+- EP-M3 focused validation is complete; full gates and review are pending.
+  Cargo JSON capture uses the reported package invocation and opens its output
+  below the fixture target capability. It accepts exactly one capture at either
+  the old sibling `output` location or the current `run/stdout` location.
+  Existing suite inspection returns contents only and cannot identify the
+  directive capture, so the parity suite reads the JSON message directly.
+- The adopter graph has its own committed lock and priority preparation.
+  Existing build and macro graph preparations are reused. The new JSON fixture
+  command uses the existing deadline, frozen Cargo home and shared command
+  lock, with JSON parsing kept in the root integration suite.
+
 - EP-M2 implementation and focused verification are ready for full repository
   gates. The final focused run passed 75 unit cases, one direct corpus case,
   three property cases, and two doctests. Generated classifications included 94
@@ -1713,6 +1724,26 @@ deleted afterwards. Fixture crates are temporary directories cleaned
 automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
+
+EP-M3 focused scenarios passed all four cases before and after the
+directive-order negative control. The final restored run is
+`/tmp/t431-m3-final.out` (four passed in 389.50 seconds). The seed reversed
+rerun directives only in the Cargo adapter. The mixed-tree outline reached the
+directive comparison and failed with `Cargo directives differ` (exit 101),
+proving the test observes the actual boundary output rather than comparing two
+calls to the direct renderer. The adapter was restored byte for byte before
+final validation. See `/tmp/t431-m3-seed.out` and `/tmp/t431-m3-seed.exit`. No
+full repository gate, milestone review or commit is claimed here. The formatted
+total is 1,492 net code lines, 20 configuration lines, 168 documentation lines
+and 69 paths against `a54038ae`, excluding plans and generated fixture locks.
+EP-M4 retains seven available paths.
+
+EP-M3 red evidence is `/tmp/t431-m3-red.out`. The real adopter build failed
+with exit 101 and `error[E0433]: cannot find build in theoremc` before adding
+the facade. The all-feature integration harness then compiled after its outline
+function declared the Examples column parameter. The adopter preparation passed
+in 265 seconds under the standard flags, before any timed scenario. All three
+fixture-template locks regenerated identically twice (`/tmp/m3sums`).
 
 EP-M2 at `015c77a9` passed all local gates, including 2,016 nextest cases (two
 skipped) and workspace doctests. Review prompted clearer assertions, shared

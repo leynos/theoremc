@@ -2247,6 +2247,7 @@ dependencies = [
  "rustix",
  "tempfile",
  "the-newtype",
+ "theoremc-build",
  "theoremc-core",
  "toml 0.8.23",
 ]

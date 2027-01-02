@@ -32,7 +32,12 @@ struct Template {
 }
 
 /// Every template a fixture build seeds from.
-const TEMPLATES: [Template; 2] = [
+const TEMPLATES: [Template; 3] = [
+    Template {
+        path: "tests/fixtures/adopter_fixture",
+        lock: include_str!("fixtures/adopter_fixture/Cargo.lock"),
+        root: "adopter_fixture",
+    },
     Template {
         path: "tests/fixtures/build_fixture",
         lock: include_str!("fixtures/build_fixture/Cargo.lock"),
