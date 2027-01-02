@@ -373,8 +373,8 @@ budgets are unchanged.
 - [x] (2027-01-02) Replayed all eight plan commits unchanged onto
   `a54038ae`. Repeated EP-M0 and passed the pre-rename baseline.
 - [x] (2027-01-02) Renamed the crate and fixture, removed five source
-  copies and regenerated both locks. Milestone validation pending.
-- [ ] `EP-M1` ADR-0023, ADR-0022 amendment, atomic rename to `theoremc-build`,
+  copies and regenerated both locks. All local gates passed.
+- [x] `EP-M1` ADR-0023, ADR-0022 amendment, atomic rename to `theoremc-build`,
   fixture templates and locks, removal of copied sources.
 - [ ] `EP-M2` capability-based direct API, test-support corpus, directive
   rendering, and the build-script boundary.
@@ -1687,6 +1687,13 @@ deleted afterwards. Fixture crates are temporary directories cleaned
 automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
+
+EP-M1 at `831021f2` passed formatting, lint, type checking, 1,976 nextest cases
+(two skipped), doctests, documentation checks and Makefile validation. The
+build and macro preparations took 51 and 344 seconds. The recursive discovery
+regression passed in 137 seconds. CodeRabbit reviewed the committed rename and
+requested a decision summary in ADR-0023. The status now records the decision,
+with probe evidence retained here.
 
 On 2027-01-02 the new base passed 1,976 nextest cases (two skipped) and
 doctests, including the original recursive discovery case in 125 seconds. See

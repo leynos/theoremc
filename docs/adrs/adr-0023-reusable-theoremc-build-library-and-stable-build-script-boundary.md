@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted (2027-01-02). The directive parsing probe passed on Cargo
-1.103.0-nightly (09f5d233d), confirming the D5 and D6 assumptions.
+Accepted (2027-01-02). Extract discovery and suite rendering into the reusable
+`theoremc-build` library and expose a stable build-script entry point through
+`theoremc::build`.
 
 ## Date
 
