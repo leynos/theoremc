@@ -16,7 +16,7 @@ in the [developer's guide](developers-guide.md).
 | `Makefile`            | Canonical local quality gates and formatting commands                                 |
 | `verus/`              | Verus proof roots and the production kernels they mirror                              |
 | `tools/verus/`        | Pinned Verus release and archive digests                                              |
-| `build.rs`            | Root build-script adapter that emits cfg and rerun metadata from build-support output |
+| `build.rs`            | Root build-script adapter calling `theoremc-build` to emit cfg and rerun directives   |
 | `src/lib.rs`          | Public facade that re-exports `theoremc-core` and `theoremc-macros` APIs              |
 | `src/arg_lowering.rs` | Test-gated prototype for future argument-expression lowering                          |
 
@@ -24,21 +24,25 @@ in the [developer's guide](developers-guide.md).
 
 **Table:** Workspace crate responsibilities
 
-| Path                             | Responsibility                                                                                                                                                                   |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/cargo-theorem/`          | Cargo CLI entry point, application configuration, command metadata, workspace and package selection, application diagnostics, and the Fluent message catalogues under `locales/` |
-| `crates/theoremc-runner/`        | Bounded command execution and the backend-provider contract: `CommandRunner`, `CommandRequest`, bookend capture, protected inputs, and the provider traits                       |
-| `crates/theoremc-build-support/` | Workspace-internal theorem discovery, generated-suite writing, and build-script preparation                                                                                      |
-| `crates/theoremc-core/`          | Schema loading, validation, diagnostics, name mangling, collision checks, theorem-file IO, and the internal `harness_plan` model                                                 |
-| `crates/theoremc-macros/`        | `theorem_file!` proc-macro expansion, generated Kani harnesses, and typed action probes                                                                                          |
-| `crates/test-helpers/`           | Shared test support crate for integration tests that need reusable helpers                                                                                                       |
+| Path                      | Responsibility                                                                                                                                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/cargo-theorem/`   | Cargo CLI entry point, application configuration, command metadata, workspace and package selection, application diagnostics, and the Fluent message catalogues under `locales/` |
+| `crates/theoremc-runner/` | Bounded command execution and the backend-provider contract: `CommandRunner`, `CommandRequest`, bookend capture, protected inputs, and the provider traits                       |
+| `crates/theoremc-build/`  | Reusable capability-based theorem discovery, suite generation, Cargo directives, and build-script adapter                                                                        |
+| `crates/theoremc-core/`   | Schema loading, validation, diagnostics, name mangling, collision checks, theorem-file IO, and the internal `harness_plan` model                                                 |
+| `crates/theoremc-macros/` | `theorem_file!` proc-macro expansion, generated Kani harnesses, and typed action probes                                                                                          |
+| `crates/test-helpers/`    | Shared test support crate for integration tests that need reusable helpers                                                                                                       |
 
-The root `theoremc` package remains the consumer-facing library facade and owns
-the Cargo build-script adapter. The `cargo-theorem` package owns the separate
-CLI application boundary and is the only package that depends on OrthoConfig.
-`theoremc-build-support` owns discovery and suite writing behind a
-workspace-internal Cargo crate boundary. The root package should not duplicate
-core schema or macro expansion logic owned by the workspace crates.
+The root `theoremc` package remains the consumer-facing library facade and
+re-exports `theoremc::build::emit_suite_from_env_or_exit` for adopter build
+scripts. Its own `build.rs` calls the same function from the `theoremc-build`
+package. That crate owns capability-based discovery, suite rendering and
+writing, Cargo directives, and the environment adapter. Callers of
+`PreparedSuite::write_to` own the output directory exclusively for the call;
+the writer replaces only `theorem_suite.rs` and its reserved temporary sibling.
+The `cargo-theorem` package owns the CLI and is the only package that depends
+on OrthoConfig. The root package should not duplicate core schema or macro
+expansion logic owned by workspace crates.
 
 ## Tests and fixtures
 

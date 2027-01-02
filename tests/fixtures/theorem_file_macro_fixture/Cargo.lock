@@ -535,20 +535,20 @@ name = "theorem_file_macro_fixture"
 version = "0.1.0"
 dependencies = [
  "theoremc",
- "theoremc-build-support",
+ "theoremc-build",
 ]
 
 [[package]]
 name = "theoremc"
 version = "0.1.0"
 dependencies = [
- "theoremc-build-support",
+ "theoremc-build",
  "theoremc-core",
  "theoremc-macros",
 ]
 
 [[package]]
-name = "theoremc-build-support"
+name = "theoremc-build"
 version = "0.1.0"
 dependencies = [
  "camino",

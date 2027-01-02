@@ -3,7 +3,7 @@
 use camino::Utf8Path;
 use test_helpers::{
     FixtureCrate, FixtureLockTemplate, PROCESS_ENVIRONMENT, SUITE_FIXTURE_LIB_RS, TRIVIAL_THEOREM,
-    build_support_fixture_manifest,
+    build_fixture_manifest,
 };
 
 /// One fixture in the isolation contract: a package owning a single theorem.
@@ -34,9 +34,9 @@ fn fixtures_share_a_target_but_keep_sources_and_generated_output_separate() -> R
 /// Creates a build-script-enabled fixture owning exactly one theorem.
 fn new_suite_fixture(spec: &FixtureSpec) -> Result<FixtureCrate, String> {
     let fixture = FixtureCrate::new(
-        &build_support_fixture_manifest(spec.package_name),
+        &build_fixture_manifest(spec.package_name),
         SUITE_FIXTURE_LIB_RS,
-        FixtureLockTemplate::BuildSupport,
+        FixtureLockTemplate::Build,
         &PROCESS_ENVIRONMENT,
     )?;
     fixture.write(Utf8Path::new(spec.theorem), TRIVIAL_THEOREM)?;

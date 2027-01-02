@@ -152,7 +152,8 @@ FIXTURE_CARGO_HOME ?= $(if $(THEOREMC_FIXTURE_CARGO_HOME),$(THEOREMC_FIXTURE_CAR
 # regenerates each one's lock; `tests/fixture_lock_contract.rs` holds them to
 # the workspace lock (concordat NC-001).
 FIXTURE_MANIFESTS := \
-	tests/fixtures/build_support_fixture/Cargo.toml \
+	tests/fixtures/adopter_fixture/Cargo.toml \
+	tests/fixtures/build_fixture/Cargo.toml \
 	tests/fixtures/theorem_file_macro_fixture/Cargo.toml
 
 # Fetch once, then frozen. Every nested cargo these tests start runs

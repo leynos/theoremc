@@ -3,8 +3,8 @@
 use derive_more::{From, Into};
 use the_newtype::Newtype;
 mod bounded_command;
+mod build_fixture;
 mod build_log;
-mod build_support_fixture;
 mod command_reader;
 mod command_supervisor;
 mod fixture_build;
@@ -23,19 +23,15 @@ mod schema_fixtures;
 mod suite_layout;
 
 pub use bounded_command::{CommandFailure, CommandOutput, run_within_deadline};
+pub use build_fixture::{SUITE_FIXTURE_LIB_RS, build_fixture, build_fixture_manifest};
 pub use build_log::{BuildLog, toml_section};
-pub use build_support_fixture::{
-    SUITE_FIXTURE_LIB_RS, build_support_fixture, build_support_fixture_manifest,
-};
 pub use fixture_command::{
     DEFAULT_FIXTURE_COMMAND_TIMEOUT, FIXTURE_PREPARATION_DEADLINE, FIXTURE_TIMEOUT_ENV,
     FixtureBudget, FixtureCommandError, FixtureOutcome, TEST_FIXTURE_BUDGET,
     fixture_command_timeout, run_fixture_command, run_fixture_command_in,
     run_fixture_command_within,
 };
-pub use fixture_crate::{
-    BUILD_DISCOVERY_SOURCE, BUILD_SCRIPT_SOURCE, BUILD_SUITE_SOURCE, FixtureCrate, TRIVIAL_THEOREM,
-};
+pub use fixture_crate::{BUILD_SCRIPT_SOURCE, FixtureCrate, TRIVIAL_THEOREM};
 pub use fixture_isolation::{
     Env, FixtureLockTemplate, MockEnv, PROCESS_ENVIRONMENT, ensure_shared_target_dir,
     ensure_shared_target_sources_dir, fixture_cargo_home, seeded_lock,
@@ -44,8 +40,7 @@ pub use fixture_lock::{DEFAULT_LOCK_WAIT, FixtureLock};
 pub use hermetic_cargo::hermetic_cargo;
 pub use lock_file::{LockPackage, LockText, PackageName, lock_packages};
 pub use manifest_paths::{
-    build_support_dependency, build_support_dependency_for, checkout_root, toml_path,
-    toml_path_on_windows,
+    build_dependency, build_dependency_for, checkout_root, toml_path, toml_path_on_windows,
 };
 pub use schema_fixtures::{
     FIXTURES_DIR, assert_diagnostic_failure, assert_fixture_error_contains, assert_fixture_fails,

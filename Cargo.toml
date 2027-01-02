@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "crates/test-helpers",
-    "crates/theoremc-build-support",
+    "crates/theoremc-build",
     "crates/cargo-theorem",
     "crates/theoremc-core",
     "crates/theoremc-macros",
@@ -26,11 +26,12 @@ no-default-features = true
 internal-features = [{ name = "test-support", reason = "helpers for this workspace's own tests" }]
 
 [dependencies]
+theoremc-build = { version = "0.1.0", path = "crates/theoremc-build" }
 theoremc-core = { version = "0.1.0", path = "crates/theoremc-core" }
 theoremc-macros = { version = "0.1.0", path = "crates/theoremc-macros" }
 
 [build-dependencies]
-theoremc-build-support = { version = "0.1.0", path = "crates/theoremc-build-support" }
+theoremc-build = { version = "0.1.0", path = "crates/theoremc-build" }
 
 [workspace.dependencies]
 clap = { version = "4.5.53", features = ["derive"] }

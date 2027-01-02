@@ -184,7 +184,7 @@ pub const WORKSPACE_PACKAGES: [&str; 6] = [
     "theoremc",
     "cargo-theorem",
     "test-helpers",
-    "theoremc-build-support",
+    "theoremc-build",
     "theoremc-core",
     "theoremc-macros",
 ];

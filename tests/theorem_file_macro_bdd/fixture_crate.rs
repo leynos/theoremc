@@ -129,8 +129,8 @@ pub(crate) fn fixture_cargo_toml_for_consumer(
 ) -> String {
     let normalized_root_manifest_dir = normalize_path_separators(root_manifest_dir);
     let escaped_root_manifest_dir = toml_basic_string_value(&normalized_root_manifest_dir);
-    let build_support_dir = format!("{normalized_root_manifest_dir}/crates/theoremc-build-support");
-    let escaped_build_support_dir = toml_basic_string_value(&build_support_dir);
+    let build_crate_dir = format!("{normalized_root_manifest_dir}/crates/theoremc-build");
+    let escaped_build_crate_dir = toml_basic_string_value(&build_crate_dir);
     let lint_table = match registration {
         ConsumerCfgRegistration::Registered => concat!(
             "[lints.rust]\n",
@@ -150,11 +150,11 @@ pub(crate) fn fixture_cargo_toml_for_consumer(
             "[dev-dependencies]\n",
             "theoremc = {{ path = \"{root_manifest_dir}\", features = [\"test-support\"] }}\n\n",
             "[build-dependencies]\n",
-            "theoremc-build-support = {{ path = \"{build_support_dir}\" }}\n\n",
+            "theoremc-build = {{ path = \"{build_crate_dir}\" }}\n\n",
             "{lint_table}",
         ),
         root_manifest_dir = escaped_root_manifest_dir,
-        build_support_dir = escaped_build_support_dir,
+        build_crate_dir = escaped_build_crate_dir,
         lint_table = lint_table,
     )
 }
@@ -250,8 +250,8 @@ mod tests {
             );
         }
         assert!(
-            toml.contains("theoremc-build-support = { path = "),
-            "the build-support dependency should be present; got:\n{toml}",
+            toml.contains("theoremc-build = { path = "),
+            "the build dependency should be present; got:\n{toml}",
         );
     }
 

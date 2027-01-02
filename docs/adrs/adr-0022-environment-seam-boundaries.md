@@ -176,3 +176,13 @@ follows the current serial.
   boundary is an ADR-level change: record it here, with its reason.
 - The `#[expect]` convention trades a permanent allowance for a self-clearing
   exception. When a boundary disappears, its stale expectation reports itself.
+
+## Amendments
+
+### 2027-01-02: theorem build boundary location
+
+The approved composition root `BuildScriptContext::from_cargo_env` now lives in
+`crates/theoremc-build`, following the rename recorded in
+[ADR-0023](adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md).
+The environment seam decision is unchanged. The function remains the sole
+reader of `CARGO_MANIFEST_DIR` and `OUT_DIR` for this build integration.

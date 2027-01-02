@@ -2247,6 +2247,7 @@ dependencies = [
  "rustix",
  "tempfile",
  "the-newtype",
+ "theoremc-build",
  "theoremc-core",
  "toml 0.8.23",
 ]
@@ -2310,7 +2311,7 @@ dependencies = [
  "syn 3.0.10",
  "tempfile",
  "test-helpers",
- "theoremc-build-support",
+ "theoremc-build",
  "theoremc-core",
  "theoremc-macros",
  "thiserror 2.0.21",
@@ -2318,12 +2319,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "theoremc-build-support"
+name = "theoremc-build"
 version = "0.1.0"
 dependencies = [
  "camino",
  "cap-std",
+ "filetime",
+ "insta",
+ "proptest",
  "rstest",
+ "syn 3.0.10",
  "tempfile",
  "thiserror 2.0.21",
 ]

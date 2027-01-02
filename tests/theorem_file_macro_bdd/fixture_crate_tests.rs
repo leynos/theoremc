@@ -1,7 +1,7 @@
 //! Tests for the manifest a theorem-file macro fixture uses.
 //!
 //! The manifest is what makes the fixture reuse a warm target: it has to be its
-//! own workspace root, and it has to name the checkout's build-support crate by a
+//! own workspace root, and it has to name the checkout's build crate by a
 //! path that does not change between fixtures.
 
 use camino::Utf8Path;
@@ -22,17 +22,17 @@ fn the_manifest_is_its_own_workspace_root() {
     );
 }
 
-/// The build-support crate comes from the checkout, by a stable path.
+/// The build crate comes from the checkout, by a stable path.
 ///
 /// A copied crate would be a different unit per fixture, so nothing would be
 /// reused from the shared target.
 #[test]
-fn the_manifest_names_the_checkout_build_support_by_path() {
+fn the_manifest_names_the_checkout_build_crate_by_path() {
     let manifest = fixture_cargo_toml_for(Utf8Path::new("/checkout"));
 
     assert!(
-        manifest.contains("path = \"/checkout/crates/theoremc-build-support\""),
-        "the build-support dependency must point at the checkout; got:\n{manifest}",
+        manifest.contains("path = \"/checkout/crates/theoremc-build\""),
+        "the build dependency must point at the checkout; got:\n{manifest}",
     );
 }
 

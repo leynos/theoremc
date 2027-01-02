@@ -5,6 +5,19 @@
 //! build integration. Core theorem semantics live in `theoremc-core`, while
 //! `theoremc-macros` owns proc-macro expansion.
 
+pub mod build {
+    //! Prepare theorem suites directly or emit them from a Cargo build script.
+    //!
+    //! ```no_run
+    //! theoremc::build::emit_suite_from_env_or_exit();
+    //! ```
+    pub use theoremc_build::{
+        BuildDiagnosticCode, CargoDirectives, HAS_THEOREMS_CFG, PrepareError, PreparedSuite,
+        SUITE_FILE_NAME, THEOREM_ROOT, WriteError, WriteOutcome, emit_suite_from_env_or_exit,
+        prepare_suite,
+    };
+}
+
 /// Mangled-identifier collision detection across loaded theorem documents.
 pub use theoremc_core::collision;
 

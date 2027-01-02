@@ -37,7 +37,7 @@ fn compiled_packages_are_reported_in_log_order() {
     let log = BuildLog(
         concat!(
             "   Compiling fx_a v0.1.0\n",
-            "   Compiling theoremc-build-support v0.1.0\n",
+            "   Compiling theoremc-build v0.1.0\n",
             "   Compiling fx_b v0.1.0\n",
         )
         .to_owned(),
@@ -47,7 +47,7 @@ fn compiled_packages_are_reported_in_log_order() {
         log.compiled_packages(),
         vec![
             "fx_a".to_owned(),
-            "theoremc-build-support".to_owned(),
+            "theoremc-build".to_owned(),
             "fx_b".to_owned(),
         ],
         "every Compiling line must be reported, in log order",

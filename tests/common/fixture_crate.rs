@@ -19,26 +19,6 @@ use super::lock_file::PackageName;
 /// Source for the repository build script copied into fixture crates.
 pub const BUILD_SCRIPT_SOURCE: &str = include_str!("../../build.rs");
 
-/// Manifest for the internal build-support crate copied into fixture crates.
-pub const BUILD_SUPPORT_CARGO_TOML: &str =
-    include_str!("../../crates/theoremc-build-support/Cargo.toml");
-
-/// Root source for the internal build-support crate copied into fixture crates.
-pub const BUILD_SUPPORT_LIB_SOURCE: &str =
-    include_str!("../../crates/theoremc-build-support/src/lib.rs");
-
-/// Build-script source for the internal build-support crate copied into fixtures.
-pub const BUILD_SUPPORT_BUILD_SCRIPT_SOURCE: &str =
-    include_str!("../../crates/theoremc-build-support/src/build_script.rs");
-
-/// Discovery source for the internal build-support crate copied into fixtures.
-pub const BUILD_DISCOVERY_SOURCE: &str =
-    include_str!("../../crates/theoremc-build-support/src/discovery.rs");
-
-/// Suite source for the internal build-support crate copied into fixtures.
-pub const BUILD_SUITE_SOURCE: &str =
-    include_str!("../../crates/theoremc-build-support/src/suite.rs");
-
 /// Minimal valid theorem document used by build-script fixture crates.
 pub const TRIVIAL_THEOREM: &str = concat!(
     "Theorem: Smoke\n",
@@ -139,23 +119,13 @@ impl FixtureCrate {
         Ok(fixture)
     }
 
-    /// Writes the manifest, seeded lock, build script, library source and the
-    /// build-support crate into the fixture directory.
+    /// Writes the manifest, seeded lock, build script, and library source.
     fn write_scaffold(&self, manifest: &str, lib_rs: &str, seed: &str) -> Result<(), String> {
-        let build_support_manifest = fixture_build_support_cargo_toml(BUILD_SUPPORT_CARGO_TOML)?;
         let files = [
             ("Cargo.toml", manifest),
             ("Cargo.lock", seed),
             ("build.rs", BUILD_SCRIPT_SOURCE),
             ("src/lib.rs", lib_rs),
-            ("build-support/Cargo.toml", build_support_manifest.as_str()),
-            ("build-support/src/lib.rs", BUILD_SUPPORT_LIB_SOURCE),
-            (
-                "build-support/src/build_script.rs",
-                BUILD_SUPPORT_BUILD_SCRIPT_SOURCE,
-            ),
-            ("build-support/src/discovery.rs", BUILD_DISCOVERY_SOURCE),
-            ("build-support/src/suite.rs", BUILD_SUITE_SOURCE),
         ];
         for (path, contents) in files {
             self.write(Utf8Path::new(path), contents)?;
@@ -346,35 +316,6 @@ impl FixtureCrate {
             .ok_or_else(|| "advanced modification time overflowed".to_owned())?;
         filetime::set_file_mtime(&absolute_path, FileTime::from_system_time(advanced_mtime))
             .map_err(|error| error.to_string())
-    }
-}
-
-/// Builds a fixture manifest with lints disabled for build-script tests.
-fn fixture_build_support_cargo_toml(manifest: &str) -> Result<String, String> {
-    let mut removed_lints = false;
-    let mut inside_lints = false;
-    let mut retained_lines = Vec::new();
-
-    for line in manifest.lines() {
-        let trimmed_line = line.trim();
-        let is_section_header = trimmed_line.starts_with('[') && trimmed_line.ends_with(']');
-        if is_section_header {
-            inside_lints = false;
-            if trimmed_line == "[lints]" {
-                removed_lints = true;
-                inside_lints = true;
-                continue;
-            }
-        }
-        if !inside_lints {
-            retained_lines.push(line);
-        }
-    }
-
-    if removed_lints {
-        Ok(format!("{}\n", retained_lines.join("\n")))
-    } else {
-        Err("build-support manifest must contain a [lints] table".to_owned())
     }
 }
 
