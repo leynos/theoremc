@@ -1,148 +1,111 @@
-//! Theorem suite generation for Cargo build integration.
-//!
-//! Task 3.1.2 generates `OUT_DIR/theorem_suite.rs` with one `theorem_file!(...)`
-//! invocation per discovered theorem path. This module provides deterministic
-//! rendering and write-if-changed semantics to minimize build churn.
+//! Prepares deterministic suites without performing output writes.
+use crate::{CargoDirectives, PrepareError, WriteError, WriteOutcome};
+use camino::{Utf8Path, Utf8PathBuf};
+use cap_std::fs_utf8::Dir;
 
-use camino::Utf8Path;
-
-/// Renders deterministic suite contents from a theorem path iterator.
-///
-/// Each theorem file produces one line: `theorem_file!("path/to/file.theorem");`
-/// The output always ends with a trailing newline, even for empty input.
+/// Rendered suite and its ordered discovery inputs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedSuite {
+    /// Generated Rust source.
+    contents: String,
+    /// Sorted theorem paths.
+    files: Vec<Utf8PathBuf>,
+    /// Directory watches followed by theorem paths.
+    rerun: Vec<Utf8PathBuf>,
+}
+/// Discovers and renders a crate without writing to its output directory.
 ///
 /// # Examples
-///
-/// A discovered theorem path becomes a macro invocation in the generated
-/// module:
-///
-/// ```text
-/// render_theorem_suite([Utf8Path::new("theorems/example.theorem")])
-/// // returns: theorem_file!("theorems/example.theorem"); followed by a newline
+/// ```no_run
+/// # fn example(root: &cap_std::fs_utf8::Dir) -> Result<(), theoremc_build::PrepareError> {
+/// let suite = theoremc_build::prepare_suite(root)?;
+/// assert_eq!(suite.has_theorems(), suite.theorem_files().next().is_some());
+/// # Ok(()) }
 /// ```
-fn render_theorem_suite<'a>(theorem_files: impl IntoIterator<Item = &'a Utf8Path>) -> String {
+/// # Errors
+/// Returns a classified traversal error for inaccessible or invalid entries.
+pub fn prepare_suite(crate_root: &Dir) -> Result<PreparedSuite, PrepareError> {
+    let discovery = crate::discovery::discover_theorem_inputs(crate_root)?;
+    let files: Vec<_> = discovery.theorem_files().map(ToOwned::to_owned).collect();
+    Ok(PreparedSuite {
+        contents: render_theorem_suite(files.iter().map(Utf8PathBuf::as_path)),
+        files,
+        rerun: discovery.rerun_paths().map(ToOwned::to_owned).collect(),
+    })
+}
+impl PreparedSuite {
+    /// Returns generated Rust, including its terminating newline.
+    ///
+    /// ```text
+    /// suite.contents() // "theorem_file!(\"theorems/a.theorem\");\n"
+    /// ```
+    #[must_use]
+    pub fn contents(&self) -> &str {
+        &self.contents
+    }
+    /// Reports whether any theorem was discovered.
+    ///
+    /// ```text
+    /// empty_suite.has_theorems() // false
+    /// ```
+    #[must_use]
+    pub const fn has_theorems(&self) -> bool {
+        !self.files.is_empty()
+    }
+    /// Iterates theorem paths in segment order.
+    ///
+    /// ```text
+    /// suite.theorem_files().next() // Some("theorems/a.theorem")
+    /// ```
+    pub fn theorem_files(&self) -> impl Iterator<Item = &Utf8Path> {
+        self.files.iter().map(Utf8PathBuf::as_path)
+    }
+    /// Iterates directory watches followed by theorem files.
+    ///
+    /// ```text
+    /// empty_suite.rerun_paths() // ["theorems"]
+    /// ```
+    pub fn rerun_paths(&self) -> impl Iterator<Item = &Utf8Path> {
+        self.rerun.iter().map(Utf8PathBuf::as_path)
+    }
+    /// Renders the complete successful Cargo directive block.
+    ///
+    /// ```text
+    /// suite.cargo_directives().lines() // cfg declaration, watches, warnings
+    /// ```
+    #[must_use]
+    pub fn cargo_directives(&self) -> CargoDirectives {
+        CargoDirectives::new(self.has_theorems(), self.rerun_paths())
+    }
+    /// Atomically replaces the suite when the existing bytes differ.
+    ///
+    /// Callers must exclusively own the output directory during this call.
+    /// The reserved `.theorem_suite.rs.tmp` entry is unlinked on changed writes
+    /// so interrupted attempts can recover. Symbolic links are never followed
+    /// during that cleanup and directories are preserved.
+    ///
+    /// ```text
+    /// suite.write_to(&output_dir)? // Written, then Unchanged on repetition
+    /// ```
+    /// # Errors
+    /// Returns the failed output operation without hiding its cause.
+    pub fn write_to(&self, out_dir: &Dir) -> Result<WriteOutcome, WriteError> {
+        crate::write::write(out_dir, &self.contents)
+    }
+}
+/// Produces one macro call per path, or a newline for an empty suite.
+fn render_theorem_suite<'a>(paths: impl IntoIterator<Item = &'a Utf8Path>) -> String {
     let mut output = String::new();
-
-    for path in theorem_files {
-        let escaped = escape_rust_string(path.as_str());
+    for path in paths {
         output.push_str("theorem_file!(\"");
-        output.push_str(&escaped);
+        output.push_str(&crate::escape::esc(path.as_str()));
         output.push_str("\");\n");
     }
-
     if output.is_empty() {
         output.push('\n');
     }
-
     output
 }
-
-/// Escapes a path so it remains a valid Rust string literal.
-///
-/// # Examples
-///
-/// A path containing a backslash is escaped before insertion into generated
-/// Rust source:
-///
-/// ```text
-/// escape_rust_string(r"theorems\example.theorem")
-/// // returns: theorems\\example.theorem
-/// ```
-fn escape_rust_string(s: &str) -> String {
-    s.chars()
-        .map(|ch| match ch {
-            '\\' => "\\\\".to_owned(),
-            '"' => "\\\"".to_owned(),
-            '\n' => "\\n".to_owned(),
-            '\r' => "\\r".to_owned(),
-            '\t' => "\\t".to_owned(),
-            c if c.is_ascii_control() => format!("\\x{:02X}", c as u8),
-            c => c.to_string(),
-        })
-        .collect()
-}
-
-mod build_only {
-    //! Build-only errors and writing API around the parent module's renderer.
-
-    use std::io;
-
-    use cap_std::fs_utf8::Dir as Utf8Dir;
-    use thiserror::Error;
-
-    use super::render_theorem_suite;
-    use crate::BuildDiscovery;
-
-    /// Filename into which build scripts generate the theorem suite.
-    const SUITE_FILENAME: &str = "theorem_suite.rs";
-
-    /// Errors returned while writing the generated theorem suite.
-    #[derive(Debug, Error)]
-    pub enum BuildSuiteError {
-        /// An input or output operation on the generated suite failed.
-        #[error("io error: {0}")]
-        Io(#[from] io::Error),
-    }
-
-    /// Writes `theorem_suite.rs` when its rendered contents changed.
-    ///
-    /// # Examples
-    ///
-    /// Discover a fixture's theorem inputs and write their generated macro
-    /// callsites into an output directory:
-    ///
-    /// ```
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// use camino::Utf8Path;
-    /// use cap_std::{ambient_authority, fs_utf8::Dir};
-    /// use theoremc_build::{discover_theorem_inputs, write_theorem_suite};
-    ///
-    /// let crate_root = tempfile::tempdir()?;
-    /// let output_root = tempfile::tempdir()?;
-    /// let crate_root_path = Utf8Path::from_path(crate_root.path())
-    ///     .ok_or_else(|| std::io::Error::other("temporary path is not UTF-8"))?;
-    /// let output_root_path = Utf8Path::from_path(output_root.path())
-    ///     .ok_or_else(|| std::io::Error::other("temporary path is not UTF-8"))?;
-    /// let crate_root_dir = Dir::open_ambient_dir(crate_root_path, ambient_authority())?;
-    /// crate_root_dir.create_dir_all("theorems")?;
-    /// crate_root_dir.write("theorems/example.theorem", "")?;
-    /// let discovery = discover_theorem_inputs(crate_root_path)?;
-    /// let output_dir = Dir::open_ambient_dir(output_root_path, ambient_authority())?;
-    /// write_theorem_suite(&output_dir, &discovery)?;
-    /// let generated = output_dir.read_to_string("theorem_suite.rs")?;
-    /// assert!(generated.contains("theorems/example.theorem"));
-    /// # Ok(())
-    /// # }
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// Returns [`BuildSuiteError`] when the output directory cannot be read or
-    /// the generated suite cannot be written.
-    pub fn write_theorem_suite(
-        out_dir: &Utf8Dir,
-        discovery: &BuildDiscovery,
-    ) -> Result<(), BuildSuiteError> {
-        let rendered = render_theorem_suite(discovery.theorem_files());
-        let suite_path = camino::Utf8PathBuf::from(SUITE_FILENAME);
-
-        match out_dir.read_to_string(&suite_path) {
-            Ok(existing) if existing == rendered => return Ok(()),
-            Ok(_) => {}
-            Err(e) => {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    return Err(BuildSuiteError::Io(e));
-                }
-            }
-        }
-
-        out_dir.write(&suite_path, rendered)?;
-        Ok(())
-    }
-}
-
-pub use build_only::{BuildSuiteError, write_theorem_suite};
-
 #[cfg(test)]
 #[path = "suite_tests.rs"]
 mod tests;

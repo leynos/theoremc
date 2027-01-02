@@ -383,6 +383,13 @@ budgets are unchanged.
 
 ## Surprises & discoveries
 
+- EP-M2 implementation and focused verification are ready for full repository
+  gates. The final focused run passed 75 unit cases, one direct corpus case,
+  three property cases, and two doctests. Generated classifications included 94
+  empty trees, 75 directories-only trees, 87 file trees and 75 nested trees.
+  The failure snapshot records `build.unwatched_path` only as a warning. Full
+  gate and milestone review acceptance remain pending with the supervisor.
+
 - The requested separate prerequisite landed independently in PR #344
   (`360a91ea`). Both existing `nested_fixture_preparation` tests passed before
   the timed fixture cases. Use this same nextest priority and serial group for
@@ -510,6 +517,25 @@ budgets are unchanged.
     package-selection code from task 4.2.1 exists to reuse.
 
 ## Decision log
+
+- (2027-01-02) Colocate the path, escape, directive, context and write tests
+  in their respective modules. This preserves the test cases and module paths
+  while reserving five files for the facade, fixtures and guides under the
+  76-file ceiling. Named order cases live with the public property tests.
+
+- (2027-01-02) D10 crash recovery reserves `.theorem_suite.rs.tmp` under the
+  caller's exclusive output-directory ownership. Before a changed write the
+  writer unlinks that reserved entry. This recovers interrupted regular files
+  and removes links without following their targets. A directory is refused and
+  preserved. Tests cover each of these observable outcomes.
+
+- (2027-01-02) EP-M2 uses one private rename closure seam in `write.rs` to
+  inject a late rename refusal deterministically. Filesystem permissions on a
+  temporary file do not prevent renaming its directory entry, so the test
+  confirms temporary bytes exist before refusing replacement and checks that
+  previous bytes survive. The production closure calls the existing capability
+  rename. The helper is private to this writer and its unit tests, with no
+  other permitted callers or new public abstraction.
 
 - D1. Decision: rename `crates/theoremc-build-support` to
   `crates/theoremc-build` (package `theoremc-build`, library `theoremc_build`)
@@ -1687,6 +1713,28 @@ deleted afterwards. Fixture crates are temporary directories cleaned
 automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
+
+EP-M2 focused evidence (2027-01-02):
+
+- `cargo test -p theoremc-build --all-features --offline -- --nocapture`
+  passed with 75 unit cases, one corpus case, three property cases and two
+  doctests. The complete log is
+  `/tmp/focused-m2-theoremc-4-3-1-build-discovery-and-suite-rendering-api.out`.
+- `/tmp/t431-m2-seeds.results` records all thirteen rejected faults, with
+  individual `/tmp/t431-m2-seed-*.out` transcripts. The faults cover quote,
+  backslash, carriage-return and tab escapes, hex padding, sanitization,
+  directive injection, sorting, in-place writing, early directives, skipped
+  links, invalid UTF-8 previous output and raw bidirectional characters. Each
+  produced a runtime test assertion failure and was reverted.
+- Red regression evidence was collected after API integration by temporarily
+  reinstating the corresponding incorrect behaviour in these kernels. No
+  failing checkpoint was committed. The skipped-link transcript includes
+  explicit file and directory assertion panics. An outside-link fixture later
+  needed `symlink_contents` so creation did not itself refuse the external
+  target. The strengthened outside and root link cases pass in the final run.
+- Two `make fixture-locks` runs produced identical SHA-256 sums in
+  `/tmp/t431-m2-locks.sha256`. The normal graph remains only `camino`,
+  `cap-std`, `thiserror` and their transitive dependencies.
 
 EP-M1 at `831021f2` passed formatting, lint, type checking, 1,976 nextest cases
 (two skipped), doctests, documentation checks and Makefile validation. The

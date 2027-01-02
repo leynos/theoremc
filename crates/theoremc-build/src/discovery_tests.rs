@@ -10,7 +10,6 @@ use super::{BuildDiscovery, BuildDiscoveryError, discover_theorem_inputs};
 
 struct DiscoveryFixture {
     _temp_dir: tempfile::TempDir,
-    manifest_dir: Utf8PathBuf,
     dir: Dir,
 }
 
@@ -24,7 +23,6 @@ impl DiscoveryFixture {
 
         Ok(Self {
             _temp_dir: temp_dir,
-            manifest_dir,
             dir,
         })
     }
@@ -45,7 +43,7 @@ impl DiscoveryFixture {
     }
 
     fn discover(&self) -> BuildDiscovery {
-        discover_theorem_inputs(&self.manifest_dir).expect("fixture discovery should succeed")
+        discover_theorem_inputs(&self.dir).expect("fixture discovery should succeed")
     }
 }
 
@@ -116,23 +114,20 @@ fn theorem_root_file_returns_not_directory_error() {
         .write("theorems")
         .expect("theorem root file should be written");
 
-    let error = discover_theorem_inputs(&fixture.manifest_dir)
-        .expect_err("file theorem root should fail discovery");
+    let error =
+        discover_theorem_inputs(&fixture.dir).expect_err("file theorem root should fail discovery");
     let message = error.to_string();
 
     match &error {
         BuildDiscoveryError::TheoremRootNotDirectory { path } => {
             assert_eq!(path.as_str(), "theorems");
         }
-        other @ BuildDiscoveryError::Io { .. } => {
+        other => {
             panic!("expected TheoremRootNotDirectory error, got {other:?}");
         }
     }
 
-    assert_eq!(
-        message,
-        "theorem root 'theorems' exists but is not a directory"
-    );
+    assert_eq!(message, "theorem root \"theorems\" is not a directory");
 }
 
 #[test]
@@ -246,35 +241,6 @@ fn returned_paths_use_forward_slashes() {
 
 // --- IO error path tests ---
 
-#[test]
-fn nonexistent_manifest_dir_returns_io_error() {
-    let temp_dir = tempfile::tempdir().expect("temp dir should be created");
-    let nonexistent_path = Utf8Path::from_path(temp_dir.path())
-        .expect("temp dir path should be valid UTF-8")
-        .join("nonexistent");
-    drop(temp_dir);
-
-    let result = discover_theorem_inputs(&nonexistent_path);
-    let error = result.expect_err("nonexistent manifest dir should fail");
-
-    match &error {
-        BuildDiscoveryError::Io {
-            operation, path, ..
-        } => {
-            assert_eq!(*operation, "open crate root");
-            assert_eq!(path, &nonexistent_path);
-        }
-        other @ BuildDiscoveryError::TheoremRootNotDirectory { .. } => {
-            panic!("expected Io error, got {other:?}");
-        }
-    }
-
-    assert!(
-        error.to_string().contains("open crate root"),
-        "Display should include the operation"
-    );
-}
-
 #[rstest]
 #[case(
     "read theorem directory",
@@ -337,7 +303,7 @@ fn not_directory_error_display() {
     };
     assert_eq!(
         error.to_string(),
-        "theorem root 'theorems' exists but is not a directory"
+        "theorem root \"theorems\" is not a directory"
     );
     assert!(
         std::error::Error::source(&error).is_none(),

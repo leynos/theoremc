@@ -1,0 +1,16 @@
+---
+source: crates/theoremc-build/src/error_tests.rs
+assertion_line: 39
+expression: rendered
+---
+[
+    "cargo::error=build.missing_environment: synthetic\\u{A}error\\u{20}",
+    "cargo::error=build.non_utf8_environment: synthetic\\u{A}error\\u{20}",
+    "cargo::error=build.open_directory: synthetic\\u{A}error\\u{20}",
+    "cargo::error=build.discovery_io: synthetic\\u{A}error\\u{20}",
+    "cargo::error=build.theorem_root_not_directory: synthetic\\u{A}error\\u{20}",
+    "cargo::error=build.symlink_unsupported: synthetic\\u{A}error\\u{20}",
+    "cargo::error=build.non_utf8_entry: synthetic\\u{A}error\\u{20}",
+    "cargo::error=build.suite_write: synthetic\\u{A}error\\u{20}",
+    "cargo::warning=build.unwatched_path: synthetic\\u{A}error\\u{20}",
+]

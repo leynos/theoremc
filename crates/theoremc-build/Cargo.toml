@@ -9,14 +9,22 @@ rust-version = "1.89"
 [package.metadata.df12.consumer]
 canary = "consumer/canary.rs"
 no-default-features = true
-dependencies = { camino = "1" }
+dependencies = { cap-std = { version = "4", features = ["fs_utf8"] } }
 
 [dependencies]
 camino = "1.2.2"
 cap-std = { version = "4.0.2", features = ["fs_utf8"] }
 thiserror = "2.0.18"
 
+[features]
+test-support = []
+
 [dev-dependencies]
+insta = "1.47.2"
+filetime = "0.2.29"
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
+syn = { version = "3.0.3", default-features = false, features = ["parsing", "full", "printing"] }
+
 rstest = "0.28.0"
 tempfile = "3.27.0"
 

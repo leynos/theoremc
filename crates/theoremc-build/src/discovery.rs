@@ -5,19 +5,16 @@
 
 use std::io;
 
+use crate::error::PrepareError as BuildDiscoveryError;
 use camino::{Utf8Path, Utf8PathBuf};
-use cap_std::{
-    ambient_authority,
-    fs_utf8::{Dir, DirEntry},
-};
-use thiserror::Error;
+use cap_std::fs_utf8::{Dir, DirEntry};
 
 /// Directory relative to the crate root that holds theorem files.
-const THEOREMS_DIR: &str = "theorems";
+const THEOREMS_DIR: &str = crate::THEOREM_ROOT;
 
 /// Ordered theorem inputs plus the directories Cargo should watch.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BuildDiscovery {
+pub(crate) struct BuildDiscovery {
     /// Theorem files discovered in deterministic order.
     theorem_files: Vec<Utf8PathBuf>,
     /// Directories Cargo should watch for changes.
@@ -47,16 +44,8 @@ impl BuildDiscovery {
     ///
     /// # Examples
     ///
-    /// ```
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let discovery = theoremc_build::discover_theorem_inputs(
-    ///     camino::Utf8Path::new("."),
-    /// )?;
-    /// for theorem_file in discovery.theorem_files() {
-    ///     println!("{theorem_file}");
-    /// }
-    /// # Ok(())
-    /// # }
+    /// ```text
+    /// Discovery returns theorem files and directory watches.
     /// ```
     pub fn theorem_files(&self) -> impl Iterator<Item = &Utf8Path> {
         self.theorem_files.iter().map(Utf8PathBuf::as_path)
@@ -66,14 +55,8 @@ impl BuildDiscovery {
     ///
     /// # Examples
     ///
-    /// ```
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let discovery = theoremc_build::discover_theorem_inputs(
-    ///     camino::Utf8Path::new("."),
-    /// )?;
-    /// assert!(discovery.watched_directories().next().is_some());
-    /// # Ok(())
-    /// # }
+    /// ```text
+    /// Discovery returns theorem files and directory watches.
     /// ```
     pub fn watched_directories(&self) -> impl Iterator<Item = &Utf8Path> {
         self.watched_directories.iter().map(Utf8PathBuf::as_path)
@@ -86,77 +69,20 @@ impl BuildDiscovery {
     /// The root `theorems` directory is watched even when it is absent, so
     /// Cargo notices when a project adds it later:
     ///
-    /// ```
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let discovery = theoremc_build::discover_theorem_inputs(
-    ///     camino::Utf8Path::new("."),
-    /// )?;
-    /// let rerun_paths: Vec<_> = discovery.rerun_paths().collect();
-    /// assert!(!rerun_paths.is_empty());
-    /// # Ok(())
-    /// # }
+    /// ```text
+    /// Discovery returns theorem files and directory watches.
     /// ```
     pub fn rerun_paths(&self) -> impl Iterator<Item = &Utf8Path> {
         self.watched_directories().chain(self.theorem_files())
     }
 }
 
-/// Filesystem-traversal failures during build discovery.
-#[derive(Debug, Error)]
-pub enum BuildDiscoveryError {
-    /// An I/O operation failed while inspecting the theorem tree.
-    #[error("could not {operation} '{path}': {source}")]
-    Io {
-        /// A stable description of the operation that failed.
-        operation: &'static str,
-        /// The crate-relative path involved in the failed operation.
-        path: Utf8PathBuf,
-        /// The underlying filesystem error.
-        #[source]
-        source: io::Error,
-    },
-    /// The `theorems` path exists but is not a directory.
-    #[error("theorem root '{path}' exists but is not a directory")]
-    TheoremRootNotDirectory {
-        /// The crate-relative path that must be a directory.
-        path: Utf8PathBuf,
-    },
-}
-
-/// Discovers theorem files below `CARGO_MANIFEST_DIR/theorems`.
-///
-/// Returned theorem paths and watched directories are crate-relative and
-/// normalized to forward slashes so downstream name mangling stays stable
-/// across host platforms.
-///
-/// # Examples
-///
-/// The result exposes discovered theorem files and the directories Cargo must
-/// watch. Filesystem and traversal failures are returned as
-/// [`BuildDiscoveryError`].
-///
-/// ```
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let discovery = theoremc_build::discover_theorem_inputs(
-///     camino::Utf8Path::new("."),
-/// )?;
-/// assert!(discovery.rerun_paths().next().is_some());
-/// # Ok(())
-/// # }
-/// ```
-///
-/// # Errors
-///
-/// Returns [`BuildDiscoveryError`] when the crate root cannot be opened or the
-/// theorem tree cannot be traversed. An absent `theorems/` directory is not an
-/// error; it returns a root-only watch set.
-pub fn discover_theorem_inputs(
-    manifest_dir: &Utf8Path,
+/// Discovers inputs through the supplied crate capability.
+pub(crate) fn discover_theorem_inputs(
+    crate_root: &Dir,
 ) -> Result<BuildDiscovery, BuildDiscoveryError> {
-    let crate_root = Dir::open_ambient_dir(manifest_dir, ambient_authority())
-        .map_err(|source| io_err("open crate root", manifest_dir, source))?;
     let theorem_root = Utf8Path::new(THEOREMS_DIR);
-    let Some(theorem_dir) = open_theorem_root(&crate_root, theorem_root)? else {
+    let Some(theorem_dir) = open_theorem_root(crate_root, theorem_root)? else {
         return Ok(BuildDiscovery::root_only());
     };
     let mut discovery = BuildDiscovery {
@@ -202,12 +128,19 @@ fn collect_entry(
 ) -> Result<(), BuildDiscoveryError> {
     let file_name = entry
         .file_name()
-        .map_err(|source| io_err("read theorem entry name", relative_dir, source))?;
-    let relative_path = relative_dir.join(&file_name);
+        .map_err(|_| BuildDiscoveryError::NonUtf8Entry {
+            parent: relative_dir.to_path_buf(),
+        })?;
+    let relative_path = crate::path::join(relative_dir, &file_name);
     let file_type = entry
         .file_type()
         .map_err(|source| io_err("inspect theorem entry", &relative_path, source))?;
 
+    if file_type.is_symlink() {
+        return Err(BuildDiscoveryError::SymlinkUnsupported {
+            path: relative_path,
+        });
+    }
     if file_type.is_dir() {
         let child_dir = entry
             .open_dir()
@@ -228,12 +161,17 @@ fn open_theorem_root(
     crate_root: &Dir,
     theorem_root: &Utf8Path,
 ) -> Result<Option<Dir>, BuildDiscoveryError> {
-    let metadata = match crate_root.metadata(theorem_root) {
+    let metadata = match crate_root.symlink_metadata(theorem_root) {
         Ok(metadata) => metadata,
         Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(source) => return Err(io_err("inspect theorem root", theorem_root, source)),
     };
 
+    if metadata.is_symlink() {
+        return Err(BuildDiscoveryError::SymlinkUnsupported {
+            path: theorem_root.to_path_buf(),
+        });
+    }
     if !metadata.is_dir() {
         return Err(BuildDiscoveryError::TheoremRootNotDirectory {
             path: theorem_root.to_path_buf(),
