@@ -49,7 +49,7 @@ impl BuildDiscovery {
     ///
     /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let discovery = theoremc_build_support::discover_theorem_inputs(
+    /// let discovery = theoremc_build::discover_theorem_inputs(
     ///     camino::Utf8Path::new("."),
     /// )?;
     /// for theorem_file in discovery.theorem_files() {
@@ -68,7 +68,7 @@ impl BuildDiscovery {
     ///
     /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let discovery = theoremc_build_support::discover_theorem_inputs(
+    /// let discovery = theoremc_build::discover_theorem_inputs(
     ///     camino::Utf8Path::new("."),
     /// )?;
     /// assert!(discovery.watched_directories().next().is_some());
@@ -88,7 +88,7 @@ impl BuildDiscovery {
     ///
     /// ```
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let discovery = theoremc_build_support::discover_theorem_inputs(
+    /// let discovery = theoremc_build::discover_theorem_inputs(
     ///     camino::Utf8Path::new("."),
     /// )?;
     /// let rerun_paths: Vec<_> = discovery.rerun_paths().collect();
@@ -137,7 +137,7 @@ pub enum BuildDiscoveryError {
 ///
 /// ```
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let discovery = theoremc_build_support::discover_theorem_inputs(
+/// let discovery = theoremc_build::discover_theorem_inputs(
 ///     camino::Utf8Path::new("."),
 /// )?;
 /// assert!(discovery.rerun_paths().next().is_some());

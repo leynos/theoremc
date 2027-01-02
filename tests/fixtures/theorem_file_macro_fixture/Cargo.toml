@@ -8,7 +8,7 @@
 # repository workspace; and the path dependencies name this checkout, so the
 # locked graph is the one a generated fixture resolves. `theoremc` appears as a
 # dependency and a dev-dependency because the generated manifest declares both,
-# and `build.rs` calls the build-support crate so that dependency is used.
+# and `build.rs` calls the build crate so that dependency is used.
 [package]
 name = "theorem_file_macro_fixture"
 version = "0.1.0"
@@ -23,4 +23,4 @@ theoremc = { path = "../../..", features = ["test-support"] }
 theoremc = { path = "../../..", features = ["test-support"] }
 
 [build-dependencies]
-theoremc-build-support = { path = "../../../crates/theoremc-build-support" }
+theoremc-build = { path = "../../../crates/theoremc-build" }

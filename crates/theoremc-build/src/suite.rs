@@ -95,7 +95,7 @@ mod build_only {
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// use camino::Utf8Path;
     /// use cap_std::{ambient_authority, fs_utf8::Dir};
-    /// use theoremc_build_support::{discover_theorem_inputs, write_theorem_suite};
+    /// use theoremc_build::{discover_theorem_inputs, write_theorem_suite};
     ///
     /// let crate_root = tempfile::tempdir()?;
     /// let output_root = tempfile::tempdir()?;

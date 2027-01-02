@@ -10,7 +10,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use theoremc_core::path_format::{normalize_path_separators, toml_basic_string_value};
 
 /// The directory, relative to the checkout root, that holds build support.
-const BUILD_SUPPORT_DIR: &str = "crates/theoremc-build-support";
+const BUILD_DIR: &str = "crates/theoremc-build";
 
 /// Returns the repository checkout root.
 ///
@@ -74,19 +74,19 @@ fn quote_for_toml(value: &str) -> String {
 /// that crate one identity in the shared fixture target, so it compiles once and
 /// every later fixture reuses it.
 #[must_use]
-pub fn build_support_dependency() -> String {
-    build_support_dependency_for(&checkout_root())
+pub fn build_dependency() -> String {
+    build_dependency_for(&checkout_root())
 }
 
-/// Returns the dependency line for the build-support crate under `checkout_root`.
+/// Returns the dependency line for the build crate under `checkout_root`.
 ///
 /// This is the injectable form, so a test can assert the generated path without
 /// depending on where the repository happens to sit.
 #[must_use]
-pub fn build_support_dependency_for(checkout_root: &Utf8Path) -> String {
+pub fn build_dependency_for(checkout_root: &Utf8Path) -> String {
     format!(
-        "theoremc-build-support = {{ path = {} }}",
-        toml_path(&checkout_root.join(BUILD_SUPPORT_DIR))
+        "theoremc-build = {{ path = {} }}",
+        toml_path(&checkout_root.join(BUILD_DIR))
     )
 }
 

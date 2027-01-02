@@ -24,8 +24,7 @@ use std::time::{Duration, Instant};
 use camino::{Utf8Path, Utf8PathBuf};
 use cap_std::{ambient_authority, fs_utf8::Dir};
 use test_helpers::{
-    FixtureCrate, FixtureLock, FixtureLockTemplate, PROCESS_ENVIRONMENT,
-    build_support_fixture_manifest,
+    FixtureCrate, FixtureLock, FixtureLockTemplate, PROCESS_ENVIRONMENT, build_fixture_manifest,
 };
 
 /// Set for the owner half only; its presence selects owner behaviour.
@@ -63,9 +62,9 @@ fn owner_creates_a_fixture_and_holds_the_lock() -> Result<(), String> {
         return Ok(());
     }
     let fixture = FixtureCrate::new(
-        &build_support_fixture_manifest("interruption_fixture"),
+        &build_fixture_manifest("interruption_fixture"),
         "//! Fixture crate for the interruption test.\n",
-        FixtureLockTemplate::BuildSupport,
+        FixtureLockTemplate::Build,
         &PROCESS_ENVIRONMENT,
     )?;
     let lock = FixtureLock::acquire_for(Duration::from_secs(30))?;

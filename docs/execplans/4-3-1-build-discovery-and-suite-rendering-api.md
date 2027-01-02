@@ -370,6 +370,10 @@ budgets are unchanged.
   crates.io, and the user confirmed there are no users, so the atomic rename
   needs no alias.
 - [x] `EP-M0` directive-parsing probe recorded.
+- [x] (2027-01-02) Replayed all eight plan commits unchanged onto
+  `a54038ae`. Repeated EP-M0 and passed the pre-rename baseline.
+- [x] (2027-01-02) Renamed the crate and fixture, removed five source
+  copies and regenerated both locks. Milestone validation pending.
 - [ ] `EP-M1` ADR-0023, ADR-0022 amendment, atomic rename to `theoremc-build`,
   fixture templates and locks, removal of copied sources.
 - [ ] `EP-M2` capability-based direct API, test-support corpus, directive
@@ -378,6 +382,18 @@ budgets are unchanged.
 - [ ] `EP-M4` documentation closure and roadmap update.
 
 ## Surprises & discoveries
+
+- The requested separate prerequisite landed independently in PR #344
+  (`360a91ea`). Both existing `nested_fixture_preparation` tests passed before
+  the timed fixture cases. Use this same nextest priority and serial group for
+  the adopter in EP-M3. No new Makefile warm-up recipe is needed.
+- The host Cargo lease launcher printed diagnostics on standard error in
+  manifest-free CLI test directories. For `make test` only, put the pinned
+  toolchain bin first on the recipe search path and retain the managed Cargo
+  launcher for the outer build. Both CLI cases then passed. Applying that
+  search path to ADR checks prevented the nested Makefile from selecting its
+  test double and caused recursion. The recursive group was stopped and the
+  normal ADR check passed.
 
 - The pre-rename `make test` baseline failed after 1,653 nextest passes.
   The recursive discovery scenario spent 540 seconds compiling cold fixture
@@ -1671,6 +1687,17 @@ deleted afterwards. Fixture crates are temporary directories cleaned
 automatically; the shared fixture target follows ADR-0012.
 
 ## Artefacts and notes
+
+On 2027-01-02 the new base passed 1,976 nextest cases (two skipped) and
+doctests, including the original recursive discovery case in 125 seconds. See
+`/tmp/rebase2-test-theoremc-4-3-1-build-discovery-and-suite-rendering-api.out`.
+The repeated EP-M0 probe with Cargo 1.103.0-nightly (09f5d233d) confirmed the
+same watches, error modes and output layout. See
+`/tmp/probe-theoremc-4-3-1-jan.out`. Its scratch crate and target were deleted.
+
+EP-M1 removed all five copies. No tests called the deleted manifest rewriter.
+Two successive `make fixture-locks` runs gave identical SHA-256 sums. The
+normal direct dependencies remain `camino`, `cap-std`, and `thiserror`.
 
 On 2026-12-26 the EP-M0 probe passed on Cargo 1.102.0-nightly (39eba940b). The
 transcript is in `/tmp/probe-theoremc-4-3-1.out`. Raw stdout retained the space

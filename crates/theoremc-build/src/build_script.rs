@@ -35,8 +35,8 @@ impl BuildScriptOutput {
     /// when theorem files are present:
     ///
     /// ```no_run
-    /// # fn main() -> Result<(), theoremc_build_support::BuildScriptError> {
-    /// use theoremc_build_support::{BuildScriptContext, prepare_build_script};
+    /// # fn main() -> Result<(), theoremc_build::BuildScriptError> {
+    /// use theoremc_build::{BuildScriptContext, prepare_build_script};
     ///
     /// let context = BuildScriptContext::from_cargo_env()?;
     /// let output = prepare_build_script(&context)?;
@@ -58,8 +58,8 @@ impl BuildScriptOutput {
     /// A build script emits one Cargo rerun directive for each returned path:
     ///
     /// ```no_run
-    /// # fn main() -> Result<(), theoremc_build_support::BuildScriptError> {
-    /// use theoremc_build_support::{BuildScriptContext, prepare_build_script};
+    /// # fn main() -> Result<(), theoremc_build::BuildScriptError> {
+    /// use theoremc_build::{BuildScriptContext, prepare_build_script};
     ///
     /// let context = BuildScriptContext::from_cargo_env()?;
     /// let output = prepare_build_script(&context)?;
@@ -118,7 +118,7 @@ pub enum BuildScriptError {
 ///
 /// ```
 /// use camino::Utf8PathBuf;
-/// use theoremc_build_support::BuildScriptContext;
+/// use theoremc_build::BuildScriptContext;
 ///
 /// let context = BuildScriptContext::new(
 ///     Utf8PathBuf::from("/workspace/crate"),
@@ -161,7 +161,7 @@ impl BuildScriptContext {
     ///
     /// ```
     /// use camino::Utf8PathBuf;
-    /// use theoremc_build_support::BuildScriptContext;
+    /// use theoremc_build::BuildScriptContext;
     ///
     /// let context = BuildScriptContext::new(
     ///     Utf8PathBuf::from("crate"),
@@ -191,7 +191,7 @@ impl BuildScriptContext {
     ///
     /// ```
     /// use camino::Utf8PathBuf;
-    /// use theoremc_build_support::BuildScriptContext;
+    /// use theoremc_build::BuildScriptContext;
     ///
     /// let context = BuildScriptContext::new(
     ///     Utf8PathBuf::from("crate"),
@@ -218,7 +218,7 @@ impl BuildScriptContext {
     ///
     /// ```
     /// use camino::Utf8PathBuf;
-    /// use theoremc_build_support::BuildScriptContext;
+    /// use theoremc_build::BuildScriptContext;
     ///
     /// let context = BuildScriptContext::new(
     ///     Utf8PathBuf::from("crate"),
@@ -250,8 +250,8 @@ impl BuildScriptContext {
     /// A build script captures the context and hands it to preparation:
     ///
     /// ```no_run
-    /// # fn main() -> Result<(), theoremc_build_support::BuildScriptError> {
-    /// use theoremc_build_support::{BuildScriptContext, prepare_build_script};
+    /// # fn main() -> Result<(), theoremc_build::BuildScriptError> {
+    /// use theoremc_build::{BuildScriptContext, prepare_build_script};
     ///
     /// let context = BuildScriptContext::from_cargo_env()?;
     /// let output = prepare_build_script(&context)?;
@@ -314,9 +314,9 @@ const OUT_DIR_VARIABLE: &str = "OUT_DIR";
 /// then emit the Cargo metadata it owns:
 ///
 /// ```no_run
-/// fn main() -> Result<(), theoremc_build_support::BuildScriptError> {
-///     let context = theoremc_build_support::BuildScriptContext::from_cargo_env()?;
-///     let output = theoremc_build_support::prepare_build_script(&context)?;
+/// fn main() -> Result<(), theoremc_build::BuildScriptError> {
+///     let context = theoremc_build::BuildScriptContext::from_cargo_env()?;
+///     let output = theoremc_build::prepare_build_script(&context)?;
 ///     if output.has_theorems() {
 ///         println!("cargo::rustc-cfg=theoremc_has_theorems");
 ///     }

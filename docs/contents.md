@@ -3,8 +3,8 @@
 - [Documentation contents](contents.md) - Index of all documentation files
   in this directory.
 - [Repository layout](repository-layout.md) - Guide to root responsibilities,
-  workspace-crate boundaries including `theoremc-build-support`, tests,
-  fixtures, and documentation ownership.
+  workspace-crate boundaries including `theoremc-build`, tests, fixtures, and
+  documentation ownership.
 
 ## User and contributor guides
 
@@ -156,6 +156,11 @@
   - Decision record for capturing process-environment values once at named
     composition roots, injecting them into pure logic, and forbidding
     in-process mutation and ambient reads through Clippy.
+- [Architectural decision record (ADR) 0023: reusable theoremc-build library
+  and stable build-script
+  boundary](adrs/adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md)
+  - Decision record for the reusable build library, its capability-based
+    discovery and rendering API, and the stable adopter build-script boundary.
 
 ## Requests for comments
 

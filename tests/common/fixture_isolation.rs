@@ -42,9 +42,9 @@ pub const FIXTURE_CARGO_HOME_VARIABLE: &str = "THEOREMC_FIXTURE_CARGO_HOME";
 pub enum FixtureLockTemplate {
     /// The fixture declares no dependencies, so its lock names only its root.
     DependencyFree,
-    /// The fixture resolves the build-support crate and its registry graph.
-    BuildSupport,
-    /// The fixture resolves `theoremc`, the build-support crate and their graph.
+    /// The fixture resolves the build crate and its registry graph.
+    Build,
+    /// The fixture resolves `theoremc`, the build crate and their graph.
     TheoremFileMacro,
 }
 
@@ -53,7 +53,7 @@ impl FixtureLockTemplate {
     const fn template(self) -> FixtureTemplate {
         match self {
             Self::DependencyFree => DEPENDENCY_FREE_TEMPLATE,
-            Self::BuildSupport => BUILD_SUPPORT_TEMPLATE,
+            Self::Build => BUILD_TEMPLATE,
             Self::TheoremFileMacro => THEOREM_FILE_MACRO_TEMPLATE,
         }
     }
@@ -86,10 +86,10 @@ const DEPENDENCY_FREE_TEMPLATE: FixtureTemplate = FixtureTemplate {
     ),
 };
 
-/// The lock `tests/fixtures/build_support_fixture` commits.
-const BUILD_SUPPORT_TEMPLATE: FixtureTemplate = FixtureTemplate {
-    root: "build_support_fixture",
-    lock: include_str!("../fixtures/build_support_fixture/Cargo.lock"),
+/// The lock `tests/fixtures/build_fixture` commits.
+const BUILD_TEMPLATE: FixtureTemplate = FixtureTemplate {
+    root: "build_fixture",
+    lock: include_str!("../fixtures/build_fixture/Cargo.lock"),
 };
 
 /// The lock `tests/fixtures/theorem_file_macro_fixture` commits.

@@ -9,7 +9,7 @@
 //! git rather than crates.io, counts as different.
 //!
 //! Regenerate both locks with `make fixture-locks` after changing the manifests,
-//! the build-support crate or a workspace dependency.
+//! the build crate or a workspace dependency.
 //!
 //! These tests read committed text only, so they run in the default nextest
 //! group rather than beside the tests that start a compiler.
@@ -34,9 +34,9 @@ struct Template {
 /// Every template a fixture build seeds from.
 const TEMPLATES: [Template; 2] = [
     Template {
-        path: "tests/fixtures/build_support_fixture",
-        lock: include_str!("fixtures/build_support_fixture/Cargo.lock"),
-        root: "build_support_fixture",
+        path: "tests/fixtures/build_fixture",
+        lock: include_str!("fixtures/build_fixture/Cargo.lock"),
+        root: "build_fixture",
     },
     Template {
         path: "tests/fixtures/theorem_file_macro_fixture",
@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn a_path_package_is_not_compared() {
         let fixture = [LockPackage {
-            name: "theoremc-build-support",
+            name: "theoremc-build",
             version: "0.1.0",
             source: None,
         }];

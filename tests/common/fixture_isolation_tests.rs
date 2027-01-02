@@ -212,22 +212,19 @@ proptest! {
 /// Checks that seeding renames only the template root entry.
 #[test]
 fn a_seeded_lock_renames_only_the_template_root() {
-    let seeded = seeded_lock(
-        FixtureLockTemplate::BuildSupport,
-        PackageName("fx_ab_1_0001"),
-    )
-    .expect("the build-support template names its root");
+    let seeded = seeded_lock(FixtureLockTemplate::Build, PackageName("fx_ab_1_0001"))
+        .expect("the build template names its root");
 
     assert!(
         seeded.contains("name = \"fx_ab_1_0001\"\nversion = \"0.1.0\""),
         "the seeded lock must name the generated package:\n{seeded}",
     );
     assert!(
-        !seeded.contains("name = \"build_support_fixture\""),
+        !seeded.contains("name = \"build_fixture\""),
         "the template's own root name must not survive",
     );
     let registry = seeded.matches("source = \"registry+").count();
-    let template = super::BUILD_SUPPORT_TEMPLATE
+    let template = super::BUILD_TEMPLATE
         .lock
         .matches("source = \"registry+")
         .count();
@@ -260,8 +257,7 @@ fn the_dependency_free_seed_names_only_the_fixture() {
 /// Checks that the templates describe different dependency graphs.
 #[test]
 fn each_template_seeds_a_distinct_graph() {
-    let support = seeded_lock(FixtureLockTemplate::BuildSupport, PackageName("fx_a"))
-        .expect("build-support seed");
+    let support = seeded_lock(FixtureLockTemplate::Build, PackageName("fx_a")).expect("build seed");
     let macros = seeded_lock(FixtureLockTemplate::TheoremFileMacro, PackageName("fx_a"))
         .expect("macro seed");
 

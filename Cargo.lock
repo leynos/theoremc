@@ -2310,7 +2310,7 @@ dependencies = [
  "syn 3.0.10",
  "tempfile",
  "test-helpers",
- "theoremc-build-support",
+ "theoremc-build",
  "theoremc-core",
  "theoremc-macros",
  "thiserror 2.0.21",
@@ -2318,7 +2318,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "theoremc-build-support"
+name = "theoremc-build"
 version = "0.1.0"
 dependencies = [
  "camino",

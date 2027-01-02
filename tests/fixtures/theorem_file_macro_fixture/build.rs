@@ -1,15 +1,12 @@
-//! Cargo build-script entrypoint for a fixture-template package.
+//! Cargo build-script adapter for theoremc build support.
 //!
-//! The template mirrors the build script a generated fixture carries, so the
-//! build-support dependency its manifest declares is actually used. Only the
-//! lock beside this project is consumed by the tests; nothing builds the
-//! template itself.
+//! It creates a `BuildScriptContext` from Cargo's own environment and passes
+//! it to `prepare_build_script`, then emits the cfg and rerun directives the
+//! preparation reports.
 
-/// Emits the `cfg` and rerun directives Cargo needs, propagating any error the
-/// build-support crate reports so the build fails rather than continuing with a
-/// half-configured crate.
-fn main() -> Result<(), theoremc_build_support::BuildScriptError> {
-    let build_output = theoremc_build_support::prepare_build_script()?;
+fn main() -> Result<(), theoremc_build::BuildScriptError> {
+    let context = theoremc_build::BuildScriptContext::from_cargo_env()?;
+    let build_output = theoremc_build::prepare_build_script(&context)?;
 
     println!("cargo::rustc-check-cfg=cfg(theoremc_has_theorems)");
     if build_output.has_theorems() {

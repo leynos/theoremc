@@ -7,7 +7,7 @@ use camino::Utf8Path;
 use rstest_bdd_macros::{given, scenario, then};
 use test_helpers::{
     FixtureCrate, FixtureLockTemplate, PROCESS_ENVIRONMENT, PackageName, SUITE_FIXTURE_LIB_RS,
-    TRIVIAL_THEOREM, build_support_fixture, seeded_lock,
+    TRIVIAL_THEOREM, build_fixture, seeded_lock,
 };
 
 fn generated_suite_contents(fixture: &FixtureCrate) -> Result<String, String> {
@@ -40,7 +40,7 @@ fn given_a_crate_without_a_theorems_directory() {}
 
 #[then("the crate compiles successfully with the generated suite")]
 fn then_the_crate_compiles_successfully_with_the_generated_suite() -> Result<(), String> {
-    let fixture = build_support_fixture(
+    let fixture = build_fixture(
         "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
         &PROCESS_ENVIRONMENT,
@@ -57,7 +57,7 @@ fn given_a_crate_with_one_theorem_file() {}
 #[then("the single theorem is included automatically and the crate compiles")]
 fn then_the_single_theorem_is_included_automatically_and_the_crate_compiles() -> Result<(), String>
 {
-    let fixture = build_support_fixture(
+    let fixture = build_fixture(
         "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
         &PROCESS_ENVIRONMENT,
@@ -74,7 +74,7 @@ fn given_a_crate_with_multiple_theorem_files_created_in_non_sorted_order() {}
 
 #[then("all theorems compile in deterministic suite order")]
 fn then_all_theorems_compile_in_deterministic_suite_order() -> Result<(), String> {
-    let fixture = build_support_fixture(
+    let fixture = build_fixture(
         "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
         &PROCESS_ENVIRONMENT,
@@ -109,7 +109,7 @@ fn multiple_theorem_files_compile_in_deterministic_suite_order() {}
 
 /// Builds a fixture whose only theorem is `theorems/<name>.theorem`.
 fn fixture_with_theorem(name: &str) -> Result<FixtureCrate, String> {
-    let fixture = build_support_fixture(
+    let fixture = build_fixture(
         "build_suite_fixture",
         SUITE_FIXTURE_LIB_RS,
         &PROCESS_ENVIRONMENT,
@@ -163,21 +163,21 @@ fn require_shared_cargo_home(fixtures: [&FixtureCrate; 2]) -> Result<(), String>
         })
 }
 
-/// Requires `fixture` to start from the build-support template's lock, with
+/// Requires `fixture` to start from the build template's lock, with
 /// only the template's root entry renamed.
 fn require_seeded_lock(fixture: &FixtureCrate) -> Result<(), String> {
     let lock = fixture.read_to_string(Utf8Path::new("Cargo.lock"))?;
     let expected = seeded_lock(
-        FixtureLockTemplate::BuildSupport,
+        FixtureLockTemplate::Build,
         PackageName(fixture.package_name()),
     )?;
     if lock != expected {
         return Err(format!(
-            "{} must start from the build-support template lock with only its root renamed",
+            "{} must start from the build template lock with only its root renamed",
             fixture.package_name()
         ));
     }
-    if lock.contains("name = \"build_support_fixture\"") {
+    if lock.contains("name = \"build_fixture\"") {
         return Err("the template's own root name must not survive in a fixture lock".to_owned());
     }
     Ok(())
@@ -223,7 +223,7 @@ struct FixturePair<'a> {
 ///
 /// A warm shared target reports `Compiling` only for the units it had to build.
 /// The fixture's dependencies — the registry crates and the checkout's
-/// build-support crate — must already be fresh, so the only package named is the
+/// build crate — must already be fresh, so the only package named is the
 /// fixture's own `fx_` crate. A registry package in this list means the shared
 /// target was not reused; a different `fx_` package means two fixtures shared a
 /// name.
@@ -326,7 +326,7 @@ fn an_unfetched_fixture_fails_fast_with_the_offline_diagnostic() -> Result<(), S
     Ok(())
 }
 
-/// Warms the build-support fixture graph before the timed tests run.
+/// Warms the build fixture graph before the timed tests run.
 ///
 /// The `build_discovery_bdd`, `build_suite_bdd` and `fixture_cache_contract`
 /// suites all build that graph into the shared fixture target.
@@ -334,7 +334,7 @@ fn an_unfetched_fixture_fails_fast_with_the_offline_diagnostic() -> Result<(), S
 /// finishes before any of them starts.
 #[test]
 fn nested_fixture_preparation() -> Result<(), String> {
-    build_support_fixture(
+    build_fixture(
         "build_suite_preparation",
         SUITE_FIXTURE_LIB_RS,
         &PROCESS_ENVIRONMENT,

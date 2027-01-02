@@ -1,0 +1,12 @@
+# Seed for build discovery and suite fixtures. Each generated package is
+# its own workspace and uses the same checkout path dependency as this
+# template, so Cargo can reuse dependency units in the shared target.
+[package]
+name = "build_fixture"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[build-dependencies]
+theoremc-build = { path = "../../../crates/theoremc-build" }

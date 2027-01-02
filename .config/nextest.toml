@@ -33,7 +33,7 @@ global-timeout = "270m"
 
 [test-groups.nested-cargo-builds]
 # These tests start a child `cargo` or `rustc` of their own: temporary fixture
-# crates that depend on the build-support crate, trybuild fixtures, a
+# crates that depend on the build crate, trybuild fixtures, a
 # compile-fail unit test that runs rustc directly, and the end-to-end lint test
 # that builds a throwaway workspace. Each pays for Cargo's package-cache lock
 # and for compiler work inside its own allowance, so run beside each other they

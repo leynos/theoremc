@@ -1,8 +1,8 @@
-//! Shared crate inputs for build-support fixture crates.
+//! Shared crate inputs for build fixture crates.
 //!
-//! A build-support fixture needs two things that every such fixture would
-//! otherwise repeat: the manifest that pulls in `theoremc-build-support` as a
-//! build dependency ([`build_support_fixture_manifest`]), and, for fixtures
+//! A build fixture needs two things that every such fixture would
+//! otherwise repeat: the manifest that pulls in `theoremc-build` as a
+//! build dependency ([`build_fixture_manifest`]), and, for fixtures
 //! that must compile the suite its build script generates, the library source
 //! that includes `OUT_DIR/theorem_suite.rs` ([`SUITE_FIXTURE_LIB_RS`]).
 //! Including the generated file compiles it as Rust and resolves every theorem
@@ -42,23 +42,23 @@ pub const SUITE_FIXTURE_LIB_RS: &str = concat!(
     "}\n",
 );
 
-use super::manifest_paths::build_support_dependency;
+use super::manifest_paths::build_dependency;
 
-/// Builds a minimal manifest for a build-support integration fixture.
+/// Builds a minimal manifest for a build integration fixture.
 ///
 /// The fixture is its own workspace root, because it is created inside the
 /// repository tree and would otherwise be treated as a candidate member of this
-/// repository's workspace. It depends on the checkout's build-support crate by
+/// repository's workspace. It depends on the checkout's build crate by
 /// path, so every fixture shares one identity for that crate in the warm target.
 ///
 /// # Examples
 ///
 /// ```
-/// let manifest = test_helpers::build_support_fixture_manifest("sample_fixture");
+/// let manifest = test_helpers::build_fixture_manifest("sample_fixture");
 /// assert!(manifest.contains("name = \"sample_fixture\""));
 /// ```
 #[must_use]
-pub fn build_support_fixture_manifest(package_name: &str) -> String {
+pub fn build_fixture_manifest(package_name: &str) -> String {
     format!(
         concat!(
             "[package]\n",
@@ -70,11 +70,11 @@ pub fn build_support_fixture_manifest(package_name: &str) -> String {
             "{dependency}\n",
         ),
         package_name = package_name,
-        dependency = build_support_dependency(),
+        dependency = build_dependency(),
     )
 }
 
-/// Creates a build-support fixture crate with the supplied library source.
+/// Creates a build fixture crate with the supplied library source.
 ///
 /// The manifest and the lock it resolves against are chosen together, so a
 /// caller cannot pair this manifest with another dependency graph's template.
@@ -83,15 +83,15 @@ pub fn build_support_fixture_manifest(package_name: &str) -> String {
 /// # Errors
 ///
 /// Returns the error [`FixtureCrate::new`] reports.
-pub fn build_support_fixture(
+pub fn build_fixture(
     package_name: &str,
     lib_rs: &str,
     environment: &impl Env,
 ) -> Result<FixtureCrate, String> {
     FixtureCrate::new(
-        &build_support_fixture_manifest(package_name),
+        &build_fixture_manifest(package_name),
         lib_rs,
-        FixtureLockTemplate::BuildSupport,
+        FixtureLockTemplate::Build,
         environment,
     )
 }

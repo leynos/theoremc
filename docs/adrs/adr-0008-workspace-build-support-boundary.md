@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted. Keep theorem discovery and generated-suite writing behind the
-workspace-internal `theoremc-build-support` crate boundary. Amended by ADR-0022
-(2026-12-16).
+Superseded by
+[ADR-0023](adr-0023-reusable-theoremc-build-library-and-stable-build-script-boundary.md)
+(2027-01-02).
 
 ## Date
 
